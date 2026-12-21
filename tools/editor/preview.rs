@@ -1668,16 +1668,9 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
 }
 
 fn resize_selected_element(x: f32, y: f32, width: f32, height: f32) {
-    let Some(element_selection) = &selected_element() else {
-        return;
-    };
-    let Some(element_node) = element_selection.as_element_node() else {
-        return;
-    };
-
+    let Some(selection) = selected_element() else { return };
     let Some((edit, label)) = resize_selected_element_impl(
-        &element_node,
-        element_selection.instance_index,
+        &selection,
         LogicalRect::new(LogicalPoint::new(x, y), CoreLogicalSize::new(width, height)),
     ) else {
         return;
@@ -1706,24 +1699,17 @@ fn persist_selected_element_geometry() -> bool {
 }
 
 fn rotate_selected_element(angle: f32) {
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-
-    let Some((edit, label)) =
-        rotate_selected_element_impl(&element_node, element_selection.instance_index, angle)
-    else {
-        return;
-    };
-
+    let Some(selection) = selected_element() else { return };
+    let Some((edit, label)) = rotate_selected_element_impl(&selection, angle) else { return };
     workspace_edit::send(label, edit, true);
 }
 
 fn rotate_selected_element_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     angle: f32,
 ) -> Option<(lsp_types::WorkspaceEdit, String)> {
-    let rotation = override_selected_element_rotation_impl(element_node, instance_index, angle)?;
+    let element_node = selection.as_element_node()?;
+    let rotation = override_selected_element_rotation_impl(selection, angle)?;
 
     let ElementLocation { path, offset } = element_node.location();
     let url = path.to_url()?;
@@ -1746,32 +1732,21 @@ fn rotate_selected_element_impl(
 }
 
 fn override_selected_element_rotation(angle: f32) {
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-    let _ = override_selected_element_rotation_impl(
-        &element_node,
-        element_selection.instance_index,
-        angle,
-    );
+    let Some(selection) = selected_element() else { return };
+    let _ = override_selected_element_rotation_impl(&selection, angle);
 }
 
 /// Returns the applied parent-relative rotation in degrees, which the caller can commit to the
 /// source, or `None` when the element has no rotation debug hook to override.
 fn override_selected_element_rotation_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     angle: f32,
 ) -> Option<f64> {
     tracing::trace!("Setting rotation preview angle: {angle}");
 
     let component_instance = component_instance()?;
 
-    // `transform-rotation` is relative to the element's parent, so subtract the parent's
-    // absolute rotation. Like `parent_origin` for the geometry override, the parent's rotation
-    // rides along on the selected instance's geometry, so we don't have to guess which parent
-    // instance the element belongs to.
-    let Some(geometry) = element_node.geometries(&component_instance).get(instance_index).cloned()
-    else {
+    let Some(geometry) = selection.geometry(&component_instance) else {
         tracing::debug!("Selected element does not have geometry, refusing to override rotation");
         return None;
     };
@@ -1785,7 +1760,7 @@ fn override_selected_element_rotation_impl(
 
     PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
-        let id = element_node.property("transform-rotation");
+        let id = selection.location.property("transform-rotation");
         let Some(rotation_override) = overrides.lookup(&id) else {
             tracing::debug!(
                 "Element does not have a transform-rotation debug hook, cannot override rotation"
@@ -1814,18 +1789,14 @@ fn geometry_result(geometry: Option<LogicalRect>) -> ui::GeometryResult {
 }
 
 fn root_geometry_to_parent_geometry(geometry: ui::Geometry) -> ui::GeometryResult {
-    geometry_result((|| {
-        let element_selection = selected_element()?;
-        let element_node = element_selection.as_element_node()?;
-        let component_instance = component_instance()?;
-        let current_geometry = element_node.geometries(&component_instance);
-        let current_geometry = current_geometry.get(element_selection.instance_index)?;
+    geometry_result(selected_element().and_then(|selection| {
+        let current_geometry = selection.geometry(&component_instance()?)?;
         parent_relative_rect(
-            current_geometry,
+            &current_geometry,
             LogicalPoint::new(geometry.x, geometry.y),
             CoreLogicalSize::new(geometry.width, geometry.height),
         )
-    })())
+    }))
 }
 
 fn override_selected_element_geometry(
@@ -1835,16 +1806,13 @@ fn override_selected_element_geometry(
     height: f32,
     coordinate_space: ui::CoordinateSpace,
 ) -> ui::GeometryResult {
-    geometry_result((|| {
-        let element_selection = selected_element()?;
-        let element_node = element_selection.as_element_node()?;
+    geometry_result(selected_element().and_then(|selection| {
         override_selected_element_geometry_impl(
-            &element_node,
-            element_selection.instance_index,
+            &selection,
             LogicalRect::new(LogicalPoint::new(x, y), CoreLogicalSize::new(width, height)),
             coordinate_space,
         )
-    })())
+    }))
 }
 
 /// Maps the selection frame's root-space rectangle back into the element's parent coordinate
@@ -1890,18 +1858,14 @@ fn parent_relative_rect(
 }
 
 fn override_selected_element_geometry_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     rect: LogicalRect,
     coordinate_space: ui::CoordinateSpace,
 ) -> Option<LogicalRect> {
     tracing::trace!("Setting geometry preview: {rect:?} in {coordinate_space:?}");
     let component_instance = component_instance()?;
 
-    // The parent frame rides along on the selected instance's geometry, so we don't have to
-    // guess which parent instance contains the dragged point (which breaks once the element is
-    // dragged outside of its parent).
-    let geometry = element_node.geometries(&component_instance).get(instance_index).cloned()?;
+    let geometry = selection.geometry(&component_instance)?;
     if !geometry.renders_as_rectangle {
         tracing::debug!("Refusing to override geometry of a sheared element");
         return None;
@@ -1931,13 +1895,13 @@ fn override_selected_element_geometry_impl(
         })
         .collect::<Vec<_>>();
 
-    let location = element_node.location();
     PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
         let property_overrides = values
             .into_iter()
             .map(|(name, value)| {
-                let property_override = overrides.interpreter_hook(&location.property(name))?;
+                let property_override =
+                    overrides.interpreter_hook(&selection.location.property(name))?;
                 Some((property_override, value))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -1948,7 +1912,7 @@ fn override_selected_element_geometry_impl(
     })?;
 
     component_instance.window().request_redraw();
-    element_node.geometries(&component_instance).get(instance_index).map(|geometry| geometry.rect)
+    Some(selection.geometry(&component_instance)?.rect)
 }
 
 fn corner_radius_property(corner: ui::CanvasCorner) -> &'static str {
@@ -1966,14 +1930,16 @@ fn override_selected_element_border_radius(
     single_corner: bool,
 ) {
     let Some(selection) = selected_element() else { return };
-    let Some(node) = selection.as_element_node() else { return };
     let Some(instance) = component_instance() else { return };
+    if selection.geometry(&instance).is_none() {
+        return;
+    }
 
     PREVIEW_STATE.with_borrow(|state| {
         for name in inspector::CORNERS {
             let value = (!single_corner || name == corner_radius_property(corner))
                 .then_some(slint_interpreter::Value::Number(length.into()));
-            state.debug_hook_overrides.set_override(&node.property(name), value);
+            state.debug_hook_overrides.set_override(&selection.location.property(name), value);
         }
     });
     instance.window().request_redraw();
@@ -2043,19 +2009,12 @@ fn persist_selected_element_border_radius() {
 }
 
 fn resize_selected_element_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     rect: LogicalRect,
 ) -> Option<(lsp_types::WorkspaceEdit, String)> {
-    // apply as override, then commit.
-    override_selected_element_geometry_impl(
-        element_node,
-        instance_index,
-        rect,
-        ui::CoordinateSpace::Root,
-    )?;
-
-    persist_selected_element_geometry_impl(element_node)
+    let element_node = selection.as_element_node()?;
+    override_selected_element_geometry_impl(selection, rect, ui::CoordinateSpace::Root)?;
+    persist_selected_element_geometry_impl(&element_node)
 }
 
 fn persist_selected_element_geometry_impl(
@@ -4679,19 +4638,18 @@ export component Main {
         instance: &ComponentInstance,
         id: &str,
     ) -> slint_interpreter::highlight::HighlightedRect {
-        let location = ElementLocation {
-            path: i_slint_editor_preview::test::main_test_file_name(),
-            offset: element_offset(id).into(),
-        };
-        *instance.component_positions(&location).first().expect("geometry")
+        selection_of(id).geometry(instance).expect("geometry")
     }
 
-    fn element_node_of(id: &str) -> ElementRcNode {
-        let path = i_slint_editor_preview::test::main_test_file_name();
-        document_cache()
-            .expect("document cache")
-            .element_at_offset(&path.to_url().unwrap(), element_offset(id).into())
-            .expect("element node")
+    fn selection_of(id: &str) -> ElementSelection {
+        ElementSelection {
+            location: ElementLocation {
+                path: i_slint_editor_preview::test::main_test_file_name(),
+                offset: element_offset(id).into(),
+            },
+            instance_index: 0,
+            editing_text: false,
+        }
     }
 
     /// Wires `instance` into the preview state the way `set_preview_factory` does, so that the
@@ -5023,11 +4981,11 @@ export component Main {
             let source = ROTATED_SOURCE.replace("height: 60px;", &format!("height: 60px; {radii}"));
             inspector_test_target(&editor, &source);
             let messages = inspector_test_messages();
-            let node = element_node_of("inner");
+            let location = selected_element().unwrap().location;
             PREVIEW_STATE.with_borrow(|state| {
                 for &(corner, radius) in overrides {
                     state.debug_hook_overrides.set_override(
-                        &node.property(corner_radius_property(corner)),
+                        &location.property(corner_radius_property(corner)),
                         Some(slint_interpreter::Value::Number(radius.into())),
                     );
                 }
@@ -5103,7 +5061,7 @@ export component Main {
             let instance = component_instance().unwrap();
             let before = geometry_of(&instance, "inner").transform_rotation;
             assert!(
-                override_selected_element_rotation_impl(&element_node_of("inner"), 0, 42.)
+                override_selected_element_rotation_impl(&selected_element().unwrap(), 42.)
                     .is_some()
             );
             let previous = geometry_of(&instance, "inner").transform_rotation;
@@ -5165,8 +5123,7 @@ export component Main {
         inspector_test_target(&editor, ROTATED_SOURCE);
         let messages = inspector_test_messages();
         override_selected_element_geometry_impl(
-            &element_node_of("inner"),
-            0,
+            &selected_element().unwrap(),
             LogicalRect::new(LogicalPoint::new(20.1, 30.), CoreLogicalSize::new(40., 60.)),
             ui::CoordinateSpace::Parent,
         );
@@ -5220,11 +5177,10 @@ export component Main {
         let editor = availability_test_editor();
         apply_availability_test_source(&editor, ROTATED_SOURCE, true);
         let instance = component_instance().unwrap();
-        let node = element_node_of("inner");
+        let selection = selection_of("inner");
         let before = geometry_of(&instance, "inner");
         override_selected_element_geometry_impl(
-            &node,
-            0,
+            &selection,
             LogicalRect::new(
                 LogicalPoint::new(before.rect.origin.x + 10., before.rect.origin.y),
                 before.rect.size,
@@ -5234,16 +5190,8 @@ export component Main {
         let overridden = geometry_of(&instance, "inner");
         assert_ne!(overridden.local_rect, before.local_rect);
 
-        let path = i_slint_editor_preview::test::main_test_file_name();
-        element_selection::restore_selection(
-            ElementSelection {
-                location: ElementLocation { path, offset: element_offset("inner").into() },
-                instance_index: 0,
-                editing_text: false,
-            },
-            SelectionNotification::Never,
-        );
-        assert!(override_selected_element_rotation_impl(&node, 0, before.angle + 10.).is_some());
+        element_selection::restore_selection(selection.clone(), SelectionNotification::Never);
+        assert!(override_selected_element_rotation_impl(&selection, before.angle + 10.).is_some());
         assert!(inspector::preview_property(
             "transform-rotation".into(),
             inspector_number(60., "deg")
@@ -5252,7 +5200,7 @@ export component Main {
 
         let dark = i_slint_core::items::ColorScheme::Dark;
         editor.global::<ui::Api>().set_preview_color_scheme(dark);
-        let width = node.property("width");
+        let width = selection.location.property("width");
         PREVIEW_STATE.with_borrow(|state| {
             state
                 .debug_hook_overrides
@@ -5360,16 +5308,19 @@ export component Main {
         let instance = test::interpret_test("fluent", ROTATED_SOURCE);
         install_preview_instance(&instance);
 
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.selected = Some(selection_of("inner"));
+            state.document_cache.replace(None);
+        });
         let before = geometry_of(&instance, "inner");
-        override_selected_element_geometry_impl(
-            &element_node_of("inner"),
-            0,
-            LogicalRect::new(
-                LogicalPoint::new(before.rect.origin.x + 10., before.rect.origin.y),
-                before.local_rect.size,
-            ),
+        let result = override_selected_element_geometry(
+            before.rect.origin.x + 10.,
+            before.rect.origin.y,
+            before.local_rect.width(),
+            before.local_rect.height(),
             ui::CoordinateSpace::Root,
         );
+        assert!(result.valid);
 
         let after = geometry_of(&instance, "inner");
         // The parent turns by 90 degrees, so dragging to the right moves the element up.
@@ -5408,15 +5359,15 @@ export component Main {
         apply_availability_test_source(&editor, SOURCE, true);
         let path = i_slint_editor_preview::test::main_test_file_name();
         let offset = SOURCE.rfind("Rectangle").unwrap() as u32;
-        let node = document_cache()
-            .unwrap()
-            .element_at_offset(&path.to_url().unwrap(), offset.into())
-            .unwrap();
-        let before = node.geometries(&component_instance().unwrap())[0].rect;
+        let selection = ElementSelection {
+            location: ElementLocation { path, offset: offset.into() },
+            instance_index: 0,
+            editing_text: false,
+        };
+        let before = selection.geometry(&component_instance().unwrap()).unwrap().rect;
 
         let (edit, _) = resize_selected_element_impl(
-            &node,
-            0,
+            &selection,
             LogicalRect::new(before.origin, CoreLogicalSize::new(before.width(), 80.)),
         )
         .unwrap();

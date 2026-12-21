@@ -89,8 +89,7 @@ fn target() -> Option<Target> {
         selection.instance_index,
         i_slint_core::InternalToken,
     )?;
-    let geometry =
-        instance.component_positions(&selection.location).get(selection.instance_index).copied()?;
+    let geometry = selection.geometry(&instance)?;
     let size = item.geometry().size;
     let scale_x = if size.width > 0.0 { geometry.rect.width() / size.width } else { 1.0 };
     let scale_y = if size.height > 0.0 { geometry.rect.height() / size.height } else { 1.0 };
