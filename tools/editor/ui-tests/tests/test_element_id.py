@@ -204,7 +204,18 @@ def test_rename_component_from_outline(
         source_file.read_bytes() + b"\nexport component Other inherits Window {}\n"
     )
     source_file.write_bytes(baseline)
-    snapshot = SourceSnapshot.capture(fixture_project)
+    (fixture_project / "slint-project.json").write_text(
+        '{"edition": "1.20", "main": "Main.slint"}'
+    )
+    main = fixture_project / "Main.slint"
+    initial = b"export component Main inherits Window {}\n"
+    main.write_bytes(initial)
+
+    def importing_source(name: str) -> bytes:
+        return (
+            f'import {{ {name} }} from "OutlineCases.slint";\n'
+            f"export component Main inherits {name} {{}}\n"
+        ).encode()
 
     with launch_editor(
         editor_binary,
@@ -213,13 +224,15 @@ def test_rename_component_from_outline(
     ) as editor:
         wait_for_source(source_file, baseline)
         window = first_window(editor)
+        wait_for_source(main, initial)
+        main.write_bytes(importing_source("OutlineCases"))
+        wait_for_source(main, importing_source("OutlineCases"))
         begin_component_rename(window, start)
         press_key(window, keys.Backspace)
         press_keys(window, new_name)
         press_key(window, keys.Return)
-        snapshot.wait_for_applied(
-            renamed_component(baseline, new_name), relative_path=OUTLINE_SOURCE
-        )
+        wait_for_source(source_file, renamed_component(baseline, new_name))
+        assert main.read_bytes() == importing_source(new_name)
         expect(query(window, "Component name")).to_be_hidden()
         outline_row(window, new_name)
         element(window, id=f"{canvas_name}::sibling-a")
