@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -7,6 +7,7 @@ use std::rc::Rc;
 use i_slint_core::graphics::BorrowedOpenGLTexture;
 #[cfg(feature = "image-pixel-format-rgb565")]
 use i_slint_core::graphics::Rgb8Pixel;
+use i_slint_core::graphics::cache::SvgCache;
 use i_slint_core::graphics::euclid;
 use i_slint_core::graphics::{ImageCacheKey, IntSize, SharedImageBuffer, SharedPixelBuffer};
 use i_slint_core::items::ImageTiling;
@@ -21,8 +22,8 @@ where
 {
     fn convert_opengl_texture(opengl_texture: &BorrowedOpenGLTexture) -> Self::NativeTexture;
 
-    #[cfg(feature = "unstable-wgpu-30")]
-    fn convert_wgpu_30_texture(wgpu_texture: wgpu_30::Texture) -> Self::NativeTexture;
+    #[cfg(feature = "unstable-wgpu-31")]
+    fn convert_wgpu_31_texture(wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture;
 }
 
 impl TextureImporter for femtovg::renderer::OpenGl {
@@ -33,20 +34,20 @@ impl TextureImporter for femtovg::renderer::OpenGl {
         return opengl_texture.texture.clone();
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
-    fn convert_wgpu_30_texture(_wgpu_texture: wgpu_30::Texture) -> Self::NativeTexture {
+    #[cfg(feature = "unstable-wgpu-31")]
+    fn convert_wgpu_31_texture(_wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture {
         unimplemented!()
     }
 }
 
-#[cfg(feature = "wgpu-30")]
+#[cfg(feature = "wgpu-31")]
 impl TextureImporter for femtovg::renderer::WGPURenderer {
     fn convert_opengl_texture(_opengl_texture: &BorrowedOpenGLTexture) -> Self::NativeTexture {
         todo!()
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
-    fn convert_wgpu_30_texture(wgpu_texture: wgpu_30::Texture) -> Self::NativeTexture {
+    #[cfg(feature = "unstable-wgpu-31")]
+    fn convert_wgpu_31_texture(wgpu_texture: wgpu_31::Texture) -> Self::NativeTexture {
         wgpu_texture
     }
 }
@@ -129,10 +130,6 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
         )
     }
 
-    pub fn id(&self) -> femtovg::ImageId {
-        self.id
-    }
-
     // Upload the image to the GPU. This function could take just a canvas as parameter,
     // but since an upload requires a current context, this is "enforced" by taking
     // a renderer instead (which implies a current context).
@@ -142,6 +139,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
         target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
         scaling: ImageRendering,
         tiling: (ImageTiling, ImageTiling),
+        svg_cache: &SvgCache,
     ) -> Option<Rc<Self>> {
         let image_flags = base_image_flags(scaling, tiling);
 
@@ -153,7 +151,16 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     // pre-multiplied alpha. It's possible that this is not generally applicable, but it
                     // is the case for SVGs.
                     let image_flags = if html_image.is_svg() {
-                        if let Some(target_size) = target_size_for_scalable_source {
+                        if let Some(mut target_size) = target_size_for_scalable_source {
+                            // Rasterize at the SVG's aspect ratio, like the native SVG rendering does,
+                            // and let image-fit stretch the texture. Otherwise the browser applies the
+                            // SVG's preserveAspectRatio and bakes transparent bars into the texture.
+                            if let Some(source_size) = html_image.svg_intrinsic_size() {
+                                target_size = i_slint_core::graphics::aspect_preserving_render_size(
+                                    source_size,
+                                    target_size,
+                                );
+                            }
                             let dom_element = &html_image.dom_element;
                             dom_element.set_width(target_size.width);
                             dom_element.set_height(target_size.height);
@@ -191,10 +198,10 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     )
                     .unwrap()
             }
-            #[cfg(feature = "unstable-wgpu-30")]
+            #[cfg(feature = "unstable-wgpu-31")]
             ImageInner::WGPUTexture(texture) => {
                 #[allow(irrefutable_let_patterns)]
-                let i_slint_core::graphics::WGPUTexture::WGPU30Texture(texture) = &**texture else {
+                let i_slint_core::graphics::WGPUTexture::WGPU31Texture(texture) = &**texture else {
                     return None;
                 };
                 let texture = texture.clone();
@@ -203,7 +210,7 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                 canvas
                     .borrow_mut()
                     .create_image_from_native_texture(
-                        <R as TextureImporter>::convert_wgpu_30_texture(texture),
+                        <R as TextureImporter>::convert_wgpu_31_texture(texture),
                         femtovg::ImageInfo::new(
                             image_flags,
                             size.width as _,
@@ -214,7 +221,8 @@ impl<R: femtovg::Renderer + TextureImporter> Texture<R> {
                     .unwrap()
             }
             _ => {
-                let buffer = image.render_to_buffer(target_size_for_scalable_source)?;
+                let buffer = svg_cache
+                    .render_to_premultiplied_buffer(image, target_size_for_scalable_source)?;
                 // femtovg has no 16-bit texture format; expand to RGB8 for the upload.
                 #[cfg(feature = "image-pixel-format-rgb565")]
                 let buffer = if let SharedImageBuffer::RGB565(b) = &buffer {
@@ -278,21 +286,20 @@ impl<R: femtovg::Renderer + TextureImporter> Default for TextureCache<R> {
 }
 
 impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
-    // Look up the given image cache key in the image cache and upgrade the weak reference to a strong one if found,
-    // otherwise a new image is created/loaded from the given callback.
+    /// Returns the texture of `cache_key`, or makes it with `create`.
+    /// A texture without a key isn't cached.
     pub(crate) fn lookup_image_in_cache_or_create(
         &mut self,
-        cache_key: TextureCacheKey,
-        image_create_fn: impl Fn() -> Option<Rc<Texture<R>>>,
+        cache_key: Option<TextureCacheKey>,
+        create: impl FnOnce() -> Option<Rc<Texture<R>>>,
     ) -> Option<Rc<Texture<R>>> {
+        let Some(cache_key) = cache_key else { return create() };
         Some(match self.0.entry(cache_key) {
             std::collections::hash_map::Entry::Occupied(existing_entry) => {
                 existing_entry.get().clone()
             }
             std::collections::hash_map::Entry::Vacant(vacant_entry) => {
-                let new_image = image_create_fn()?;
-                vacant_entry.insert(new_image.clone());
-                new_image
+                vacant_entry.insert(create()?).clone()
             }
         })
     }
@@ -327,6 +334,11 @@ fn image_buffer_to_image_source(
         // `ImgRef` that overstates its buffer reads out of bounds.
         assert!(pixels.len() as u64 >= read);
         imgref::ImgRef::new(&pixels[..read as usize], buffer.width() as _, buffer.height() as _)
+    }
+
+    // imgref panics on a stride of 0, and wgpu rejects a texture with no area.
+    if buffer.size().is_empty() {
+        return None;
     }
 
     match buffer {

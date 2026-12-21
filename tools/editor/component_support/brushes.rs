@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Handle colors and brushes in the UI
 
@@ -80,8 +80,6 @@ pub fn setup(properties_api: &ui::Properties<'_>) {
     });
     properties_api.on_clone_gradient_stops(clone_gradient_stops);
 
-    properties_api.on_create_brush(create_brush);
-
     properties_api.on_color_value_data(color_value_data);
     properties_api.on_color_value_color_edit(color_value_color_edit);
     properties_api.on_color_value_opacity_edit(color_value_opacity_edit);
@@ -121,11 +119,9 @@ fn color_value_data(color: slint::Color) -> ui::ColorValueData {
 }
 
 pub fn color_field_data(property: ui::PropertyValue) -> ui::ColorFieldData {
-    let literal_resolved_value = property.value_resolved
-        && property.kind != ui::PropertyValueKind::Code
-        && property.value_string.is_empty();
-    let allow_gradient = property.kind == ui::PropertyValueKind::Brush
-        || property.value_kind == ui::PropertyValueKind::Brush;
+    let literal_resolved_value =
+        property.value_resolved && !property.is_expression && property.value_string.is_empty();
+    let allow_gradient = property.value_type == ui::PropertyValueType::Brush;
     let mode = if literal_resolved_value && property.fill.kind == ui::BrushKind::Solid {
         ui::ColorFieldMode::Solid
     } else if literal_resolved_value && allow_gradient {
@@ -139,13 +135,7 @@ pub fn color_field_data(property: ui::PropertyValue) -> ui::ColorFieldData {
         ui::BrushKind::Conic => "Conic Gradient",
         ui::BrushKind::Solid => "",
     };
-    ui::ColorFieldData {
-        mode,
-        fill: property.fill,
-        label: label.into(),
-        unsupported: !property.value_resolved,
-        allow_gradient,
-    }
+    ui::ColorFieldData { mode, fill: property.fill, label: label.into(), allow_gradient }
 }
 
 fn color_field_expression(text: &str) -> Option<(String, slint::Color)> {
@@ -212,25 +202,42 @@ fn sorted_gradient_stops(
     result
 }
 
-pub fn create_brush(
+fn create_brush(
     kind: ui::BrushKind,
     angle: f32,
     color: slint::Color,
     stops: slint::ModelRc<ui::GradientStop>,
+    color_space: i_slint_core::graphics::GradientColorSpace,
 ) -> slint::Brush {
     let mut stops = sorted_gradient_stops(stops);
 
     match kind {
         ui::BrushKind::Solid => slint::Brush::SolidColor(color),
         ui::BrushKind::Linear => slint::Brush::LinearGradient(
-            i_slint_core::graphics::LinearGradientBrush::new(angle, stops.drain(..)),
+            (i_slint_core::graphics::LinearGradientBrush::new(angle, stops.drain(..)))
+                .with_color_space(color_space),
         ),
         ui::BrushKind::Radial => slint::Brush::RadialGradient(
-            i_slint_core::graphics::RadialGradientBrush::new_circle(stops.drain(..)),
+            (i_slint_core::graphics::RadialGradientBrush::new_circle(stops.drain(..)))
+                .with_color_space(color_space),
         ),
         ui::BrushKind::Conic => slint::Brush::ConicGradient(
-            i_slint_core::graphics::ConicGradientBrush::new(angle, stops.drain(..)),
+            i_slint_core::graphics::ConicGradientBrush::new_with_color_space(
+                angle,
+                color_space,
+                stops.drain(..),
+            ),
         ),
+    }
+}
+
+fn color_space_to_string(
+    color_space: i_slint_core::graphics::GradientColorSpace,
+) -> slint::SharedString {
+    if color_space == i_slint_core::graphics::GradientColorSpace::Srgb {
+        slint::SharedString::new()
+    } else {
+        slint::format!("{color_space}")
     }
 }
 
@@ -244,6 +251,7 @@ pub fn fill_from_brush(brush: slint::Brush) -> Option<ui::FillData> {
         slint::Brush::LinearGradient(g) => {
             fill.kind = ui::BrushKind::Linear;
             fill.angle = g.angle();
+            fill.color_space = color_space_to_string(g.color_space());
             g.stops().copied().collect()
         }
         slint::Brush::RadialGradient(g) => {
@@ -257,6 +265,7 @@ pub fn fill_from_brush(brush: slint::Brush) -> Option<ui::FillData> {
                 fill.radius = radius_x;
                 fill.radius_y = radius_y;
             }
+            fill.color_space = color_space_to_string(g.color_space());
             g.stops().copied().collect()
         }
         slint::Brush::ConicGradient(g) => {
@@ -264,6 +273,7 @@ pub fn fill_from_brush(brush: slint::Brush) -> Option<ui::FillData> {
             let center = g.center_or_default(0., 0.);
             fill.custom_center = center == g.center_or_default(2., 2.);
             (fill.center_x, fill.center_y) = center;
+            fill.color_space = color_space_to_string(g.color_space());
             g.stops().copied().collect()
         }
         _ => Vec::new(),
@@ -279,11 +289,13 @@ pub fn fill_from_brush(brush: slint::Brush) -> Option<ui::FillData> {
 }
 
 pub fn fill_brush(fill: ui::FillData) -> slint::Brush {
-    let brush = create_brush(fill.kind, fill.angle, fill.color, fill.stops);
+    let color_space = fill.color_space.parse().unwrap_or_default();
+    let brush = create_brush(fill.kind, fill.angle, fill.color, fill.stops, color_space);
     match brush {
         slint::Brush::RadialGradient(mut g) => {
             if fill.radial_ellipse {
-                g = i_slint_core::graphics::RadialGradientBrush::new_ellipse(g.stops().copied());
+                g = i_slint_core::graphics::RadialGradientBrush::new_ellipse(g.stops().copied())
+                    .with_color_space(g.color_space());
             }
             if fill.custom_center {
                 g = g.with_center(fill.center_x, fill.center_y);
@@ -327,9 +339,14 @@ pub fn fill_expression(fill: ui::FillData) -> slint::SharedString {
         return color_to_string(fill.color);
     }
     let stops = sorted_gradient_stops(fill.stops);
+    let color_space = fill
+        .color_space
+        .parse::<i_slint_core::graphics::GradientColorSpace>()
+        .unwrap_or_default()
+        .css_suffix();
     if fill.kind == ui::BrushKind::Linear {
         return slint::format!(
-            "@linear-gradient({}deg{})",
+            "@linear-gradient({}deg{color_space}{})",
             fill.angle,
             stops
                 .iter()
@@ -358,7 +375,7 @@ pub fn fill_expression(fill: ui::FillData) -> slint::SharedString {
         };
         let shape = if fill.radial_ellipse { "ellipse" } else { "circle" };
         slint::format!(
-            "@radial-gradient({shape}{radius}{center}{})",
+            "@radial-gradient({shape}{radius}{center}{color_space}{})",
             stops
                 .iter()
                 .map(|s| format!(
@@ -370,7 +387,7 @@ pub fn fill_expression(fill: ui::FillData) -> slint::SharedString {
         )
     } else {
         slint::format!(
-            "@conic-gradient(from {}deg{center}, {})",
+            "@conic-gradient(from {}deg{center}{color_space}, {})",
             fill.angle,
             stops
                 .iter()
@@ -509,8 +526,7 @@ mod tests {
         ui::PropertyValue {
             code: "#1a2dac".into(),
             value_resolved: true,
-            kind: ui::PropertyValueKind::Color,
-            value_kind: ui::PropertyValueKind::Color,
+            value_type: ui::PropertyValueType::Color,
             fill: ui::FillData { color, ..Default::default() },
             ..Default::default()
         }
@@ -523,7 +539,6 @@ mod tests {
         )));
         assert_eq!(solid.mode, ui::ColorFieldMode::Solid);
         assert_eq!(solid.label, "");
-        assert!(!solid.unsupported);
         assert!(!solid.allow_gradient);
 
         for (kind, label) in [
@@ -534,8 +549,7 @@ mod tests {
             let data = super::color_field_data(ui::PropertyValue {
                 code: "@gradient".into(),
                 value_resolved: true,
-                kind: ui::PropertyValueKind::Brush,
-                value_kind: ui::PropertyValueKind::Brush,
+                value_type: ui::PropertyValueType::Brush,
                 fill: ui::FillData { kind, ..Default::default() },
                 ..Default::default()
             });
@@ -554,8 +568,8 @@ mod tests {
         let source = super::color_field_data(ui::PropertyValue {
             code: "Colors.primary".into(),
             value_resolved: true,
-            kind: ui::PropertyValueKind::Code,
-            value_kind: ui::PropertyValueKind::Color,
+            is_expression: true,
+            value_type: ui::PropertyValueType::Color,
             ..Default::default()
         });
         assert_eq!(source.mode, ui::ColorFieldMode::Source);
@@ -802,5 +816,37 @@ mod tests {
         let empty = super::gradient_stop_order(make_empty_model(), 0);
         assert_eq!(empty.selected, -1);
         assert_eq!(empty.indices.row_count(), 0);
+    }
+
+    #[test]
+    fn color_space_round_trips_through_fill_data() {
+        for kind in [ui::BrushKind::Linear, ui::BrushKind::Radial, ui::BrushKind::Conic] {
+            let stops = make_model();
+            for color_space in ["", "oklch", "oklab", "hsl"] {
+                let fill = ui::FillData {
+                    kind,
+                    stops: stops.clone(),
+                    color_space: color_space.into(),
+                    ..Default::default()
+                };
+                let brush = super::fill_brush(fill.clone());
+                let round_tripped = super::fill_from_brush(brush).unwrap();
+                assert_eq!(
+                    round_tripped.color_space.as_str(),
+                    color_space,
+                    "color space did not round-trip for {kind:?}"
+                );
+
+                let expression = super::fill_expression(fill);
+                if color_space.is_empty() {
+                    assert!(!expression.contains("in "), "unexpected 'in' clause in {expression}");
+                } else {
+                    assert!(
+                        expression.contains(&format!(" in {color_space}, ")),
+                        "missing 'in {color_space}' clause at the end of the header in {expression}"
+                    );
+                }
+            }
+        }
     }
 }

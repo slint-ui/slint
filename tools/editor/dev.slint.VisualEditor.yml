@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore metainfo
 
@@ -18,7 +18,7 @@ sdk-extensions:
   # Provides clang/clang++ (Skia's supported compiler) and libclang for bindgen
   - org.freedesktop.Sdk.Extension.llvm22
 
-command: slint-visual-editor
+command: slint-editor
 
 finish-args:
   - --device=dri
@@ -75,7 +75,7 @@ modules:
       - cargo --offline fetch --manifest-path Cargo.toml
       - cargo build --manifest-path tools/editor/Cargo.toml
         --profile package-release --offline
-      - install -Dm0755 target/package-release/slint-editor ${FLATPAK_DEST}/bin/slint-visual-editor
+      - install -Dm0755 -t ${FLATPAK_DEST}/bin target/package-release/slint-editor
       - install -Dm0644 tools/editor/packaging/linux/${FLATPAK_ID}.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
       # Flatpak exports a MIME package named after the app ID to the host
       - install -Dm0644 tools/editor/packaging/linux/${FLATPAK_ID}.mime.xml ${FLATPAK_DEST}/share/mime/packages/${FLATPAK_ID}.xml

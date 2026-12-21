@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell:ignore itemvtable
 #pragma once
@@ -200,14 +200,14 @@ inline SharedVector<float> solve_box_layout_ortho(const cbindgen_private::BoxLay
 inline SharedVector<uint16_t>
 organize_grid_layout(cbindgen_private::Slice<cbindgen_private::GridLayoutInputData> input_data,
                      cbindgen_private::Slice<int> repeater_indices,
-                     cbindgen_private::Slice<int> repeater_steps)
+                     cbindgen_private::Slice<int> repeater_steps, float column_count)
 {
     SharedVector<uint16_t> result;
     cbindgen_private::Slice<uint32_t> ri =
             make_slice(reinterpret_cast<uint32_t *>(repeater_indices.ptr), repeater_indices.len);
     cbindgen_private::Slice<uint32_t> rs =
             make_slice(reinterpret_cast<uint32_t *>(repeater_steps.ptr), repeater_steps.len);
-    cbindgen_private::slint_organize_grid_layout(input_data, ri, rs, &result);
+    cbindgen_private::slint_organize_grid_layout(input_data, ri, rs, column_count, &result);
     return result;
 }
 
@@ -516,6 +516,46 @@ inline float get_resolved_default_font_size(const Component &component)
 {
     ItemTreeRc item_tree_rc = (*component.self_weak.lock()).into_dyn();
     return slint::cbindgen_private::slint_windowrc_resolved_default_font_size(&item_tree_rc);
+}
+
+/// Returns `f(self)` while the sub component `self` is alive, or `if_gone()` once it's gone.
+template<typename X, typename F, typename G>
+auto call_if_alive(const vtable::VWeakMapped<ItemTreeVTable, const X> &self, const F &f,
+                   const G &if_gone) -> decltype(if_gone())
+{
+    if (auto rc = self.lock()) {
+        return f(&**rc);
+    }
+    return if_gone();
+}
+
+/// Sets the binding of `property` to evaluate `binding(self)` on the sub component `self`,
+/// or to produce the default value once the component is gone.
+template<typename T, typename X, typename F>
+void set_property_binding(const Property<T> &property,
+                          const vtable::VWeakMapped<ItemTreeVTable, const X> &self, F binding)
+{
+    property.set_binding(
+            [self, binding]() { return call_if_alive(self, binding, [] { return T(); }); });
+}
+
+/// Like `set_property_binding`, for an animated binding.
+/// `animation(self, start_time)` computes the animation.
+template<typename T, typename X, typename F, typename A>
+void set_animated_property_binding(const Property<T> &property,
+                                   const vtable::VWeakMapped<ItemTreeVTable, const X> &self,
+                                   F binding, A animation)
+{
+    property.set_animated_binding(
+            [self, binding]() { return call_if_alive(self, binding, [] { return T(); }); },
+            [self, animation](uint64_t **start_time) {
+                return call_if_alive(
+                        self, [&](auto alive) { return animation(alive, start_time); },
+                        [&] {
+                            *start_time = nullptr;
+                            return cbindgen_private::PropertyAnimation {};
+                        });
+            });
 }
 
 } // namespace private_api

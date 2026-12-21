@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore nesw windowitem
 
@@ -1616,7 +1616,11 @@ impl Item for ContextMenu {
         match event {
             MouseEvent::Pressed { position, button: PointerEventButton::Right, .. }
                 if self.enabled()
-                    && !enabled_context_menu_at(self_rc, *position, window_adapter) =>
+                    && !enabled_context_menu_at(
+                        self_rc,
+                        *position,
+                        window_adapter.renderer().supports_transformations(),
+                    ) =>
             {
                 InputEventFilterResult::Intercept
             }
@@ -1679,8 +1683,8 @@ impl Item for ContextMenu {
     fn key_event(
         self: Pin<&Self>,
         event: &InternalKeyEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
     ) -> KeyEventResult {
         if !self.enabled() {
             return KeyEventResult::EventIgnored;
@@ -1699,7 +1703,22 @@ impl Item for ContextMenu {
         }
 
         if event.event_type == KeyEventType::KeyPressed && is_menu_key(event) {
-            self.show.call(&(Default::default(),));
+            let mut position = LogicalPoint::default();
+            let focus_item =
+                WindowInner::from_pub(window_adapter.window()).focus_item.borrow().upgrade();
+            if let Some(item) = focus_item
+                && let Some(text_input) = item.downcast::<TextInput>()
+            {
+                let caret = text_input.as_pin_ref().cursor_rect(window_adapter, &item);
+                let below_caret =
+                    item.geometry().origin + euclid::vec2(caret.min_x(), caret.max_y());
+                let bottom_right = self_rc.geometry().size.to_vector().to_point();
+                // The text input may be scrolled out of view
+                position = item
+                    .map_to_ancestor(below_caret, self_rc)
+                    .clamp(LogicalPoint::default(), bottom_right);
+            }
+            self.show.call(&(LogicalPosition::from_euclid(position),));
             KeyEventResult::EventAccepted
         } else {
             KeyEventResult::EventIgnored
@@ -1747,10 +1766,7 @@ impl ContextMenu {
 
     pub fn is_open(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>) -> bool {
         self.popup_id.get().is_some_and(|id| {
-            WindowInner::from_pub(window_adapter.window())
-                .active_popups()
-                .iter()
-                .any(|p| p.popup_id == id)
+            WindowInner::from_pub(window_adapter.window()).sub_windows().iter().any(|p| p.id == id)
         })
     }
 }
@@ -1758,26 +1774,21 @@ impl ContextMenu {
 fn enabled_context_menu_at(
     parent: &ItemRc,
     position_in_children: LogicalPoint,
-    window_adapter: &Rc<dyn WindowAdapter>,
+    supports_transformations: bool,
 ) -> bool {
     let mut child = parent.first_child();
     while let Some(item) = child {
-        let geometry = item.geometry();
-        let inside = geometry.contains(position_in_children);
+        let inside = item.geometry().contains(position_in_children);
         if inside && item.downcast::<ContextMenu>().is_some_and(|menu| menu.as_pin_ref().enabled())
         {
             return true;
         }
-        if inside || !item.borrow().as_ref().clips_children() {
-            let mut position = position_in_children - geometry.origin.to_vector();
-            if window_adapter.renderer().supports_transformations()
-                && let Some(inverse_transform) = item.inverse_children_transform()
-            {
-                position = inverse_transform.transform_point(position.cast()).cast();
-            }
-            if enabled_context_menu_at(&item, position, window_adapter) {
-                return true;
-            }
+        if (inside || !item.borrow().as_ref().clips_children())
+            && let Some(position) =
+                item.map_to_children(position_in_children, supports_transformations)
+            && enabled_context_menu_at(&item, position, supports_transformations)
+        {
+            return true;
         }
         child = item.next_sibling();
     }
@@ -2114,7 +2125,7 @@ declare_item_vtable! {
 macro_rules! declare_enums {
     ($( $(#[$enum_doc:meta])* $vis:vis enum $Name:ident { $( $(#[$value_doc:meta])* $Value:ident,)* })*) => {
         $(
-            #[derive(Copy, Clone, Debug, PartialEq, Eq, strum::EnumString, strum::Display, Hash)]
+            #[derive(Copy, Clone, Debug, PartialEq, Eq, strum::EnumString, strum::Display, Hash, i_slint_core_macros::BuiltinSince)]
             #[repr(u32)]
             #[strum(serialize_all = "kebab-case")]
             $(#[$enum_doc])*
@@ -2361,7 +2372,7 @@ macro_rules! declare_builtin_structs {
         }
     )*) => {
         $(
-            #[derive(Clone, Debug, PartialEq)]
+            #[derive(Clone, Debug, PartialEq, i_slint_core_macros::BuiltinSince)]
             #[repr(C)]
             $(#[$struct_attr])*
             pub struct $Name {

@@ -1,18 +1,35 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::*;
+use i_slint_compiler::langtype::Type;
 use slint::Model as _;
 
-const CORNERS: [&str; 4] = [
+pub(super) const CORNERS: [&str; 4] = [
     "border-top-left-radius",
     "border-top-right-radius",
     "border-bottom-left-radius",
     "border-bottom-right-radius",
 ];
 
+/// The element whose properties the inspector currently shows.
+/// While a document update is pending, `PreviewState::selected` may already point to another element.
+pub(super) struct Selection {
+    pub location: ElementLocation,
+    pub version: SourceFileVersion,
+    pub properties: ui::InspectorProperties,
+}
+
+#[derive(Clone, PartialEq)]
+struct Target {
+    location: ElementLocation,
+    version: SourceFileVersion,
+    instance_index: Option<usize>,
+    generation: i32,
+}
+
 pub(super) struct Edit {
-    key: String,
+    target: Target,
     properties: Vec<PropertyEdit>,
 }
 
@@ -33,59 +50,39 @@ pub(super) fn invalidate_fill() {
     }
 }
 
-fn target(key: &str) -> Option<(ElementRcNode, Url, SourceFileVersion)> {
-    let (node, url, version, expected) = current_target()?;
-    (key == expected).then_some((node, url, version))
+fn current_target(state: &PreviewState) -> Option<Target> {
+    let selection = state.inspector_selection.as_ref()?;
+    let instance_index = match &state.selected {
+        Some(selected) if selected.location == selection.location => Some(selected.instance_index),
+        None if selection.location.path.to_url()? == state.current_component()?.url => None,
+        _ => return None,
+    };
+    Some(Target {
+        location: selection.location.clone(),
+        version: selection.version,
+        instance_index,
+        generation: state.properties.upgrade()?.get_inspector_generation(),
+    })
 }
 
-fn current_target() -> Option<(ElementRcNode, Url, SourceFileVersion, String)> {
-    let (selected, instance_index) = if let Some(selected) = selected_element() {
-        let index = selected.instance_index as i32;
-        (selected, index)
-    } else {
-        let (element, current_url) = PREVIEW_STATE.with_borrow(|state| {
-            Some((state.api.upgrade()?.get_current_element(), state.current_component()?.url))
-        })?;
-        let url = Url::parse(&element.source_uri).ok()?;
-        if url != current_url || element.offset < 0 {
-            return None;
-        }
-        let no_selected_instance = -1;
-        (
-            ElementSelection {
-                location: ElementLocation {
-                    path: i_slint_compiler::source_path::SourcePath::from(url),
-                    offset: (element.offset as u32).into(),
-                },
-                instance_index: 0,
-                editing_text: false,
-            },
-            no_selected_instance,
-        )
-    };
-    let node = selected.as_element_node()?;
-    let ElementLocation { path, offset } = node.location();
-    let url = path.to_url()?;
-    let version = document_cache()?.document_version(&url);
-    let generation = PREVIEW_STATE.with_borrow(|state| {
-        state.properties.upgrade().map(|properties_api| properties_api.get_inspector_generation())
-    })?;
-    let expected = format!(
-        "{url}:{}:{}:{}:{generation}",
-        version.unwrap_or(i32::MIN),
-        u32::from(offset),
-        instance_index
-    );
-    Some((node, url, version, expected))
+fn resolve_target(target: &Target) -> Option<(ElementRcNode, Url)> {
+    if PREVIEW_STATE.with_borrow(current_target).as_ref() != Some(target) {
+        return None;
+    }
+    let cache = document_cache()?;
+    let url = target.location.path.to_url()?;
+    if cache.document_version(&url) != target.version {
+        return None;
+    }
+    Some((cache.element_node_at(&target.location)?, url))
 }
 
 pub(super) fn cancel() {
     let (edit, overrides) = PREVIEW_STATE
         .with_borrow_mut(|state| (state.inspector_edit.take(), state.debug_hook_overrides.clone()));
     if let Some(edit) = edit {
-        let overrides = (*overrides).borrow();
         for property_edit in edit.properties {
-            if let Some(property) = overrides.get(&property_edit.override_id) {
+            if let Some(property) = overrides.lookup(&property_edit.override_id) {
                 property.as_ref().set(property_edit.previous_override);
             }
         }
@@ -95,13 +92,8 @@ pub(super) fn cancel() {
     }
 }
 
-fn number_value(
-    number: f32,
-    unit: &str,
-    property_type: &i_slint_compiler::langtype::Type,
-) -> Option<f64> {
+fn number_value(number: f32, unit: &str, property_type: &Type) -> Option<f64> {
     use i_slint_compiler::expression_types::{Unit, WrittenUnit};
-    use i_slint_compiler::langtype::Type;
     if !number.is_finite() {
         return None;
     }
@@ -151,18 +143,11 @@ fn string_expression(value: &str) -> String {
 }
 
 fn edit_value(
-    node: &ElementRcNode,
+    property_type: Type,
     name: &str,
     value: &ui::PropertyEditValue,
 ) -> Option<(String, slint_interpreter::Value)> {
-    use i_slint_compiler::element_type::PropertyLookupMode;
-    use i_slint_compiler::langtype::Type;
     use slint_interpreter::Value;
-    let property_type = node
-        .as_element()
-        .borrow()
-        .lookup_property(name, PropertyLookupMode::ComponentLocal)
-        .property_type;
     let (expression, runtime) = match value.kind {
         ui::PropertyEditKind::Number => {
             let runtime = number_value(value.number, &value.unit, &property_type)?;
@@ -210,7 +195,7 @@ fn edit_value(
         }
         ui::PropertyEditKind::Fill => (
             ui::fill_expression(value.fill.clone()).to_string(),
-            fill_value(node, name, &value.fill)?,
+            fill_value(property_type, &value.fill)?,
         ),
         _ => return None,
     };
@@ -237,29 +222,32 @@ pub(super) fn preview_code_property(
 }
 
 pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue) -> bool {
-    let Some((node, _, _, key)) = current_target() else {
+    let preview = PREVIEW_STATE.with_borrow(|state| {
+        let target = current_target(state)?;
+        if state.inspector_edit.as_ref().is_some_and(|edit| edit.target != target) {
+            return None;
+        }
+        let properties = &state.inspector_selection.as_ref()?.properties;
+        Some((target, properties.get(name.as_str()).map(|property| property.ty.clone())))
+    });
+    let Some((target, property_type)) = preview else {
         cancel();
         return false;
     };
-    if PREVIEW_STATE
-        .with_borrow(|state| state.inspector_edit.as_ref().is_some_and(|edit| edit.key != key))
-    {
-        cancel();
+    let Some(property_type) = property_type else { return false };
+    let Some((expression, runtime)) = edit_value(property_type, &name, &value) else {
+        return false;
+    };
+    if workspace_edit::is_pending() {
         return false;
     }
-    let Some((expression, runtime)) = edit_value(&node, &name, &value) else { return false };
-    if file_edit_pending() {
-        return false;
-    }
-    let override_id = node.property(&name);
+    let override_id = target.location.property(&name);
     let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
-    let mut overrides = (*overrides).borrow_mut();
-    let property = overrides
-        .entry(override_id.clone())
-        .or_insert_with(|| Box::pin(i_slint_core::Property::new(None)));
+    let property = overrides.get_or_create(&override_id);
     let previous_override = property.as_ref().get();
     PREVIEW_STATE.with_borrow_mut(|state| {
-        let edit = state.inspector_edit.get_or_insert_with(|| Edit { key, properties: Vec::new() });
+        let edit =
+            state.inspector_edit.get_or_insert_with(|| Edit { target, properties: Vec::new() });
         if let Some(property_edit) =
             edit.properties.iter_mut().find(|property_edit| property_edit.name == name.as_str())
         {
@@ -279,7 +267,6 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
         fill: (value.kind == ui::PropertyEditKind::Fill).then_some(value.fill),
     }));
     property.as_ref().mark_dirty();
-    drop(overrides);
     if let Some(instance) = component_instance() {
         instance.window().request_redraw();
     }
@@ -311,27 +298,94 @@ fn changed_properties(
         .collect()
 }
 
+fn corner_radius_bindings(radii: [f32; 4]) -> Vec<(&'static str, String)> {
+    let shared = radii
+        .iter()
+        .copied()
+        .find(|radius| radii.iter().filter(|other| *other == radius).count() > 1);
+    let literal = |radius: f32| format!("{radius}px");
+    std::iter::once(("border-radius", shared.map(literal).unwrap_or_default()))
+        .chain(CORNERS.into_iter().zip(radii).map(|(name, radius)| {
+            (name, if Some(radius) == shared { String::new() } else { literal(radius) })
+        }))
+        .collect()
+}
+
+pub(super) fn normalize_corner_radii(
+    node: &ElementRcNode,
+    changes: Vec<i_slint_editor_preview::editing::PropertyChange>,
+) -> Vec<i_slint_editor_preview::editing::PropertyChange> {
+    let is_radius = |name: &str| name == "border-radius" || CORNERS.contains(&name);
+    if !changes.iter().any(|change| is_radius(&change.name)) {
+        return changes;
+    }
+    let Some(radii) = component_instance()
+        .and_then(|instance| instance.component_positions(&node.location()).into_iter().next())
+        .map(|geometry| geometry.corner_radii)
+    else {
+        return changes;
+    };
+    let properties = properties::get_properties(node, properties::LayoutKind::None);
+    let binding = |name: &str| {
+        properties
+            .iter()
+            .find(|property| property.name == name)
+            .and_then(|property| property.defined_at.as_ref())
+            .map(|definition| definition.code_block_or_expression.to_string().trim().to_string())
+            .unwrap_or_default()
+    };
+    let is_px_literal = |expression: &str| {
+        expression.strip_suffix("px").is_some_and(|number| number.trim().parse::<f32>().is_ok())
+    };
+    let keeps_an_expression = std::iter::once("border-radius").chain(CORNERS).any(|name| {
+        let expression = binding(name);
+        !expression.is_empty()
+            && !is_px_literal(&expression)
+            && !changes.iter().any(|change| change.name == name)
+    });
+    if keeps_an_expression {
+        return changes;
+    }
+    changes
+        .into_iter()
+        .filter(|change| !is_radius(&change.name))
+        .chain(
+            corner_radius_bindings([
+                radii.top_left,
+                radii.top_right,
+                radii.bottom_left,
+                radii.bottom_right,
+            ])
+            .into_iter()
+            .filter(|(name, expression)| binding(name) != *expression)
+            .map(|(name, expression)| {
+                i_slint_editor_preview::editing::PropertyChange::new(name, expression)
+            }),
+        )
+        .collect()
+}
+
 pub(super) fn commit_properties() -> bool {
     let staged = PREVIEW_STATE.with_borrow(|state| {
-        state.inspector_edit.as_ref().map(|edit| (edit.key.clone(), edit.properties.clone()))
+        state.inspector_edit.as_ref().map(|edit| (edit.target.clone(), edit.properties.clone()))
     });
-    let Some((key, changes)) = staged else { return false };
-    let Some((node, url, version)) = target(&key) else {
+    let Some((target, changes)) = staged else { return false };
+    let Some((node, url)) = resolve_target(&target) else {
         cancel();
         return false;
     };
-    if file_edit_pending() || changes.is_empty() {
+    if workspace_edit::is_pending() || changes.is_empty() {
         cancel();
         return false;
     }
-    let changes = changed_properties(&node, &changes);
+    let changes = normalize_corner_radii(&node, changed_properties(&node, &changes));
     if changes.is_empty() {
         cancel();
         return true;
     }
-    let accepted = property_edit(node, url, version, changes)
-        .is_some_and(|edit| send_workspace_edit("Editing properties".into(), edit, true));
-    if accepted && file_edit_pending() {
+    let accepted = property_edit(node, url, target.version, changes)
+        .is_some_and(|edit| workspace_edit::send("Editing properties".into(), edit, true));
+    if accepted && workspace_edit::is_pending() {
         notify_property_changed();
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.inspector_edit.take();
@@ -342,13 +396,7 @@ pub(super) fn commit_properties() -> bool {
     accepted
 }
 
-fn fill_value(
-    node: &ElementRcNode,
-    name: &str,
-    fill: &ui::FillData,
-) -> Option<slint_interpreter::Value> {
-    use i_slint_compiler::element_type::PropertyLookupMode;
-    use i_slint_compiler::langtype::Type;
+fn fill_value(property_type: Type, fill: &ui::FillData) -> Option<slint_interpreter::Value> {
     if !fill.angle.is_finite()
         || !fill.center_x.is_finite()
         || !fill.center_y.is_finite()
@@ -360,12 +408,7 @@ fn fill_value(
     {
         return None;
     }
-    match node
-        .as_element()
-        .borrow()
-        .lookup_property(name, PropertyLookupMode::ComponentLocal)
-        .property_type
-    {
+    match property_type {
         Type::Color if fill.kind == ui::BrushKind::Solid => Some(fill.color.into()),
         Type::Brush => Some(ui::fill_brush(fill.clone()).into()),
         _ => None,
@@ -427,7 +470,6 @@ mod tests {
 
     #[test]
     fn typed_numbers_normalize_units_and_validate_the_property_type() {
-        use i_slint_compiler::langtype::Type;
         for (number, unit, property_type, expected) in [
             (2., "cm", Type::LogicalLength, Some(75.6)),
             (2., "s", Type::Duration, Some(2000.)),

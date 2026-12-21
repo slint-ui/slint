@@ -31,13 +31,13 @@ C++ headers ──doxygen (XML)──▶ target/cppdocs/xml ──converter─�
   functions/enums), which `astro.config.mjs` imports. The root `slint` namespace
   is implicit, so its contents sit directly under "API Reference"; nested
   namespaces (`interpreter`, `platform`, …) are sub-groups. The conversion logic is in `scripts/lib/`:
-  - `xml.ts` — a tiny dependency-free XML parser (Doxygen XML is machine
-    generated, so a full XML library isn't needed).
-  - `slug.ts` — namespace-rooted page slugs (`api/slint/color`) and member anchors.
-  - `doxygen.ts` — the model + Markdown renderer (signatures, descriptions,
-    parameter/return docs, notes → Starlight asides, code listings, enum value
-    tables, and cross-references resolved to root-relative links) plus the
-    namespace-organized sidebar tree.
+    - `xml.ts` — a tiny dependency-free XML parser (Doxygen XML is machine
+      generated, so a full XML library isn't needed).
+    - `slug.ts` — namespace-rooted page slugs (`api/slint/color`) and member anchors.
+    - `doxygen.ts` — the model + Markdown renderer (signatures, descriptions,
+      parameter/return docs, notes → Starlight asides, code listings, enum value
+      tables, and cross-references resolved to root-relative links) plus the
+      namespace-organized sidebar tree.
 
 The converter is dependency-free and unit-tested against a fixture:
 

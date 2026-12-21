@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use lsp_types::Url;
 
@@ -93,6 +93,15 @@ pub enum LspToPreviewMessage {
         element: super::pairing::Element,
         confirmation: super::pairing::Confirmation,
     },
+    /// A message from the debugger, passed on by the Springboard.
+    /// The preview's answer carries the same `id`.
+    /// The debugger picks the `id`, unique among its unanswered requests.
+    Debugger {
+        id: u64,
+        message: super::DebuggerToPreviewMessage,
+    },
+    /// A message from the debugger that expects no answer, passed on by the Springboard.
+    DebuggerNotification(super::DebuggerToPreviewNotification),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]

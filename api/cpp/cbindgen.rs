@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use anyhow::Context;
 use std::io::{BufWriter, Write};
@@ -31,7 +31,7 @@ fn enums(path: &Path) -> anyhow::Result<()> {
     let mut slint_compat: Vec<u8> = Vec::new();
 
     macro_rules! print_enums {
-         ($( $(#[doc = $enum_doc:literal])* $(#[non_exhaustive])? $vis:vis enum $Name:ident { $( $(#[doc = $value_doc:literal])* $Value:ident,)* })*) => {
+         ($( $(#[doc = $enum_doc:literal])* $(#[non_exhaustive])? $(#[since($since:literal)])? $vis:vis enum $Name:ident { $( $(#[doc = $value_doc:literal])* $(#[since($value_since:literal)])? $Value:ident,)* })*) => {
              $({
                 let target: &mut dyn Write = match stringify!($vis) {
                     "pub" => {
@@ -130,8 +130,8 @@ fn builtin_structs(path: &Path) -> anyhow::Result<()> {
             $(#[doc = $struct_doc:literal])*
             $(#[non_exhaustive])?
             $(#[derive(Copy, Eq)])?
-            $vis:vis struct $Name:ident {
-                $( $(#[doc = $field_doc:literal])* $field:ident : $field_type:ty $(= $field_default:expr)?, )*
+            $(#[since($since:literal)])? $vis:vis struct $Name:ident {
+                $( $(#[doc = $field_doc:literal])* $(#[since($field_since:literal)])? $field:ident : $field_type:ty $(= $field_default:expr)?, )*
             }
         )*) => {
             $(
@@ -206,7 +206,7 @@ fn live_preview_enums(path: &Path) -> anyhow::Result<()> {
     #[allow(clippy::type_complexity)]
     let mut enums: Vec<(&str, String, String, Vec<(String, String)>)> = Vec::new();
     macro_rules! collect_enums {
-        ($( $(#[doc = $enum_doc:literal])* $(#[non_exhaustive])? $vis:vis enum $Name:ident { $( $(#[doc = $value_doc:literal])* $Value:ident,)* })*) => {
+        ($( $(#[doc = $enum_doc:literal])* $(#[non_exhaustive])? $(#[since($since:literal)])? $vis:vis enum $Name:ident { $( $(#[doc = $value_doc:literal])* $(#[since($value_since:literal)])? $Value:ident,)* })*) => {
             $({
                 let namespace = if stringify!($vis) == "pub" {
                     "slint::language"
@@ -430,6 +430,8 @@ fn default_config() -> cbindgen::Config {
     let defines: Vec<(String, String)> = vec![
         ("target_pointer_width = 64".into(), "SLINT_TARGET_64".into()),
         ("target_pointer_width = 32".into(), "SLINT_TARGET_32".into()),
+        // The recorded raster commands need atomic pointers, which thumbv6m lacks.
+        ("target_has_atomic = ptr".into(), "SLINT_TARGET_HAS_ATOMIC_PTR".into()),
         // Disable any wasm guarded code in C++, too - so that there are no gaps in enums.
         ("target_arch = wasm32".into(), "SLINT_TARGET_WASM".into()),
         ("target_os = android".into(), "__ANDROID__".into()),
@@ -437,8 +439,8 @@ fn default_config() -> cbindgen::Config {
         ("feature = image-pixel-format-gray8".into(), "SLINT_FEATURE_IMAGE_PIXEL_FORMAT_GRAY8".into()),
         ("feature = owned-pre-rendered-resources".into(), "SLINT_DISABLED_CODE".into()),
         // Disable Rust WGPU specific API feature
-        ("feature = unstable-wgpu-29".into(), "SLINT_DISABLED_CODE".into()),
         ("feature = unstable-wgpu-30".into(), "SLINT_DISABLED_CODE".into()),
+        ("feature = unstable-wgpu-31".into(), "SLINT_DISABLED_CODE".into()),
     ];
     config.defines = defines.into_iter().collect();
     config.structure.associated_constants_in_body = true;
@@ -517,6 +519,7 @@ fn gen_corelib(
         "ItemTreeVTable",
         "Slice",
         "WindowAdapterRcOpaque",
+        "WindowOptions",
         "PropertyAnimation",
         "AnimationDirection",
         "EasingCurve",
@@ -572,6 +575,7 @@ fn gen_corelib(
         "SharedVector",
         "ImageInner",
         "ImageCacheKey",
+        "ImageHeader",
         "Image",
         "Color",
         "PathData",
@@ -715,6 +719,7 @@ fn gen_corelib(
                 "ImageInner",
                 "Image",
                 "ImageCacheKey",
+                "ImageHeader",
                 "Size",
                 "slint_image_size",
                 "slint_image_path",
@@ -735,7 +740,7 @@ fn gen_corelib(
                 "PHYSICAL_REGION_MAX_SIZE",
             ],
             "slint_image_internal.h",
-            "#include \"private/slint_color.h\"\nnamespace slint::cbindgen_private { struct ParsedSVG{}; struct HTMLImage{}; struct AnimatedImage{}; struct PhysicalPx; struct StaticStorage; using namespace vtable; namespace types{ struct NineSliceImage{}; using slint::Rgb565Pixel; using slint::Gray8Pixel; } }",
+            "#include \"private/slint_color.h\"\nnamespace slint::cbindgen_private { struct PhysicalPx; struct StaticStorage; template<typename T> using ByAddress = T; using namespace vtable; namespace types{ struct NineSliceImage{}; using ImageFormat = uint8_t; using slint::Rgb565Pixel; using slint::Gray8Pixel; } }",
         ),
         (
             vec!["Color", "slint_color_brighter", "slint_color_darker",
@@ -753,9 +758,11 @@ fn gen_corelib(
         ),
         (
             vec!["Brush", "LinearGradient", "GradientStop", "RadialGradient", "ConicGradientBrush",
-                 "slint_conic_gradient_normalize_stops", "slint_conic_gradient_apply_rotation",
-                 "slint_brush_compare_equal", "RADIAL_GRADIENT_DEFAULT_RADIUS",
-                 "RADIAL_GRADIENT_SHAPE_CIRCLE", "RADIAL_GRADIENT_SHAPE_ELLIPSE"],
+                  "GradientColorSpace", "slint_conic_gradient_normalize_stops",
+                  "slint_conic_gradient_apply_rotation", "slint_brush_compare_equal",
+                  "RADIAL_GRADIENT_DEFAULT_RADIUS", "RADIAL_GRADIENT_SHAPE_CIRCLE",
+                  "RADIAL_GRADIENT_SHAPE_ELLIPSE", "LINEAR_GRADIENT_HEADER",
+                  "RADIAL_GRADIENT_HEADER", "CONIC_GRADIENT_HEADER"],
             "slint_brush_internal.h",
             "",
         ),
@@ -836,6 +843,7 @@ fn gen_corelib(
             "slint_windowrc_clone",
             "slint_windowrc_ensure_tree_instantiated",
             "slint_windowrc_show",
+            "slint_windowrc_show_with_options",
             "slint_windowrc_hide",
             "slint_windowrc_is_visible",
             "slint_windowrc_get_scale_factor",
@@ -881,12 +889,16 @@ fn gen_corelib(
             // Handwritten in private/slint_color.h
             "Rgb565Pixel",
             "Gray8Pixel",
+            "GradientColorSpace",
             "slint_conic_gradient_normalize_stops",
             "slint_conic_gradient_apply_rotation",
             "slint_brush_compare_equal",
             "RADIAL_GRADIENT_DEFAULT_RADIUS",
             "RADIAL_GRADIENT_SHAPE_CIRCLE",
             "RADIAL_GRADIENT_SHAPE_ELLIPSE",
+            "LINEAR_GRADIENT_HEADER",
+            "RADIAL_GRADIENT_HEADER",
+            "CONIC_GRADIENT_HEADER",
             "PHYSICAL_REGION_MAX_SIZE",
         ]
         .into_iter()
@@ -923,8 +935,9 @@ fn gen_corelib(
             .with_src(crate_dir.join("graphics/path.rs"))
             .with_src(crate_dir.join("graphics/brush.rs"))
             .with_src(crate_dir.join("graphics/image.rs"))
-            .with_src(crate_dir.join("graphics/image/cache.rs"))
+            .with_src(crate_dir.join("graphics/image/encoded.rs"))
             .with_src(crate_dir.join("../common/pre_rendered.rs"))
+            .with_src(crate_dir.join("../common/gradient_color_space.rs"))
             .with_src(crate_dir.join("data_transfer/ffi.rs"))
             .with_src(crate_dir.join("animations.rs"))
             .with_src(crate_dir.join("input.rs"))

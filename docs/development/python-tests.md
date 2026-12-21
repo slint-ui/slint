@@ -20,6 +20,9 @@ The Rust test driver (`tests/driver/python/python.rs`) processes `.slint` test c
 
 2. **Runs the generated `.py` file** as a subprocess using `uv run`. The subprocess loads the `slint` Python module, which re-compiles the `.slint` source using `slint-interpreter` (with full inlining enabled).
 
+   The driver appends the case's ```` ```python ```` blocks to the file, in order.
+   Without one, it checks that the `test` property of every component is true.
+
 `test-driver-python` lives in the separate `tests/` Cargo workspace, so it needs
 `--manifest-path tests/Cargo.toml` when run from the repository root:
 ```sh

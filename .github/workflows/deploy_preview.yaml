@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # Deploy a consolidated Cloudflare Workers preview for pull requests.
 # All preview sites are served under a single worker with sub-paths:
@@ -58,7 +58,7 @@ jobs:
             # read the version from. Keep it in sync with package.json.
             - uses: pnpm/action-setup@v6.1.1
               with:
-                version: 11.26.0
+                version: 12.26.0
 
             - uses: actions/setup-node@v7
               with:

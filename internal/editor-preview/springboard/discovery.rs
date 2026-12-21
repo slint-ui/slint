@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use tokio::sync::watch;
 
@@ -309,6 +309,7 @@ impl Default for UsbDiscovery {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use std::assert_matches;
 
     pub(crate) fn service(name: &str, port: u16) -> mdns_sd::ResolvedService {
         mdns_sd::ServiceInfo::new(
@@ -342,8 +343,9 @@ pub(super) mod tests {
         sender
             .send(mdns_sd::ServiceEvent::ServiceRemoved(SERVICE_TYPE.into(), fullname.clone()))
             .unwrap();
-        assert!(
-            matches!(discovery.next_event().await.unwrap(), DiscoveryEvent::Removed(removed) if removed == fullname)
+        assert_matches!(
+            discovery.next_event().await.unwrap(),
+            DiscoveryEvent::Removed(removed) if removed == fullname,
         );
         drop(sender);
         assert!(discovery.next_event().await.is_err());

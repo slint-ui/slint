@@ -15,9 +15,31 @@ architecture notes specific to this repository.
 
 Keep pull requests small and focused.
 A bug fix or one self-contained change is easy to review; a large code drop isn't, and may wait a long time.
+Split a larger change into [atomic commits](#atomic-commits), so it can be reviewed one commit at a time.
 If you plan a big feature, discuss it first in an issue or on our [public chat](https://chat.slint.dev) before writing the code.
 Slint is 1.x and has a stable API, so discuss any public API change with the Slint team first.
 That way we agree on the design early, and your contribution is much more likely to be accepted.
+
+### Atomic Commits
+
+Make each commit hold one concern, with a message that makes sense on its own.
+For example:
+
+- Put a refactor in its own commit, before the change in behavior that needs it.
+- Put a test in the same commit as the fix it covers.
+- Commit generated files and reference images with the change that produces them.
+- Put reformatting of existing code in its own commit, and format new code in the commit that adds it.
+
+Make sure each commit builds and passes the tests on its own, even though CI only tests the last one.
+For commit messages, follow [the code change process](docs/internal/processes.md#code-changes)
+and [the commit template](scripts/commit-template.txt).
+
+Before you open a pull request that isn't a draft, or mark one ready for review,
+fold fixup commits into the commits they fix.
+[Commit History & Code Reviews](docs/development.md#commit-history--code-reviews) shows how, with `git rebase -i`.
+Fold autofix.ci commits into the commit they fix too.
+To avoid them, run `mise run ci:autofix:fix` before you open the pull request,
+or set up the [pre-commit hook](docs/development.md#environment-setup) that runs it on each commit.
 
 ## Internal documentation
 

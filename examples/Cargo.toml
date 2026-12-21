@@ -47,7 +47,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.96"
 
 [workspace.dependencies]
 i-slint-backend-testing = { version = "=1.20.0", path = "../internal/backends/testing", default-features = false }
@@ -57,4 +57,4 @@ cfg_aliases = { version = "0.2.2" }
 derive_more = { version = "2.0.0", default-features = false, features = ["deref", "deref_mut", "into", "from", "add", "add_assign", "mul", "not", "display"] }
 glow = { version = "0.18" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-wgpu-30 = { package = "wgpu", version = "30", default-features = false }
+wgpu-31 = { package = "wgpu", version = "31.0.1", default-features = false }

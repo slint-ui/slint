@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 pub use slint_editor::component_support::element_catalog::*;
 
@@ -17,7 +17,7 @@ mod tests {
         i_slint_backend_testing::init_no_event_loop();
         let source = r#"
             import { ElementKind } from "api.slint";
-            import { ElementVisuals } from "components/element-presentation.slint";
+            import { ElementVisuals } from "element-visuals.slint";
             export { ElementKind }
             export component MetadataProbe inherits Window {
                 public pure function label(kind: ElementKind) -> string {
@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn primitives_resolve_and_insert_with_canvas_geometry() {
-        use crate::preview::drop_location;
+        use crate::preview::{drop_location, workspace_edit};
         use i_slint_editor_preview::{
             component_catalog::builtin_components,
             editing::{PropertyChange, text_edit},
@@ -316,7 +316,6 @@ mod tests {
         let drop = drop_location::DropInformation {
             insert_info: drop_location::insert_position_at_end(&target).unwrap(),
             target_element_node: target,
-            drop_mark: None,
             child_index: 0,
         };
         for entry in PRIMITIVES {
@@ -344,8 +343,8 @@ mod tests {
             .unwrap();
             let edited = text_edit::apply_workspace_edit(&document_cache, &edit).unwrap();
             assert_eq!(
-                drop_location::workspace_edit_compiles(&document_cache, &edit),
-                crate::preview::CompilationResult::ChangeCompiles,
+                workspace_edit::compiles(&document_cache, &edit),
+                workspace_edit::CompilationResult::ChangeCompiles,
                 "{}: {}",
                 entry.type_name,
                 edited[0].contents

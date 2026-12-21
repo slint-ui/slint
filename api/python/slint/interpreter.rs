@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore callbackiter functioniter propiter
 use std::cell::RefCell;
@@ -577,9 +577,9 @@ impl ComponentInstance {
     }
 
     fn _process_pending_events(&self) {
-        i_slint_core::properties::ChangeTracker::run_change_handlers();
-        i_slint_core::window::WindowInner::from_pub(self.instance.window())
-            .ensure_tree_instantiated();
+        let window = i_slint_core::window::WindowInner::from_pub(self.instance.window());
+        window.context().run_change_handlers();
+        window.ensure_tree_instantiated();
     }
 
     #[getter]

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use crate::fixed::Fixed;
 use crate::{PhysicalLength, TextLength};
@@ -23,7 +23,7 @@ impl FontStorage for StaticStorage {
 
 #[cfg(feature = "owned-pre-rendered-resources")]
 impl FontStorage for i_slint_core::graphics::OwnedStorage {
-    type Font = alloc::rc::Rc<BitmapFont<Self>>;
+    type Font = i_slint_core::shared_pointer::SharedPtr<BitmapFont<Self>>;
     fn alpha_map(font: &Self::Font, glyph_set: usize, glyph: usize) -> GlyphAlphaMap {
         GlyphAlphaMap::Shared {
             font: font.clone(),

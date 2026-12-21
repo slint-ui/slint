@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore readback Texel unpadded
 use std::{cell::RefCell, pin::Pin, rc::Rc};
@@ -12,20 +12,21 @@ use i_slint_core::renderer::DrawOutcome;
 
 use crate::{BeginRendering, FemtoVGRenderer, FemtoVGRendererExt, GraphicsBackend, WindowSurface};
 
-use wgpu_30 as wgpu;
+use wgpu_31 as wgpu;
 
-/// The alpha mode to composite the surface with: a translucent one when the window is
-/// transparent, so the scene's alpha survives, and `Opaque` when it isn't. Metal
-/// (CAMetalLayer) only offers `PostMultiplied`, so it has to be a fallback. `None` when the
-/// surface advertises nothing suitable, in which case the current mode stays.
+/// The alpha mode to composite the surface with: `PreMultiplied`, which matches what femtovg
+/// renders, when the window is transparent, and `Opaque` when it isn't.
+/// `None` when the surface doesn't advertise that mode, in which case the current mode stays.
 fn composite_alpha_mode(
     transparent: bool,
     advertised: &[wgpu::CompositeAlphaMode],
 ) -> Option<wgpu::CompositeAlphaMode> {
-    use wgpu::CompositeAlphaMode::{Opaque, PostMultiplied, PreMultiplied};
-    let wanted: &[wgpu::CompositeAlphaMode] =
-        if transparent { &[PreMultiplied, PostMultiplied] } else { &[Opaque] };
-    wanted.iter().copied().find(|mode| advertised.contains(mode))
+    let wanted = if transparent {
+        wgpu::CompositeAlphaMode::PreMultiplied
+    } else {
+        wgpu::CompositeAlphaMode::Opaque
+    };
+    advertised.contains(&wanted).then_some(wanted)
 }
 
 pub struct WGPUBackend {
@@ -74,11 +75,8 @@ fn wgpu_take_snapshot_pixels(
     width: u32,
     height: u32,
     render: &dyn Fn() -> Result<(), i_slint_core::platform::PlatformError>,
-) -> Result<
-    i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-    i_slint_core::platform::PlatformError,
-> {
-    use i_slint_core::graphics::{Rgba8Pixel, SharedPixelBuffer};
+) -> Result<i_slint_core::graphics::Image, i_slint_core::platform::PlatformError> {
+    use i_slint_core::graphics::{Image, Rgba8Pixel, SharedPixelBuffer};
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("slint_take_snapshot_wgpu"),
@@ -89,6 +87,7 @@ fn wgpu_take_snapshot_pixels(
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
 
     *snapshot_slot.borrow_mut() = Some(femtovg::renderer::WGPURenderOutput {
@@ -163,7 +162,8 @@ fn wgpu_take_snapshot_pixels(
         drop(mapped);
         readback_buffer.unmap();
 
-        Ok(pixels)
+        // FemtoVG renders premultiplied alpha.
+        Ok(Image::from_rgba8_premultiplied(pixels))
     }
 }
 
@@ -285,7 +285,7 @@ impl GraphicsBackend for WGPUBackend {
         Ok(())
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
+    #[cfg(feature = "unstable-wgpu-31")]
     fn with_graphics_api<R>(
         &self,
         callback: impl FnOnce(Option<i_slint_core::api::GraphicsAPI<'_>>) -> R,
@@ -294,7 +294,7 @@ impl GraphicsBackend for WGPUBackend {
         let device = self.device.borrow().clone();
         let queue = self.queue.borrow().clone();
         if let (Some(instance), Some(device), Some(queue)) = (instance, device, queue) {
-            Ok(callback(Some(i_slint_core::graphics::create_graphics_api_wgpu_30(
+            Ok(callback(Some(i_slint_core::graphics::create_graphics_api_wgpu_31(
                 instance, device, queue,
             ))))
         } else {
@@ -302,7 +302,7 @@ impl GraphicsBackend for WGPUBackend {
         }
     }
 
-    #[cfg(not(feature = "unstable-wgpu-30"))]
+    #[cfg(not(feature = "unstable-wgpu-31"))]
     fn with_graphics_api<R>(
         &self,
         callback: impl FnOnce(Option<i_slint_core::api::GraphicsAPI<'_>>) -> R,
@@ -316,12 +316,7 @@ impl GraphicsBackend for WGPUBackend {
         width: u32,
         height: u32,
         render: &dyn Fn() -> Result<(), i_slint_core::platform::PlatformError>,
-    ) -> Option<
-        Result<
-            i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-            i_slint_core::platform::PlatformError,
-        >,
-    > {
+    ) -> Option<Result<i_slint_core::graphics::Image, i_slint_core::platform::PlatformError>> {
         let device = self.device.borrow().clone()?;
         let queue = self.queue.borrow().clone()?;
         Some(wgpu_take_snapshot_pixels(
@@ -355,11 +350,10 @@ impl FemtoVGRenderer<WGPUBackend> {
     /// Returns true if the surface is presented with its alpha channel honored, i.e. the
     /// transparent parts of the scene show whatever is behind the window.
     pub fn presentation_may_use_transparency(&self) -> bool {
-        use wgpu::CompositeAlphaMode::{PostMultiplied, PreMultiplied};
         self.graphics_backend.surface_config.try_borrow().ok().is_some_and(|config| {
             config
                 .as_ref()
-                .is_some_and(|config| matches!(config.alpha_mode, PreMultiplied | PostMultiplied))
+                .is_some_and(|config| config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied)
         })
     }
 
@@ -367,13 +361,13 @@ impl FemtoVGRenderer<WGPUBackend> {
     /// and works on all platforms except WASM.
     pub fn set_surface(
         &self,
-        surface_target: impl Into<i_slint_core::graphics::wgpu_30::SurfaceTarget>,
+        surface_target: impl Into<i_slint_core::graphics::wgpu_31::SurfaceTarget>,
         size: PhysicalWindowSize,
         requested_graphics_api: Option<RequestedGraphicsAPI>,
         transparent: bool,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let (instance, adapter, device, queue, surface) =
-            i_slint_core::graphics::wgpu_30::init_instance_adapter_device_queue_surface(
+            i_slint_core::graphics::wgpu_31::init_instance_adapter_device_queue_surface(
                 surface_target,
                 requested_graphics_api,
                 /* rendering artifacts :( */
@@ -487,7 +481,7 @@ impl WindowSurface<femtovg::renderer::WGPURenderer> for TextureWindowSurface {
 }
 
 struct WgpuTextureBackend {
-    #[cfg_attr(not(feature = "unstable-wgpu-30"), allow(dead_code))]
+    #[cfg_attr(not(feature = "unstable-wgpu-31"), allow(dead_code))]
     instance: wgpu::Instance,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -527,19 +521,19 @@ impl GraphicsBackend for WgpuTextureBackend {
         Ok(())
     }
 
-    #[cfg(feature = "unstable-wgpu-30")]
+    #[cfg(feature = "unstable-wgpu-31")]
     fn with_graphics_api<R>(
         &self,
         callback: impl FnOnce(Option<i_slint_core::api::GraphicsAPI<'_>>) -> R,
     ) -> Result<R, i_slint_core::platform::PlatformError> {
-        Ok(callback(Some(i_slint_core::graphics::create_graphics_api_wgpu_30(
+        Ok(callback(Some(i_slint_core::graphics::create_graphics_api_wgpu_31(
             self.instance.clone(),
             self.device.clone(),
             self.queue.clone(),
         ))))
     }
 
-    #[cfg(not(feature = "unstable-wgpu-30"))]
+    #[cfg(not(feature = "unstable-wgpu-31"))]
     fn with_graphics_api<R>(
         &self,
         callback: impl FnOnce(Option<i_slint_core::api::GraphicsAPI<'_>>) -> R,
@@ -562,12 +556,7 @@ impl GraphicsBackend for WgpuTextureBackend {
         width: u32,
         height: u32,
         render: &dyn Fn() -> Result<(), i_slint_core::platform::PlatformError>,
-    ) -> Option<
-        Result<
-            i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-            i_slint_core::platform::PlatformError,
-        >,
-    > {
+    ) -> Option<Result<i_slint_core::graphics::Image, i_slint_core::platform::PlatformError>> {
         Some(wgpu_take_snapshot_pixels(
             &self.device,
             &self.queue,
@@ -587,7 +576,7 @@ impl FemtoVGWGPURenderer {
     /// Creates a new FemtoVGWGPURenderer.
     ///
     /// The `instance`, `device` and `queue` are the WGPU resources used for rendering.
-    /// These are also provided to [`Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier) callbacks via [`GraphicsAPI::WGPU30`](i_slint_core::api::GraphicsAPI::WGPU30).
+    /// These are also provided to [`Window::set_rendering_notifier()`](i_slint_core::api::Window::set_rendering_notifier) callbacks via [`GraphicsAPI::WGPU31`](i_slint_core::api::GraphicsAPI::WGPU31).
     pub fn new(
         instance: wgpu::Instance,
         device: wgpu::Device,
@@ -742,7 +731,7 @@ impl RendererSealed for FemtoVGWGPURenderer {
         &self,
         component: i_slint_core::item_tree::ItemTreeRef,
         items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
-    ) -> Result<(), PlatformError> {
+    ) {
         self.0.free_graphics_resources(component, items)
     }
 

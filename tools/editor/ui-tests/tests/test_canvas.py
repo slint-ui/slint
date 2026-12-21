@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 from pathlib import Path
@@ -792,6 +792,14 @@ def radius_handle_positions(
     }
 
 
+def assert_shared_radius_inset(window: slint_testing.Window, inset: float) -> None:
+    x, y, width, height = selection_frame(window, "Rectangle")
+    for corner, position in radius_handle_positions(window).items():
+        expected_x = x + inset if "left" in corner else x + width - inset
+        expected_y = y + inset if "top" in corner else y + height - inset
+        assert math.hypot(position.x - expected_x, position.y - expected_y) < 1.5
+
+
 def assert_radius_handle_positions(
     window: slint_testing.Window,
     initial_positions: dict[str, slint_testing.LogicalPosition],
@@ -993,7 +1001,7 @@ def test_each_edge_resizes_only_its_axis(
         )
 
 
-def test_shift_edge_resize_stays_single_axis(
+def test_shift_edge_resize_keeps_aspect_ratio_around_the_edge_center(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1007,7 +1015,7 @@ def test_shift_edge_resize_stays_single_axis(
         manual_drag(
             window,
             element(window, "Rectangle resize right"),
-            20,
+            18,
             0,
             snapshot,
             shift=True,
@@ -1016,7 +1024,7 @@ def test_shift_edge_resize_stays_single_axis(
             replace_once(
                 baseline,
                 geometry_source((40, 40, 180, 120)),
-                geometry_source((40, 40, 200, 120)),
+                geometry_source((40, 34, 198, 132)),
             )
         )
 
@@ -1140,7 +1148,7 @@ def test_small_selection_keeps_corners_instead_of_short_edges(
         )
 
 
-def test_shift_resize_is_proportional(
+def test_shift_resize_keeps_aspect_ratio(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
@@ -1163,7 +1171,35 @@ def test_shift_resize_is_proportional(
             replace_once(
                 baseline,
                 b"        width: 180px;\n        height: 120px;",
-                b"        width: 200px;\n        height: 200px;",
+                b"        width: 204px;\n        height: 136px;",
+            ),
+        )
+
+
+def test_shift_corner_drag_along_one_axis_shrinks_proportionally(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_fixture_element(window, "Rectangle")
+        snapshot = SourceSnapshot.capture(fixture_project)
+        manual_drag(
+            window,
+            element(window, "Rectangle resize bottom-right"),
+            -36,
+            0,
+            snapshot,
+            shift=True,
+        )
+        snapshot.wait_for_exact(
+            replace_once(
+                baseline,
+                b"        width: 180px;\n        height: 120px;",
+                b"        width: 144px;\n        height: 96px;",
             ),
         )
 
@@ -1190,7 +1226,7 @@ def test_resize_modifier_changes_during_drag(
             press_shift_during_drag=press_shift_during_drag,
         )
         geometry = (
-            b"        width: 200px;\n        height: 200px;"
+            b"        width: 204px;\n        height: 136px;"
             if press_shift_during_drag
             else b"        width: 200px;\n        height: 136px;"
         )
@@ -1526,9 +1562,15 @@ def test_rotation_crosses_zero_with_exact_source(
 
 def radius_source(baseline: bytes, radii: dict[str, int]) -> bytes:
     original = b"        border-radius: 12px;"
-    properties = {"border-radius": 12} | {
-        f"border-{corner}-radius": radius for corner, radius in radii.items()
+    values = [radii.get(corner, 12) for corner in CORNERS]
+    shared = next((value for value in values if values.count(value) > 1), None)
+    properties = {
+        f"border-{corner}-radius": value
+        for corner, value in zip(CORNERS, values)
+        if value != shared
     }
+    if shared is not None:
+        properties["border-radius"] = shared
     changed = "\n".join(
         f"        {name}: {value}px;" for name, value in sorted(properties.items())
     ).encode()
@@ -1551,13 +1593,9 @@ def test_zero_radius_handles_stay_visible_and_drag_back_to_zero(
         window = first_window(editor)
         select_fixture_element(window, "Rectangle")
         radius_handle(window, "top-left")
-        x, y, width, height = selection_frame(window, "Rectangle")
+        x, y, _, _ = selection_frame(window, "Rectangle")
         initial_positions = radius_handle_positions(window)
-        for corner, position in initial_positions.items():
-            expected_x = x + 12 if "left" in corner else x + width - 12
-            expected_y = y + 12 if "top" in corner else y + height - 12
-            assert abs(position.x - expected_x) < 1.5
-            assert abs(position.y - expected_y) < 1.5
+        assert_shared_radius_inset(window, 12)
 
         start = initial_positions["top-left"]
         corner_position = slint_testing.LogicalPosition(x=x, y=y)
@@ -1565,39 +1603,37 @@ def test_zero_radius_handles_stay_visible_and_drag_back_to_zero(
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(corner_position))
         wait_for_radius_tooltip(window, 0)
-        for corner, position in radius_handle_positions(window).items():
+        for corner in CORNERS:
             expect(query(window, f"Rectangle radius {corner}")).to_be_visible()
-            expected_x = x if "left" in corner else x + width
-            expected_y = y if "top" in corner else y + height
-            assert (
-                position_distance(
-                    position,
-                    slint_testing.LogicalPosition(x=expected_x, y=expected_y),
-                )
-                < 1.5
-            )
+        assert_shared_radius_inset(window, 0)
 
         window.dispatch_event(
             slint_testing.PointerReleaseEvent(corner_position, button)
         )
-        wait_for_source_change(source_file, zero_source)
         radius_handle(window, "top-left")
         for corner, position in radius_handle_positions(window).items():
             assert position_distance(position, initial_positions[corner]) < 1.5
+        assert source_file.read_bytes() == zero_source
 
 
 @pytest.mark.parametrize(
-    "corner,single", [(corner, True) for corner in CORNERS] + [("top-left", False)]
+    "corner,modifier",
+    [pytest.param(corner, keys.Alt, id=f"{corner}-alt") for corner in CORNERS]
+    + [
+        pytest.param("top-left", None, id="linked"),
+        pytest.param("top-left", keys.Shift, id="shift-keeps-linked"),
+    ],
 )
 def test_each_radius_handle_writes_exact_source(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
-    single: bool,
+    modifier: str | None,
     corner: str,
 ) -> None:
     source_file = fixture_project / "Main.slint"
     baseline = source_file.read_bytes()
+    single = modifier == keys.Alt
     radii = {corner: 16} if single else {name: 16 for name in CORNERS}
     expected = radius_source(baseline, radii)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
@@ -1616,7 +1652,7 @@ def test_each_radius_handle_writes_exact_source(
             handle,
             *RADIUS_DELTAS[corner],
             snapshot,
-            shift=single,
+            modifier=modifier,
             check_preview=check_preview,
         )
         snapshot.wait_for_applied(expected)
@@ -1719,14 +1755,49 @@ def test_explicit_corner_radius_makes_every_handle_independent(
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
 
 
-def test_radius_drag_back_restores_the_adjacent_corner(
+def test_alt_drag_links_independent_radii(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    source_file.write_bytes(radius_source(baseline, {"top-left": 20}))
+    snapshot = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_fixture_element(window, "Rectangle")
+        handle = radius_handle(window, "top-left")
+
+        def check_preview() -> None:
+            wait_for_radius_tooltip(window, 24)
+            assert_shared_radius_inset(window, 24)
+
+        manual_radius_drag(
+            window,
+            handle,
+            4,
+            4,
+            snapshot,
+            modifier=keys.Alt,
+            check_preview=check_preview,
+        )
+        snapshot.wait_for_applied(radius_source(baseline, dict.fromkeys(CORNERS, 24)))
+        assert_shared_radius_inset(window, 24)
+        window.dispatch_event(
+            slint_testing.PointerMoveEvent(slint_testing.LogicalPosition(x=1, y=1))
+        )
+        expect(query(window, "Rectangle radius top-left")).to_be_hidden()
+
+
+def test_radius_drag_passes_the_room_left_by_the_adjacent_corner(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
 ) -> None:
     source_file = fixture_project / "Main.slint"
     baseline = radius_source(
-        source_file.read_bytes(), {"top-left": 12, "bottom-left": 100}
+        source_file.read_bytes(), {"top-left": 12, "bottom-left": 60}
     )
     source_file.write_bytes(baseline)
     snapshot = SourceSnapshot.capture(fixture_project)
@@ -1736,17 +1807,18 @@ def test_radius_drag_back_restores_the_adjacent_corner(
         select_fixture_element(window, "Rectangle")
         start = center(radius_handle(window, "top-left"))
         positions = radius_handle_positions(window)
-        end = offset_position(start, 88, 88, 0)
+        end = offset_position(start, 60, 60, 0)
         button = slint_testing.PointerEventButton.Left
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
-        wait_for_radius_tooltip(window, 100)
-        assert (
-            position_distance(
-                radius_handle_positions(window)["bottom-left"], positions["bottom-left"]
-            )
-            > 70
-        )
+        wait_for_radius_tooltip(window, 72)
+        assert_radius_handle_positions(window, positions, "top-left", 60, True)
+        window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Alt))
+        wait_for_radius_tooltip(window, 60)
+        assert_shared_radius_inset(window, 60)
+        window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Alt))
+        wait_for_radius_tooltip(window, 72)
+        assert_radius_handle_positions(window, positions, "top-left", 60, True)
         snapshot.assert_unchanged_now()
         window.dispatch_event(slint_testing.PointerMoveEvent(start))
         wait_for_radius_tooltip(window, 12)
@@ -1756,53 +1828,45 @@ def test_radius_drag_back_restores_the_adjacent_corner(
         assert_radius_handle_positions(window, positions, "top-left", 0, True)
 
 
-@pytest.mark.parametrize(
-    ("shift_before_press", "shift_during_drag", "single_corner"),
-    [
-        pytest.param(False, True, False, id="press-shift-after-pointer-press"),
-        pytest.param(True, False, True, id="release-shift-after-pointer-press"),
-    ],
-)
-def test_radius_drag_mode_does_not_change_after_pointer_press(
+@pytest.mark.parametrize("alt_at_press", [False, True])
+def test_alt_changes_radius_mode_during_drag(
     editor_binary: Path,
     editor_environment: dict[str, str],
     fixture_project: Path,
-    shift_before_press: bool,
-    shift_during_drag: bool,
-    single_corner: bool,
+    alt_at_press: bool,
 ) -> None:
     source_file = fixture_project / "Main.slint"
+    baseline = source_file.read_bytes()
+    snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         select_fixture_element(window, "Rectangle")
         corner = "top-left"
-        handle = radius_handle(window, corner)
-        initial_positions = radius_handle_positions(window)
-        start = center(handle)
-        end = slint_testing.LogicalPosition(
-            x=start.x + RADIUS_DELTAS[corner][0],
-            y=start.y + RADIUS_DELTAS[corner][1],
-        )
+        start = center(radius_handle(window, corner))
+        positions = radius_handle_positions(window)
+        end = offset_position(start, 88, 88, 0)
         button = slint_testing.PointerEventButton.Left
-        snapshot = SourceSnapshot.capture(fixture_project)
-        if shift_before_press:
-            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+        if alt_at_press:
+            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Alt))
         window.dispatch_event(slint_testing.PointerPressEvent(start, button))
-        if shift_during_drag:
-            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
-        else:
-            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
         window.dispatch_event(slint_testing.PointerMoveEvent(end))
+        wait_for_radius_tooltip(window, 100 if alt_at_press else 60)
 
-        wait_for_radius_tooltip(window, 16)
-        assert_radius_handle_positions(
-            window, initial_positions, corner, 4, single_corner
-        )
+        if alt_at_press:
+            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Alt))
+            wait_for_radius_tooltip(window, 60)
+            assert_shared_radius_inset(window, 60)
+            expected = dict.fromkeys(CORNERS, 60)
+        else:
+            window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Alt))
+            wait_for_radius_tooltip(window, 100)
+            assert_radius_handle_positions(window, positions, corner, 88, True)
+            expected = {corner: 100}
         snapshot.assert_unchanged_now()
-
         window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
-        if shift_during_drag:
-            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+        if not alt_at_press:
+            window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Alt))
+        snapshot.wait_for_applied(radius_source(baseline, expected))
 
 
 def test_repeated_rectangles_show_radius_handles_only_on_primary_instance(

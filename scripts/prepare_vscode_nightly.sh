@@ -1,12 +1,13 @@
 #!/bin/bash -e
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 cd `dirname $0`/../editors/vscode
 
 # The version number is a shortened time stamp of the last commit
 nightly_version=`git log -1 --format=%cd --date="format:%Y.%-m.%-d%H"`
 last_commit=`git log -1 --format=%H`
+slint_version=`git show HEAD:./package.json | jq -r .version`
 
 # Prepare a modified package.json that has the generated version
 # and nightly in the name
@@ -28,6 +29,9 @@ cat >README.md <<EOT
 It is published a regular intervals using the latest development code, to
 preview new features and test bug fixes. This means that it can be broken
 or unstable.
+
+This build is based on the development version of Slint $slint_version,
+from commit [${last_commit:0:10}](https://github.com/slint-ui/slint/commit/$last_commit).
 EOT
 
 cat README.md.orig >> README.md

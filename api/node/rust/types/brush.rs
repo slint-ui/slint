@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_core::{Brush, Color, graphics::GradientStop};
 use napi::{Error, Result, bindgen_prelude::External};
@@ -294,14 +294,19 @@ impl SlintBrush {
             Brush::SolidColor(_) => self.slint_color().to_string(),
             Brush::LinearGradient(gradient) => {
                 format!(
-                    "linear-gradient({}deg, {})",
+                    "linear-gradient({}deg{}, {})",
                     gradient.angle(),
+                    gradient.color_space().css_suffix(),
                     gradient_stops_to_string(gradient.stops())
                 )
             }
             Brush::RadialGradient(gradient) => {
                 let shape = slint_interpreter::radial_gradient_shape_to_string(gradient);
-                format!("radial-gradient({shape}, {})", gradient_stops_to_string(gradient.stops()))
+                format!(
+                    "radial-gradient({shape}{}, {})",
+                    gradient.color_space().css_suffix(),
+                    gradient_stops_to_string(gradient.stops())
+                )
             }
             _ => String::default(),
         }

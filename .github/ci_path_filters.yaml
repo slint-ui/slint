@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # CI configuration that affects most jobs. Reusable workflows used by a single
 # job belong in the group gating that job instead.
@@ -85,6 +85,9 @@ slint:
 visual_editor:
  - *ci_config
  - 'tools/editor/**'
+ - 'examples/smart-home/thermostat/**'
+ - 'tools/headless/*.slint'
+ - 'tools/headless/{basic,internal}/**'
  - 'internal/editor-preview/**'
 
 # Qt backend and widget definitions — gates the Qt test step in build_and_test
@@ -126,8 +129,15 @@ figma_inspector:
  - 'tools/figma-inspector/**'
  - *js_config
 
-ai_plugins:
+ai_plugins: &ai_plugins
  - 'ai-plugins/**'
+ - *ci_config
+
+grammar:
+ - 'editors/grammar/**'
+ - 'editors/sublime/Slint.sublime-syntax'
+ - 'editors/vscode/tests/grammar/**'
+ - *js_config
  - *ci_config
 
 # The preview view renders with the Wasm interpreter
@@ -142,7 +152,6 @@ material_components:
  - 'ui-libraries/material/**'
  - 'docs/common/**'
  - *js_config
- - *ci_config
 
 api_cpp:
  - 'api/cpp/**'
@@ -201,7 +210,7 @@ tests:
  - 'tests/{cases,helper_components,driver}/**'
  - 'tests/Cargo.{toml,lock}'
  - 'internal/backends/testing/**'
- - 'tools/editor/controls/**'
+ - 'tools/headless/**'
 
 # The other members of the tests/ workspace, which only the integration tests build.
 integration_tests:
@@ -227,8 +236,9 @@ examples_mcu:
 vsce:
  - *js_config
  - *ci_config
+ # The VS Code Extension packages the MCP
+ - *ai_plugins
  - 'editors/vscode/**'
- - 'docs/common/src/utils/slint.tmLanguage.json'
 
 slintpad:
  - *internal
@@ -241,7 +251,6 @@ slintpad:
  - 'api/wasm-interpreter/**'
  - 'tools/lsp/**'
  - 'api/rs/**'
- - 'docs/common/src/utils/slint.tmLanguage.json'
  - *js_config
 
 servo_example:

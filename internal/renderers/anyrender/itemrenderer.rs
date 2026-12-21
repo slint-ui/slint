@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore COLR
 
@@ -24,6 +24,7 @@ use i_slint_core::lengths::{
 use i_slint_core::textlayout::sharedparley::{self, GlyphRenderer, fontique, parley};
 use i_slint_core::{Brush, Color, ImageInner, SharedString};
 
+use super::imagecache::{ImageCache, SharedImageData};
 use super::{PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalSize};
 
 /// anyrender's `push_layer` always clips; there is no "no clip", so layers
@@ -52,8 +53,8 @@ pub struct AnyrenderItemRenderer<'a, S: PaintScene> {
     window: &'a i_slint_core::api::Window,
     scale_factor: ScaleFactor,
     scene: &'a mut S,
-    image_cache: &'a std::cell::RefCell<crate::ImageConversionCache>,
-    item_image_cache: &'a ItemCache<Option<crate::SharedImageData>>,
+    item_image_cache: &'a ItemCache<Option<SharedImageData>>,
+    image_cache: ImageCache,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     texture_importer: Option<&'a dyn crate::TextureImporter>,
     state_stack: Vec<RenderState>,
@@ -66,8 +67,7 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
         width: u32,
         height: u32,
         window: &'a i_slint_core::api::Window,
-        image_cache: &'a std::cell::RefCell<crate::ImageConversionCache>,
-        item_image_cache: &'a ItemCache<Option<crate::SharedImageData>>,
+        item_image_cache: &'a ItemCache<Option<SharedImageData>>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
     ) -> Self {
         Self::new_with_initial_transform(
@@ -75,7 +75,6 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
             width,
             height,
             window,
-            image_cache,
             item_image_cache,
             text_layout_cache,
             kurbo::Affine::IDENTITY,
@@ -90,8 +89,7 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
         width: u32,
         height: u32,
         window: &'a i_slint_core::api::Window,
-        image_cache: &'a std::cell::RefCell<crate::ImageConversionCache>,
-        item_image_cache: &'a ItemCache<Option<crate::SharedImageData>>,
+        item_image_cache: &'a ItemCache<Option<SharedImageData>>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
         initial_transform: kurbo::Affine,
     ) -> Self {
@@ -100,8 +98,10 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
             window,
             scale_factor,
             scene,
-            image_cache,
             item_image_cache,
+            image_cache: ImageCache::new(i_slint_core::graphics::cache::ImageCaches::of_window(
+                i_slint_core::window::WindowInner::from_pub(window),
+            )),
             text_layout_cache,
             texture_importer: None,
             state_stack: vec![],
@@ -245,8 +245,8 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                     resolve_image_fit(),
                     self.scale_factor,
                     transform_scale,
-                    self.image_cache,
                     self.texture_importer,
+                    &self.image_cache,
                 )
             },
             // An SVG magnified more than when it was cached is rasterized again (#10903).
@@ -367,7 +367,8 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
                 }) {
                     Some(tile)
                 } else {
-                    self.image_cache.borrow_mut().get_or_insert(
+                    crate::imagecache::converted(
+                        &self.image_cache,
                         ImageCacheKey::new(image_inner),
                         crate::imagecache::ImageVariant::Tile {
                             source_width: image_data.width,
@@ -705,8 +706,8 @@ impl<'a, S: PaintScene> ItemRenderer for AnyrenderItemRenderer<'a, S> {
             ImageFit::Fill,
             self.scale_factor,
             1.,
-            self.image_cache,
             self.texture_importer,
+            &self.image_cache,
         ) else {
             return;
         };
@@ -822,7 +823,8 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
             .transform
             .then_translate(kurbo::Vec2::new(0., y_offset.get() as f64));
         // Faux italic (#10178). Not `glyph_transform`, which vello applies inconsistently:
-        // in Y-up space to outline and COLR glyphs, but in Y-down image space to bitmap glyphs.
+        // in glyph-local space to outline glyphs, with the translation in font units to COLR
+        // glyphs, and in bitmap pixel space to bitmap glyphs.
         if let Some(degrees) = synthesis.skew() {
             let baseline = baseline.get() as f64;
             transform = transform
@@ -835,7 +837,7 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
         self.scene.draw_glyphs(
             font,
             font_size.get(),
-            false,
+            anyrender::GlyphPixelSnap::Baseline,
             normalized_coords,
             kurbo::Vec2::ZERO,
             peniko::StyleRef::from(&brush.style),
@@ -970,14 +972,16 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
                 let mut peniko_gradient = peniko::Gradient::new_linear(
                     to_kurbo_point(gradient.start),
                     to_kurbo_point(gradient.end),
-                );
+                )
+                .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 (peniko_gradient.into(), None)
             }
             ResolvedBrush::RadialGradient(gradient) => {
                 let mut peniko_gradient =
-                    peniko::Gradient::new_radial(kurbo::Point::new(0., 0.), 1.0);
+                    peniko::Gradient::new_radial(kurbo::Point::new(0., 0.), 1.0)
+                        .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 // A unit circle at the origin, scaled to the radii and moved to the center,
@@ -1000,7 +1004,8 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
                 let center = kurbo::Point::new(gradient.center.x as f64, gradient.center.y as f64);
 
                 let mut peniko_gradient =
-                    peniko::Gradient::new_sweep(center, 0., 360f32.to_radians());
+                    peniko::Gradient::new_sweep(center, 0., 360f32.to_radians())
+                        .with_interpolation_cs(to_peniko_color_space(gradient.color_space));
                 peniko_gradient.stops = to_peniko_stops(&gradient.stops);
 
                 // Sweep gradients start at 3 o'clock (east); Slint's 0° is at
@@ -1088,6 +1093,18 @@ impl<'a, S: PaintScene> AnyrenderItemRenderer<'a, S> {
     }
 }
 
+fn to_peniko_color_space(
+    color_space: i_slint_core::graphics::GradientColorSpace,
+) -> peniko::color::ColorSpaceTag {
+    use i_slint_core::graphics::GradientColorSpace;
+    match color_space {
+        GradientColorSpace::Srgb => peniko::color::ColorSpaceTag::Srgb,
+        GradientColorSpace::Oklch => peniko::color::ColorSpaceTag::Oklch,
+        GradientColorSpace::Oklab => peniko::color::ColorSpaceTag::Oklab,
+        GradientColorSpace::Hsl => peniko::color::ColorSpaceTag::Hsl,
+    }
+}
+
 fn to_peniko_stops(stops: &[i_slint_core::graphics::GradientStop]) -> peniko::ColorStops {
     peniko::ColorStops(
         stops
@@ -1167,33 +1184,33 @@ fn load_image(
     image_fit: ImageFit,
     scale_factor: ScaleFactor,
     transform_scale: f32,
-    image_cache: &std::cell::RefCell<crate::ImageConversionCache>,
     texture_importer: Option<&dyn crate::TextureImporter>,
-) -> Option<crate::SharedImageData> {
+    cache: &ImageCache,
+) -> Option<SharedImageData> {
     use crate::imagecache::ImageVariant;
 
     let image_inner: &ImageInner = (&image).into();
     match image_inner {
         ImageInner::None => None,
-        ImageInner::EmbeddedImage { buffer, cache_key } => image_cache.borrow_mut().get_or_insert(
-            Some(cache_key.clone()),
-            ImageVariant::Full,
-            || image_buffer_to_peniko_image(buffer),
-        ),
-        ImageInner::Svg(svg) => {
+        ImageInner::EmbeddedImage(buffer) => {
+            image_buffer_to_peniko_image(buffer).map(std::rc::Rc::new)
+        }
+        ImageInner::Encoded(encoded) if image_inner.is_svg() => {
             // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
             let render_size = i_slint_core::graphics::transformed_scalable_render_size(
-                svg.size(),
+                encoded.size(),
                 image_fit,
                 target_size_fn(),
                 scale_factor,
                 Default::default(),
                 transform_scale,
             )?;
-            image_cache.borrow_mut().get_or_insert(
+            crate::imagecache::converted(
+                cache,
                 ImageCacheKey::new(image_inner),
                 ImageVariant::Sized { width: render_size.width, height: render_size.height },
                 || {
+                    let svg = cache.svg_cache().get(encoded)?;
                     let pixels = match svg.render(Some(render_size)).ok()? {
                         SharedImageBuffer::RGBA8Premultiplied(pixels) => pixels,
                         _ => unreachable!(),
@@ -1214,34 +1231,23 @@ fn load_image(
                 },
             )
         }
-        ImageInner::StaticTextures(_) => image_cache.borrow_mut().get_or_insert(
+        ImageInner::StaticTextures(_) | ImageInner::Encoded(_) => crate::imagecache::converted(
+            cache,
             ImageCacheKey::new(image_inner),
             ImageVariant::Full,
             || {
-                let buffer = image_inner.render_to_buffer(None)?;
+                let buffer = image_inner.render_to_premultiplied_buffer(None)?;
                 image_buffer_to_peniko_image(&buffer)
             },
         ),
-        // Backend storage is only produced by other renderers in the same
-        // process; their data is not usable here.
-        ImageInner::BackendStorage(..) => None,
         ImageInner::NineSlice(n) => load_image(
             n.image(),
             target_size_fn,
             ImageFit::Preserve,
             scale_factor,
             transform_scale,
-            image_cache,
             texture_importer,
-        ),
-        ImageInner::AnimatedImage(animated) => load_image(
-            animated.first_frame(),
-            target_size_fn,
-            image_fit,
-            scale_factor,
-            transform_scale,
-            image_cache,
-            texture_importer,
+            cache,
         ),
         // The interpreter's owned textures convert to pixels. The other remaining variants
         // hold live GPU resources. Borrowed GL textures can't be drawn.
