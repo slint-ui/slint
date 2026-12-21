@@ -238,8 +238,8 @@ catalogs:
       specifier: 0.27.2
       version: 0.27.2
     typescript:
-      specifier: 6.0.3
-      version: 6.0.3
+      specifier: 7.1.2
+      version: 7.1.2
     unified:
       specifier: 11.0.5
       version: 11.0.5
@@ -314,7 +314,7 @@ importers:
         version: 1.7.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
       verdaccio:
         specifier: 7.1.3
         version: 7.1.3(supports-color@10.2.2)(typanion@3.14.0)
@@ -357,13 +357,13 @@ importers:
     dependencies:
       '@astrojs/check':
         specifier: 'catalog:'
-        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       '@astrojs/sitemap':
         specifier: 'catalog:'
         version: 3.7.7
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@slint/common-files':
         specifier: workspace:*
         version: link:../common
@@ -375,7 +375,7 @@ importers:
         version: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       astro-embed:
         specifier: 'catalog:'
-        version: 0.14.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@6.0.3)
+        version: 0.14.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)
       playwright-ctrf-json-reporter:
         specifier: 'catalog:'
         version: 0.4.0
@@ -387,10 +387,10 @@ importers:
         version: 0.35.6(@types/node@24.12.0)
       starlight-sidebar-topics:
         specifier: 0.9.0
-        version: 0.9.0(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.9.0(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
       unified:
         specifier: 'catalog:'
         version: 11.0.5
@@ -419,7 +419,7 @@ importers:
     devDependencies:
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.6.10
@@ -434,19 +434,19 @@ importers:
         version: 0.4.0
       starlight-links-validator:
         specifier: 'catalog:'
-        version: 0.27.2(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)
+        version: 0.27.2(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)
 
   docs/cpp:
     dependencies:
       '@astrojs/check':
         specifier: 'catalog:'
-        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       '@astrojs/sitemap':
         specifier: 'catalog:'
         version: 3.7.7
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@pagefind/default-ui':
         specifier: 'catalog:'
         version: 1.6.0
@@ -467,19 +467,19 @@ importers:
         version: 4.6.1
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   docs/nodejs:
     dependencies:
       '@astrojs/check':
         specifier: 'catalog:'
-        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       '@astrojs/sitemap':
         specifier: 'catalog:'
         version: 3.7.7
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@slint/common-files':
         specifier: workspace:*
         version: link:../common
@@ -494,28 +494,28 @@ importers:
         version: 0.35.6(@types/node@24.12.0)
       starlight-typedoc:
         specifier: 0.23.3
-        version: 0.23.3(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@6.0.3)))(typedoc@0.28.20(typescript@6.0.3))
+        version: 0.23.3(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@7.1.2)))(typedoc@0.28.20(typescript@7.1.2))
       typedoc:
         specifier: 0.28.20
-        version: 0.28.20(typescript@6.0.3)
+        version: 0.28.20(typescript@7.1.2)
       typedoc-plugin-markdown:
         specifier: 4.14.1
-        version: 4.14.1(typedoc@0.28.20(typescript@6.0.3))
+        version: 4.14.1(typedoc@0.28.20(typescript@7.1.2))
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   docs/python:
     dependencies:
       '@astrojs/check':
         specifier: 'catalog:'
-        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       '@astrojs/sitemap':
         specifier: 'catalog:'
         version: 3.7.7
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@slint/common-files':
         specifier: workspace:*
         version: link:../common
@@ -530,16 +530,16 @@ importers:
         version: 0.35.6(@types/node@24.12.0)
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   docs/safety:
     dependencies:
       '@astrojs/check':
         specifier: 'catalog:'
-        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@slint/common-files':
         specifier: workspace:*
         version: link:../common
@@ -551,22 +551,22 @@ importers:
         version: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       astro-mermaid:
         specifier: 2.2.2
-        version: 2.2.2(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(mermaid@12.4.1)
+        version: 2.2.2(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(mermaid@13.0.0)
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
       mermaid:
-        specifier: 12.4.1
-        version: 12.4.1
+        specifier: 13.0.0
+        version: 13.0.0
       sharp:
         specifier: 'catalog:'
         version: 0.35.6(@types/node@24.12.0)
       starlight-sidebar-topics:
         specifier: 0.9.0
-        version: 0.9.0(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+        version: 0.9.0(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   editors/grammar:
     devDependencies:
@@ -618,7 +618,7 @@ importers:
         version: 0.4.0
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   examples/carousel/node:
     dependencies:
@@ -646,7 +646,7 @@ importers:
         version: 24.12.0
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   examples/maps:
     dependencies:
@@ -692,7 +692,7 @@ importers:
         version: 24.12.0
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   examples/virtual_keyboard/node:
     dependencies:
@@ -705,7 +705,7 @@ importers:
         version: 24.12.0
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
   tools/figma-inspector:
     devDependencies:
@@ -744,7 +744,7 @@ importers:
         version: 4.6.1
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
       vite:
         specifier: 'catalog:'
         version: 8.4.2(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -828,7 +828,7 @@ importers:
         version: 6.1.4
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
       vite:
         specifier: 'catalog:'
         version: 8.4.2(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
@@ -855,7 +855,7 @@ importers:
     dependencies:
       '@astrojs/starlight':
         specifier: 'catalog:'
-        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+        version: 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       '@slint/common-files':
         specifier: workspace:*
         version: link:../../../docs/common
@@ -865,7 +865,7 @@ importers:
     devDependencies:
       '@astrojs/check':
         specifier: 'catalog:'
-        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+        version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       '@astrojs/markdown-remark':
         specifier: 7.4.0
         version: 7.4.0(supports-color@10.2.2)
@@ -886,12 +886,9 @@ importers:
         version: 0.4.0
       typescript:
         specifier: 'catalog:'
-        version: 6.0.3
+        version: 7.1.2
 
 packages:
-
-  '@antfu/install-pkg@2.1.0':
-    resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
 
   '@astro-community/astro-embed-baseline-status@0.2.2':
     resolution: {integrity: sha512-07TBEb+xQWWZfMuoHohcZv/r2VSB80/1xN5iLhzSqavLmdsMyebEnbc6tvw3yMkxvX9IBLduNA5SxvVkpmowNQ==}
@@ -1199,9 +1196,6 @@ packages:
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
 
-  '@braintree/sanitize-url@7.1.2':
-    resolution: {integrity: sha512-jigsZK+sMF/cuiB7sERuo9V7N9jx+dhmHHnQyDSVdpZwVutaBu7WvNYqMDLSgFgfB30n452TP3vjDAvFC973mA==}
-
   '@bruits/satteri-android-arm64@0.11.7':
     resolution: {integrity: sha512-ej+1rIKs+yb6/OtcIe1SO22OXjJV0qqUopl5VNZF8Sqc/Pj4m1DXoqBQsPxW5OUYYiDUymIy6hnnn8M78VYk2w==}
     cpu: [arm64]
@@ -1313,21 +1307,6 @@ packages:
   '@capsizecss/unpack@4.0.1':
     resolution: {integrity: sha512-CuNiSqg7+e1cO/GjffyMOm5Tt2jUF9CWHHnvQ/UkqvtkGfHdgwEC0wpmq7fkN3gxwpRnrAN0WzO3vREKmNolMQ==}
     engines: {node: '>=18'}
-
-  '@chevrotain/cst-dts-gen@13.2.0':
-    resolution: {integrity: sha512-bA9dvWlhAUcHkNwU+8w9yiUxJPlj/Lm3VqS7MD+NbIR/7LmpNLuK/AWNFdCo/T3SK5ND0/UHf3IJvl/Jn/i6yg==}
-
-  '@chevrotain/gast@13.2.0':
-    resolution: {integrity: sha512-bCARdAsG+eEbOveSXcOAC7pVxA04I1ionzeMOwIYf5NX7SaS7zgn4Dgug2BSqoL+iyKeMNSorQjsFSHJHsCNwg==}
-
-  '@chevrotain/regexp-to-ast@13.2.0':
-    resolution: {integrity: sha512-kxpUkLtiaK09ph+dib+Yvm+3sWSnuwlo25gqfKRgTPNmF6H7uW4gVkMjaRdtnN783S9sM6vUNWh9CsxYX4QwKw==}
-
-  '@chevrotain/types@13.2.0':
-    resolution: {integrity: sha512-7qrYHRlKfWf2AvBfJi5eVOrKAkbxvMFsy/iIHTGIiApNcEecCaVIdR+mIQhyCBsTDJxBz4JWXHMo6krbhR9hVg==}
-
-  '@chevrotain/utils@13.2.0':
-    resolution: {integrity: sha512-SzKYY68rseOrb9KILVzPsl6SjkQtdWw01SRGB5aCVI5kFcHltQsOYV3JB0Ffst72DgkvHCyDQ0NLwxtmCCf97Q==}
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
@@ -1901,12 +1880,6 @@ packages:
   '@gerrit0/mini-shiki@3.23.0':
     resolution: {integrity: sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg==}
 
-  '@iconify/types@2.0.0':
-    resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
-
-  '@iconify/utils@3.1.7':
-    resolution: {integrity: sha512-JZHlwdID+dy+lTgbYC8NEC4zeugqeYsc6jewvzb4c58kHauJn+X7rNwQjxz5p2qSjqaEeQoLkCIQ9v/H4PK0/w==}
-
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
     engines: {node: '>=18'}
@@ -2270,9 +2243,257 @@ packages:
   '@mdx-js/mdx@3.1.1':
     resolution: {integrity: sha512-f6ZO2ifpwAQIpzGWaBQT2TXxPv6z3RBzQKpVftEWN78Vl/YweF1uwussDx8ECAXVtr3Rs89fKyG9YlzUs9DyGQ==}
 
-  '@mermaid-js/parser@2.0.1':
-    resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
-    engines: {node: '>=22.12.0'}
+  '@mermaid-js/core@13.0.0':
+    resolution: {integrity: sha512-JRZ3X1hfxN/WOmtM+7eAAFoqOmnPWjti4i6O7csP7YVSVtwETZFMHdtj7uZ+sP1AqbOElO9cPCCPMdF6NZmjmQ==}
+    engines: {node: '>=20'}
+
+  '@mermaid-js/diagram-agentflow@13.0.0':
+    resolution: {integrity: sha512-VG1/bHnw57sURbtGDiVBk7jRIGSLa+rqNQ+xzG5rVt2nO7ZtSDkMvBnayiM+majelac64myn5vACA0XuFqKaBQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-architecture@13.0.0':
+    resolution: {integrity: sha512-VPQFovSW4MgiHcidN6uhEWONB4Ktsvn459R1CJMqJWRLM+FQr+d+7OvRgIcPShMOfHAJkyIrw608mHcbs1qxWQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-block@13.0.0':
+    resolution: {integrity: sha512-8982stb8Ibd4x4Vdj/31pqqYzfDMSuZu+hAkvMKEEXklnnpjByE1xHXDt3fGP3TiBgLj/DI9EWHslcBZlOPqmQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-c4@13.0.0':
+    resolution: {integrity: sha512-2ArjNS08pQ7qO1pKZY0gRZz18BWDOHfeb8gDAZr5pJdG0PUJVhrx0n5db7n3vCLSfXV+phz+xN4ifdcT4gvt9Q==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-class@13.0.0':
+    resolution: {integrity: sha512-69senhdGf7ReXIsk4Bg0lwmUOn/RhJvAUbe65zWPGJR5O6AtEXxNpzKDMjoSUBLnBZonyNmaNqKX3lhqYjPPdg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-cynefin@13.0.0':
+    resolution: {integrity: sha512-/jkXjEbpFX+Om2Tk8Jd33RA807+D4KQiTctcPzuoxySWWO126u/Qhi0eZnJLCCqD8C1r+mjEZrnSBG9zgRmeOg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-er@13.0.0':
+    resolution: {integrity: sha512-4nQNNNWExbCz21m/kZedF1HFGoVDDJplagk4bX7WEDbcaClT04fiLoS4FbZabluv14dfdcmNoNE/dsSs/aMBLA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-eventmodeling@13.0.0':
+    resolution: {integrity: sha512-cnh48se4SUUuhbV1m6lNo5p2TQRftc18lkA9S/SYZ0pxjzJasg9YwgIpE9/5vz0v7lgGSx1oc5hfZ1s/PXLICg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-flowchart@13.0.0':
+    resolution: {integrity: sha512-w9WS/LHDkrxhhnjBHGH7uXi5yt6xu1KYg00HqC6O67mJxYKLmkI1Fc6z2eScwRQ4Sbx3BC0aYy9X8UzdSkjA2w==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-gantt@13.0.0':
+    resolution: {integrity: sha512-1uRFgbc6Abu6dMt4B+BYI8sDFWq07oiAW5U7HWWXkLFyxsyx2CPGv8Zwjk0C005q7uhopZAhZ5zRZq+ExPxaIw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-gitgraph@13.0.0':
+    resolution: {integrity: sha512-S44+v3HktyJaQo3zU1etT3cpoRNtVL3a4n9NrnxfR8nfwJbHGAGDBqkhmhbkzoXE67yaKBoxNV1vnITRHNygBA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-info@13.0.0':
+    resolution: {integrity: sha512-QR67gGExsvj51M4pvo1Sk3hUxIqBPhvKZsP0IF/GP3uHV7raCd/VjAiXO4/GerCG6aIsYVcJ4bAw4DesvYSfrg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-ishikawa@13.0.0':
+    resolution: {integrity: sha512-vbwi0YLhxnrIXPoSh02OtTW4QXWbIgfAO1iipZjo9UmRgNHsSbZtu4tgbiC92accxDHGCFcc1HaxTaEiFO6ToQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-journey@13.0.0':
+    resolution: {integrity: sha512-8nVCp5KQOnLeymdZX6spnVrYTqJm4rzHu2HuE4lyUTVelHgUa7fEfjpqjM5uRkJRuO30E86/aajOqyhc+GfJXA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-json@13.0.0':
+    resolution: {integrity: sha512-+J/08H4UMDO/a4qNVfCepXCdl6dxHQ6ldV0wy8lXLcWHCa/9C/ulVUDQFGDi8Y3bLeXPfG9HwJqYO257Imi8OQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-kanban@13.0.0':
+    resolution: {integrity: sha512-F3xNKOYjjhYDxctTyZf+ZxIeCUZmj8MJLKTVXYToYQq88pn5dR2wkNSu9Ac5cjRpx2y+8ZoWVowsNKhZ2Jdqtw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-mindmap@13.0.0':
+    resolution: {integrity: sha512-+MJvxCAohHaWkibKMX8HlGOKQeEFC+W+PNt9kZMpBDgTdViKsWDca7UW+DcayMKzMDl3BA24H7h+d9N6mjXXig==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-packet@13.0.0':
+    resolution: {integrity: sha512-4L869lldKV6UGv60Thte7qa0iTdQbWAAq5C3kZ6uAY9ulld+uls1mTrgwsQ/Hpw5V9FqT1ZahXpDcOvys3Jnyw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-pie@13.0.0':
+    resolution: {integrity: sha512-K8uqH00Mkz/yCyiYNxjiLQmsA+icwaCdo9RJ1x2kUpQ6+ukrSaAkA6kVinIOp22nY+HZt9w46imiHFloPZZRgA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-quadrant@13.0.0':
+    resolution: {integrity: sha512-ps7atUgZWlcdkd/SLEDnnlF9SE/FhZx8jbvI2cWgR5MhQaUI4YE0uWvO+Cm0jiRHtHlraKXmWs3lP8Q+2wfB6A==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-radar@13.0.0':
+    resolution: {integrity: sha512-v83gOEn7wv7Z2vDtsDUNqQcqwTr9TSJ7bXk0IyfUeLm1exD5f+rrHn5sZpDzQA6hh+QoMGaGTc6a8C5xveYHlw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-railroad@13.0.0':
+    resolution: {integrity: sha512-we2/EMdi/Ao+ov5dAwDnegiM118wfZYcNsX3Q+Rld70Zdimmn1xeB+axc/Uh8ayXXHNA5RjncEa8SYLlgQ4xMw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-requirement@13.0.0':
+    resolution: {integrity: sha512-RcxYUR+dGNsHse0LPlsM0GTYaBFblx7H5joUyXPUVfnPZiGpFqnKjDUtYR9SLS+wh6omMyVQ1D6Frmkoq/EnAA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-sankey@13.0.0':
+    resolution: {integrity: sha512-6EKDLzq0PS1g1p83hFP1qsj6cJcfDjBt9/8oCKd39EILRYjU4ds0pFe3+9R6ATOihHWcicuT5XaVbb+lI0rXQQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-sequence@13.0.0':
+    resolution: {integrity: sha512-M+GgSP2efDB7lbpQ16//KxcPsq8JgTkVyxLd7vF1yeKP/nzhyyvHOsL8ABNqe0lXCfPtR+pA5dNPoFcTUhM34A==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-state@13.0.0':
+    resolution: {integrity: sha512-1JFEZv13FoWX8jjaD/bSvYpAsjFHMM3NwxHMMX0PqPEePjJw04Te8J3xSnUsUwaeZrNKuS/S31rnG+0wLOHnGw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-timeline@13.0.0':
+    resolution: {integrity: sha512-ie8SauXukA33QkOn1ZIm0/D42quyz9QxDnrjcALFBWsD8os+G8N+GPRfOSWrR123V+cj+h75eF4GDsc0OVOoug==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-treemap@13.0.0':
+    resolution: {integrity: sha512-sBQfJI62PLm0ch2BOToOtD01BkhZmsJ4ONU2SVaaWUvdOcKQWxNjH0B46s+WElpFPsX/6HJpbyOhbQEHqFgfKQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-treeview@13.0.0':
+    resolution: {integrity: sha512-eAPU1msYZA7xY8yETt2L6Yr2SmvPzl4a/Z5St5EXl0PeZL8zLugfeJqs79KABJgG+ckxgA8/jFb5pOUyOm97Kw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-usecase@13.0.0':
+    resolution: {integrity: sha512-zNvVG8Mde/ju19umDJfk/RnkpcZO6kFjiVhXL+rUGnS3fSS0urm0mbFMt62PhxBXft3C9J/EHZvkTj74prmJ9g==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-venn@13.0.0':
+    resolution: {integrity: sha512-cCjSjacDeYAnuODI7XBsevICwUzrfnjM4SzJ8EHIT5MJNMoFan4YiXfMgKVjbTVrwZ9Ydld4Tqg3zwb77Z8dEw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-wardley@13.0.0':
+    resolution: {integrity: sha512-oSykiiPJY12mxHzbge7KhW50ca+DDqEucRNJBSLLd6E3R5zlCwR0Aou7x7KUupxMi0vto0Tw3vyoUq5rr91Eww==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-xychart@13.0.0':
+    resolution: {integrity: sha512-VkPxejTHsdFgZhtLg5rG9Oj4tWUtlBeBe1AN+vVYp9SbpEytLOqyje//BYQvUTejA/AEEDElctpWjN3Bw0SVpw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/diagram-zenuml@13.0.0':
+    resolution: {integrity: sha512-0IxyAIHM9t1TWwAvrkkSeh1w5YJ092sC4TvZRyHOJ9y3EisppanOUe+w96gr4FquUCyAXLFQ1ZTQmz8hTkkjnA==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0
+
+  '@mermaid-js/mermaid-base@13.0.0':
+    resolution: {integrity: sha512-PwJMOTxGztNyocJeGWtWVtny3xnPdWjFK74q+LKk8zOWjjD0n10R00TStRT2AM+Bb9bieRM6axzNrioW/1Yi8A==}
+    engines: {node: '>=20'}
+
+  '@mermaid-js/shared@13.0.0':
+    resolution: {integrity: sha512-6joIC1KFJ4v2GaAFG72ypXk5Ja5oH/HwN51gY7H28+gCb7ZRg91Z7cPDrW0e8QTSsOjXIEMkzDw4vtg1mNm8CQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
 
   '@napi-rs/cli@3.12.0':
     resolution: {integrity: sha512-fKOx73TrrP8WSG7P83Jlij+G2eL6QmSSYFU7sOz0OUFqpT/Nh8et4e1C8deuhnvH6UeqUcD9AJBSTfXFV/D+Ng==}
@@ -3194,99 +3415,6 @@ packages:
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
 
-  '@types/d3-array@3.2.2':
-    resolution: {integrity: sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==}
-
-  '@types/d3-axis@3.0.6':
-    resolution: {integrity: sha512-pYeijfZuBd87T0hGn0FO1vQ/cgLk6E1ALJjfkC0oJ8cbwkZl3TpgS8bVBLZN+2jjGgg38epgxb2zmoGtSfvgMw==}
-
-  '@types/d3-brush@3.0.6':
-    resolution: {integrity: sha512-nH60IZNNxEcrh6L1ZSMNA28rj27ut/2ZmI3r96Zd+1jrZD++zD3LsMIjWlvg4AYrHn/Pqz4CF3veCxGjtbqt7A==}
-
-  '@types/d3-chord@3.0.6':
-    resolution: {integrity: sha512-LFYWWd8nwfwEmTZG9PfQxd17HbNPksHBiJHaKuY1XeqscXacsS2tyoo6OdRsjf+NQYeB6XrNL3a25E3gH69lcg==}
-
-  '@types/d3-color@3.1.3':
-    resolution: {integrity: sha512-iO90scth9WAbmgv7ogoq57O9YpKmFBbmoEoCHDB2xMBY0+/KVrqAaCDyCE16dUspeOvIxFFRI+0sEtqDqy2b4A==}
-
-  '@types/d3-contour@3.0.6':
-    resolution: {integrity: sha512-BjzLgXGnCWjUSYGfH1cpdo41/hgdWETu4YxpezoztawmqsvCeep+8QGfiY6YbDvfgHz/DkjeIkkZVJavB4a3rg==}
-
-  '@types/d3-delaunay@6.0.4':
-    resolution: {integrity: sha512-ZMaSKu4THYCU6sV64Lhg6qjf1orxBthaC161plr5KuPHo3CNm8DTHiLw/5Eq2b6TsNP0W0iJrUOFscY6Q450Hw==}
-
-  '@types/d3-dispatch@3.0.7':
-    resolution: {integrity: sha512-5o9OIAdKkhN1QItV2oqaE5KMIiXAvDWBDPrD85e58Qlz1c1kI/J0NcqbEG88CoTwJrYe7ntUCVfeUl2UJKbWgA==}
-
-  '@types/d3-drag@3.0.7':
-    resolution: {integrity: sha512-HE3jVKlzU9AaMazNufooRJ5ZpWmLIoc90A37WU2JMmeq28w1FQqCZswHZ3xR+SuxYftzHq6WU6KJHvqxKzTxxQ==}
-
-  '@types/d3-dsv@3.0.7':
-    resolution: {integrity: sha512-n6QBF9/+XASqcKK6waudgL0pf/S5XHPPI8APyMLLUHd8NqouBGLsU8MgtO7NINGtPBtk9Kko/W4ea0oAspwh9g==}
-
-  '@types/d3-ease@3.0.2':
-    resolution: {integrity: sha512-NcV1JjO5oDzoK26oMzbILE6HW7uVXOHLQvHshBUW4UMdZGfiY6v5BeQwh9a9tCzv+CeefZQHJt5SRgK154RtiA==}
-
-  '@types/d3-fetch@3.0.7':
-    resolution: {integrity: sha512-fTAfNmxSb9SOWNB9IoG5c8Hg6R+AzUHDRlsXsDZsNp6sxAEOP0tkP3gKkNSO/qmHPoBFTxNrjDprVHDQDvo5aA==}
-
-  '@types/d3-force@3.0.10':
-    resolution: {integrity: sha512-ZYeSaCF3p73RdOKcjj+swRlZfnYpK1EbaDiYICEEp5Q6sUiqFaFQ9qgoshp5CzIyyb/yD09kD9o2zEltCexlgw==}
-
-  '@types/d3-format@3.0.4':
-    resolution: {integrity: sha512-fALi2aI6shfg7vM5KiR1wNJnZ7r6UuggVqtDA+xiEdPZQwy/trcQaHnwShLuLdta2rTymCNpxYTiMZX/e09F4g==}
-
-  '@types/d3-geo@3.1.1':
-    resolution: {integrity: sha512-65Emv9fQiQQqphLlRkuQ5ypPsOmWPhtBGCMv61JDPEPMvsx+gzhGf74yw1a78xFKPj6zw4AgQICJoQv0vK9M2w==}
-
-  '@types/d3-hierarchy@3.1.7':
-    resolution: {integrity: sha512-tJFtNoYBtRtkNysX1Xq4sxtjK8YgoWUNpIiUee0/jHGRwqvzYxkq0hGVbbOGSz+JgFxxRu4K8nb3YpG3CMARtg==}
-
-  '@types/d3-interpolate@3.0.4':
-    resolution: {integrity: sha512-mgLPETlrpVV1YRJIglr4Ez47g7Yxjl1lj7YKsiMCb27VJH9W8NVM6Bb9d8kkpG/uAQS5AmbA48q2IAolKKo1MA==}
-
-  '@types/d3-path@3.1.1':
-    resolution: {integrity: sha512-VMZBYyQvbGmWyWVea0EHs/BwLgxc+MKi1zLDCONksozI4YJMcTt8ZEuIR4Sb1MMTE8MMW49v0IwI5+b7RmfWlg==}
-
-  '@types/d3-polygon@3.0.2':
-    resolution: {integrity: sha512-ZuWOtMaHCkN9xoeEMr1ubW2nGWsp4nIql+OPQRstu4ypeZ+zk3YKqQT0CXVe/PYqrKpZAi+J9mTs05TKwjXSRA==}
-
-  '@types/d3-quadtree@3.0.6':
-    resolution: {integrity: sha512-oUzyO1/Zm6rsxKRHA1vH0NEDG58HrT5icx/azi9MF1TWdtttWl0UIUsjEQBBh+SIkrpd21ZjEv7ptxWys1ncsg==}
-
-  '@types/d3-random@3.0.4':
-    resolution: {integrity: sha512-UHYId5WTCx4L4YNel7NU00XUXXgvgpgZOvp10PuvsQENjMDXhh2RyFc0KBjO7B45ne4Ha1yVH7ii0vnzKkuzWA==}
-
-  '@types/d3-scale-chromatic@3.1.0':
-    resolution: {integrity: sha512-iWMJgwkK7yTRmWqRB5plb1kadXyQ5Sj8V/zYlFGMUBbIPKQScw+Dku9cAAMgJG+z5GYDoMjWGLVOvjghDEFnKQ==}
-
-  '@types/d3-scale@4.0.9':
-    resolution: {integrity: sha512-dLmtwB8zkAeO/juAMfnV+sItKjlsw2lKdZVVy6LRr0cBmegxSABiLEpGVmSJJ8O08i4+sGR6qQtb6WtuwJdvVw==}
-
-  '@types/d3-selection@3.0.12':
-    resolution: {integrity: sha512-Qe/KWYhEiIIxGs7HrAAjMfShxKldx19SJtr5zu53f3afPsdZNz7HHtdTLXo/kqeiWNXVycI24kSnfzBYkTzpgw==}
-
-  '@types/d3-shape@3.2.0':
-    resolution: {integrity: sha512-kVd74ta9eof3eJOvbNd1vGKS/XERRyQbT26Og63hIsvDO84cjD5gEOhsXf26w3FSoNlPVz84DOFcKv/oou+fMw==}
-
-  '@types/d3-time-format@4.0.3':
-    resolution: {integrity: sha512-5xg9rC+wWL8kdDj153qZcsJ0FWiFt0J5RB6LYUNZjwSnesfblqrI/bJ1wBdJ8OQfncgbJG5+2F+qfqnqyzYxyg==}
-
-  '@types/d3-time@3.0.4':
-    resolution: {integrity: sha512-yuzZug1nkAAaBlBBikKZTgzCeA+k1uy4ZFwWANOfKw5z5LRhV0gNA7gNkKm7HoK+HRN0wX3EkxGk0fpbWhmB7g==}
-
-  '@types/d3-timer@3.0.2':
-    resolution: {integrity: sha512-Ps3T8E8dZDam6fUyNiMkekK3XUsaUEik+idO9/YjPtfj2qruF8tFBXS7XhtE4iIXBLxhmLjP3SXpLhVf21I9Lw==}
-
-  '@types/d3-transition@3.0.9':
-    resolution: {integrity: sha512-uZS5shfxzO3rGlu0cC3bjmMFKsXv+SmZZcgp0KD22ts4uGXp5EVYGzu/0YdwZeKmddhcAccYtREJKkPfXkZuCg==}
-
-  '@types/d3-zoom@3.0.9':
-    resolution: {integrity: sha512-0sE1406XBYJGiqD3AusTl9ZqC//2mIXix51tbom25gDCA8ri4xnSZg28CaSE8Srl6FClqABUKfsn0qghgdepMA==}
-
-  '@types/d3@7.4.3':
-    resolution: {integrity: sha512-lZXZ9ckh5R8uiFVt8ogUNf+pIrK4EsWrx2Np75WvF/eTpJ0FMHNhjXk8CKEx/+gpHbNQyJWehbFaTvqmHWB3ww==}
-
   '@types/debug@4.1.13':
     resolution: {integrity: sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw==}
 
@@ -3301,9 +3429,6 @@ packages:
 
   '@types/fs-extra@11.0.4':
     resolution: {integrity: sha512-yTbItCNreRooED33qjunPthRcSjERP1r4MqCZc7wv0u2sUkzTFp45tgUfS5+r7FrZPdmCCNflLhVSP/o+SemsQ==}
-
-  '@types/geojson@7946.0.16':
-    resolution: {integrity: sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg==}
 
   '@types/hast@3.0.5':
     resolution: {integrity: sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g==}
@@ -3332,9 +3457,6 @@ packages:
   '@types/sax@1.2.7':
     resolution: {integrity: sha512-rO73L89PJxeYM3s3pPPjiPgVVcymqU490g0YO5n5By0k2Erzj6tay/4lr1CHAAU4JyOWd1rpQ8bCf6cZfHU96A==}
 
-  '@types/trusted-types@2.0.7':
-    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
-
   '@types/unist@2.0.11':
     resolution: {integrity: sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA==}
 
@@ -3347,11 +3469,134 @@ packages:
   '@types/vscode@1.92.0':
     resolution: {integrity: sha512-DcZoCj17RXlzB4XJ7IfKdPTcTGDLYvTOcTNkvtjXWF+K2TlKzHHkBEXNWQRpBIXixNEUgx39cQeTFunY0E2msw==}
 
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [ppc64]
+    os: [aix]
+
+  '@typescript/typescript-android-arm64@7.1.2':
+    resolution: {integrity: sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [android]
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    resolution: {integrity: sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@typescript/typescript-darwin-x64@7.1.2':
+    resolution: {integrity: sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    resolution: {integrity: sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [freebsd]
+
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    resolution: {integrity: sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@typescript/typescript-linux-arm64@7.1.2':
+    resolution: {integrity: sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@typescript/typescript-linux-arm@7.1.2':
+    resolution: {integrity: sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm]
+    os: [linux]
+
+  '@typescript/typescript-linux-loong64@7.1.2':
+    resolution: {integrity: sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [loong64]
+    os: [linux]
+
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    resolution: {integrity: sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [mips64el]
+    os: [linux]
+
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    resolution: {integrity: sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==}
+    engines: {node: '>=16.20.0'}
+    cpu: [ppc64]
+    os: [linux]
+
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    resolution: {integrity: sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [riscv64]
+    os: [linux]
+
+  '@typescript/typescript-linux-s390x@7.1.2':
+    resolution: {integrity: sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [s390x]
+    os: [linux]
+
+  '@typescript/typescript-linux-x64@7.1.2':
+    resolution: {integrity: sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [netbsd]
+
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    resolution: {integrity: sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [netbsd]
+
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [openbsd]
+
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    resolution: {integrity: sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [openbsd]
+
+  '@typescript/typescript-sunos-x64@7.1.2':
+    resolution: {integrity: sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [sunos]
+
+  '@typescript/typescript-win32-arm64@7.1.2':
+    resolution: {integrity: sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@typescript/typescript-win32-x64@7.1.2':
+    resolution: {integrity: sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [win32]
+
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
-
-  '@upsetjs/venn.js@2.0.0':
-    resolution: {integrity: sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==}
 
   '@verdaccio/api@9.0.0-next-9.47':
     resolution: {integrity: sha512-il5dWGdNrDT60T+lETf1PhxproWuvbHDhJJqYrbUyZVubOBOKxpPSvtiLUJ3JePmIFivykqqMxA2WJEPomYD7A==}
@@ -3840,10 +4085,6 @@ packages:
   cheminfo-types@1.16.0:
     resolution: {integrity: sha512-j0MiXFnLRVEZg3vUr7SXm6F3HuDNVE5arfQyDMiy1w2fAcuOs3QRgVsw7aOIACvr0aqbvn85cucwt+yOu64IiQ==}
 
-  chevrotain@13.2.0:
-    resolution: {integrity: sha512-GTouk5YzgBxlTPCaDn5q0q2EJKkrYmnPF+HmF8v0Qo4r3iyPG7HJivkN1wthCXZcm3sIcZFpGTRovLPNdJNRCA==}
-    engines: {node: '>=22.0.0'}
-
   chokidar@5.0.0:
     resolution: {integrity: sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==}
     engines: {node: '>= 20.19.0'}
@@ -3898,14 +4139,6 @@ packages:
   commander@15.1.0:
     resolution: {integrity: sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ==}
     engines: {node: '>=22.12.0'}
-
-  commander@7.2.0:
-    resolution: {integrity: sha512-QrWXB+ZQSVPmIWIhtEO9H+gwHaMGYiF5ChvoJ+K9ZGHG/sVsa6yiesAD1GC/x46sET00Xlwo1u49RVVVzvcSkw==}
-    engines: {node: '>= 10'}
-
-  commander@8.3.0:
-    resolution: {integrity: sha512-OkTL9umf+He2DZkUq8f8J9of7yL6RJKI24dVITBmNfZBmri9zYZQrKkuXiKhyfPSu8tUhnVBB1iKXevvnlR4Ww==}
-    engines: {node: '>= 12'}
 
   commander@9.5.0:
     resolution: {integrity: sha512-KRs7WVDKg86PWiuAqhDrAQnTXZKraVcCc6vFdL14qrZ/DcWwuRo7VoiYXalXO7S5GKpqYiVEwCbgFDfxNHKJBQ==}
@@ -3971,12 +4204,6 @@ packages:
   cors@2.8.6:
     resolution: {integrity: sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==}
     engines: {node: '>= 0.10'}
-
-  cose-base@1.0.3:
-    resolution: {integrity: sha512-s9whTXInMSgAp/NVXVNuVxVKzGH2qck3aQlVHxDCdAEPgtMKwc4Wq6/QKhgdEdgbLSi9rBTAcPoRa6JpiG4ksg==}
-
-  cose-base@2.2.0:
-    resolution: {integrity: sha512-AzlgcsCbUMymkADOJtQm3wO9S3ltPfYOFD5033keQn9NJzIbtnZj+UdBJe7DYml/8TdbtHJW3j58SOnKhWY/5g==}
 
   cross-spawn@6.0.10:
     resolution: {integrity: sha512-mnRI2snHxN8nPvnqtsrVOngbIkcUnyary9aVcA7+tlvMDPRMo0Uo5zqrQl6AvuIdzlbiXGyOTvQ+meGTYaTi4A==}
@@ -4058,162 +4285,6 @@ packages:
     engines: {node: '>=20.19.0'}
     hasBin: true
 
-  cytoscape-cose-bilkent@4.1.0:
-    resolution: {integrity: sha512-wgQlVIUJF13Quxiv5e1gstZ08rnZj2XaLHGoFMYXz7SkNfCDOOteKBE6SYRfA9WxxI/iBc3ajfDoc6hb/MRAHQ==}
-    peerDependencies:
-      cytoscape: ^3.2.0
-
-  cytoscape-fcose@2.2.0:
-    resolution: {integrity: sha512-ki1/VuRIHFCzxWNrsshHYPs6L7TvLu3DL+TyIGEsRcvVERmxokbf5Gdk7mFxZnTdiGtnA4cfSmjZJMviqSuZrQ==}
-    peerDependencies:
-      cytoscape: ^3.2.0
-
-  cytoscape@3.34.4:
-    resolution: {integrity: sha512-msY99tMY8iWTg+sIPGfSqDcPNOt4xcj+v/K/7qUFaCUxxlqnMkUYLBjRUzn9W5CU/R2hrmtJa5+UtovrEM2ctg==}
-    engines: {node: '>=0.10'}
-
-  d3-array@2.12.1:
-    resolution: {integrity: sha512-B0ErZK/66mHtEsR1TkPEEkwdy+WDesimkM5gpZr5Dsg54BiTA5RXtYW5qTLIAcekaS9xfZrzBLF/OAkB3Qn1YQ==}
-
-  d3-array@3.2.4:
-    resolution: {integrity: sha512-tdQAmyA18i4J7wprpYq8ClcxZy3SC31QMeByyCFyRt7BVHdREQZ5lpzoe5mFEYZUWe+oq8HBvk9JjpibyEV4Jg==}
-    engines: {node: '>=12'}
-
-  d3-axis@3.0.0:
-    resolution: {integrity: sha512-IH5tgjV4jE/GhHkRV0HiVYPDtvfjHQlQfJHs0usq7M30XcSBvOotpmH1IgkcXsO/5gEQZD43B//fc7SRT5S+xw==}
-    engines: {node: '>=12'}
-
-  d3-brush@3.0.0:
-    resolution: {integrity: sha512-ALnjWlVYkXsVIGlOsuWH1+3udkYFI48Ljihfnh8FZPF2QS9o+PzGLBslO0PjzVoHLZ2KCVgAM8NVkXPJB2aNnQ==}
-    engines: {node: '>=12'}
-
-  d3-chord@3.0.1:
-    resolution: {integrity: sha512-VE5S6TNa+j8msksl7HwjxMHDM2yNK3XCkusIlpX5kwauBfXuyLAtNg9jCp/iHH61tgI4sb6R/EIMWCqEIdjT/g==}
-    engines: {node: '>=12'}
-
-  d3-color@3.1.0:
-    resolution: {integrity: sha512-zg/chbXyeBtMQ1LbD/WSoW2DpC3I0mpmPdW+ynRTj/x2DAWYrIY7qeZIHidozwV24m4iavr15lNwIwLxRmOxhA==}
-    engines: {node: '>=12'}
-
-  d3-contour@4.0.2:
-    resolution: {integrity: sha512-4EzFTRIikzs47RGmdxbeUvLWtGedDUNkTcmzoeyg4sP/dvCexO47AaQL7VKy/gul85TOxw+IBgA8US2xwbToNA==}
-    engines: {node: '>=12'}
-
-  d3-delaunay@6.0.4:
-    resolution: {integrity: sha512-mdjtIZ1XLAM8bm/hx3WwjfHt6Sggek7qH043O8KEjDXN40xi3vx/6pYSVTwLjEgiXQTbvaouWKynLBiUZ6SK6A==}
-    engines: {node: '>=12'}
-
-  d3-dispatch@3.0.1:
-    resolution: {integrity: sha512-rzUyPU/S7rwUflMyLc1ETDeBj0NRuHKKAcvukozwhshr6g6c5d8zh4c2gQjY2bZ0dXeGLWc1PF174P2tVvKhfg==}
-    engines: {node: '>=12'}
-
-  d3-drag@3.0.0:
-    resolution: {integrity: sha512-pWbUJLdETVA8lQNJecMxoXfH6x+mO2UQo8rSmZ+QqxcbyA3hfeprFgIT//HW2nlHChWeIIMwS2Fq+gEARkhTkg==}
-    engines: {node: '>=12'}
-
-  d3-dsv@3.0.1:
-    resolution: {integrity: sha512-UG6OvdI5afDIFP9w4G0mNq50dSOsXHJaRE8arAS5o9ApWnIElp8GZw1Dun8vP8OyHOZ/QJUKUJwxiiCCnUwm+Q==}
-    engines: {node: '>=12'}
-    hasBin: true
-
-  d3-ease@3.0.1:
-    resolution: {integrity: sha512-wR/XK3D3XcLIZwpbvQwQ5fK+8Ykds1ip7A2Txe0yxncXSdq1L9skcG7blcedkOX+ZcgxGAmLX1FrRGbADwzi0w==}
-    engines: {node: '>=12'}
-
-  d3-fetch@3.0.1:
-    resolution: {integrity: sha512-kpkQIM20n3oLVBKGg6oHrUchHM3xODkTzjMoj7aWQFq5QEM+R6E4WkzT5+tojDY7yjez8KgCBRoj4aEr99Fdqw==}
-    engines: {node: '>=12'}
-
-  d3-force@3.0.0:
-    resolution: {integrity: sha512-zxV/SsA+U4yte8051P4ECydjD/S+qeYtnaIyAs9tgHCqfguma/aAQDjo85A9Z6EKhBirHRJHXIgJUlffT4wdLg==}
-    engines: {node: '>=12'}
-
-  d3-format@3.1.2:
-    resolution: {integrity: sha512-AJDdYOdnyRDV5b6ArilzCPPwc1ejkHcoyFarqlPqT7zRYjhavcT3uSrqcMvsgh2CgoPbK3RCwyHaVyxYcP2Arg==}
-    engines: {node: '>=12'}
-
-  d3-geo@3.1.1:
-    resolution: {integrity: sha512-637ln3gXKXOwhalDzinUgY83KzNWZRKbYubaG+fGVuc/dxO64RRljtCTnf5ecMyE1RIdtqpkVcq0IbtU2S8j2Q==}
-    engines: {node: '>=12'}
-
-  d3-hierarchy@3.1.2:
-    resolution: {integrity: sha512-FX/9frcub54beBdugHjDCdikxThEqjnR93Qt7PvQTOHxyiNCAlvMrHhclk3cD5VeAaq9fxmfRp+CnWw9rEMBuA==}
-    engines: {node: '>=12'}
-
-  d3-interpolate@3.0.1:
-    resolution: {integrity: sha512-3bYs1rOD33uo8aqJfKP3JWPAibgw8Zm2+L9vBKEHJ2Rg+viTR7o5Mmv5mZcieN+FRYaAOWX5SJATX6k1PWz72g==}
-    engines: {node: '>=12'}
-
-  d3-path@1.0.9:
-    resolution: {integrity: sha512-VLaYcn81dtHVTjEHd8B+pbe9yHWpXKZUC87PzoFmsFrJqgFwDe/qxfp5MlfsfM1V5E/iVt0MmEbWQ7FVIXh/bg==}
-
-  d3-path@3.1.0:
-    resolution: {integrity: sha512-p3KP5HCf/bvjBSSKuXid6Zqijx7wIfNW+J/maPs+iwR35at5JCbLUT0LzF1cnjbCHWhqzQTIN2Jpe8pRebIEFQ==}
-    engines: {node: '>=12'}
-
-  d3-polygon@3.0.1:
-    resolution: {integrity: sha512-3vbA7vXYwfe1SYhED++fPUQlWSYTTGmFmQiany/gdbiWgU/iEyQzyymwL9SkJjFFuCS4902BSzewVGsHHmHtXg==}
-    engines: {node: '>=12'}
-
-  d3-quadtree@3.0.1:
-    resolution: {integrity: sha512-04xDrxQTDTCFwP5H6hRhsRcb9xxv2RzkcsygFzmkSIOJy3PeRJP7sNk3VRIbKXcog561P9oU0/rVH6vDROAgUw==}
-    engines: {node: '>=12'}
-
-  d3-random@3.0.1:
-    resolution: {integrity: sha512-FXMe9GfxTxqd5D6jFsQ+DJ8BJS4E/fT5mqqdjovykEB2oFbTMDVdg1MGFxfQW+FBOGoB++k8swBrgwSHT1cUXQ==}
-    engines: {node: '>=12'}
-
-  d3-sankey@0.12.3:
-    resolution: {integrity: sha512-nQhsBRmM19Ax5xEIPLMY9ZmJ/cDvd1BG3UVvt5h3WRxKg5zGRbvnteTyWAbzeSvlh3tW7ZEmq4VwR5mB3tutmQ==}
-
-  d3-scale-chromatic@3.1.0:
-    resolution: {integrity: sha512-A3s5PWiZ9YCXFye1o246KoscMWqf8BsD9eRiJ3He7C9OBaxKhAd5TFCdEx/7VbKtxxTsu//1mMJFrEt572cEyQ==}
-    engines: {node: '>=12'}
-
-  d3-scale@4.0.2:
-    resolution: {integrity: sha512-GZW464g1SH7ag3Y7hXjf8RoUuAFIqklOAq3MRl4OaWabTFJY9PN/E1YklhXLh+OQ3fM9yS2nOkCoS+WLZ6kvxQ==}
-    engines: {node: '>=12'}
-
-  d3-selection@3.0.0:
-    resolution: {integrity: sha512-fmTRWbNMmsmWq6xJV8D19U/gw/bwrHfNXxrIN+HfZgnzqTHp9jOmKMhsTUjXOJnZOdZY9Q28y4yebKzqDKlxlQ==}
-    engines: {node: '>=12'}
-
-  d3-shape@1.3.7:
-    resolution: {integrity: sha512-EUkvKjqPFUAZyOlhY5gzCxCeI0Aep04LwIRpsZ/mLFelJiUfnK56jo5JMDSE7yyP2kLSb6LtF+S5chMk7uqPqw==}
-
-  d3-shape@3.2.0:
-    resolution: {integrity: sha512-SaLBuwGm3MOViRq2ABk3eLoxwZELpH6zhl3FbAoJ7Vm1gofKx6El1Ib5z23NUEhF9AsGl7y+dzLe5Cw2AArGTA==}
-    engines: {node: '>=12'}
-
-  d3-time-format@4.1.0:
-    resolution: {integrity: sha512-dJxPBlzC7NugB2PDLwo9Q8JiTR3M3e4/XANkreKSUxF8vvXKqm1Yfq4Q5dl8budlunRVlUUaDUgFt7eA8D6NLg==}
-    engines: {node: '>=12'}
-
-  d3-time@3.1.0:
-    resolution: {integrity: sha512-VqKjzBLejbSMT4IgbmVgDjpkYrNWUYJnbCGo874u7MMKIWsILRX+OpX/gTk8MqjpT1A/c6HY2dCA77ZN0lkQ2Q==}
-    engines: {node: '>=12'}
-
-  d3-timer@3.0.1:
-    resolution: {integrity: sha512-ndfJ/JxxMd3nw31uyKoY2naivF+r29V+Lc0svZxe1JvvIRmi8hUsrMvdOwgS1o6uBHmiz91geQ0ylPP0aj1VUA==}
-    engines: {node: '>=12'}
-
-  d3-transition@3.0.1:
-    resolution: {integrity: sha512-ApKvfjsSR6tg06xrL434C0WydLr7JewBB3V+/39RMHsaXTOG0zmt/OAXeng5M5LBm0ojmxJrpomQVZ1aPvBL4w==}
-    engines: {node: '>=12'}
-    peerDependencies:
-      d3-selection: 2 - 3
-
-  d3-zoom@3.0.0:
-    resolution: {integrity: sha512-b8AmV3kfQaqWAuacbPuNbL6vahnOJflOhexLzMMNLga62+/nh0JzvJ0aO/5a5MVgUFGS7Hu1P9P03o3fJkDCyw==}
-    engines: {node: '>=12'}
-
-  d3@7.9.0:
-    resolution: {integrity: sha512-e1U46jVP+w7Iut8Jt8ri1YsPOvFpg46k+K8TpCb0P+zjCkjkPnV7WzfDJzMHy1LnA+wj5pLT1wjO901gLXeEhA==}
-    engines: {node: '>=12'}
-
-  dagre-d3-es@7.0.14:
-    resolution: {integrity: sha512-P4rFMVq9ESWqmOgK+dlXvOtLwYg0i7u0HBGJER0LZDJT2VHIPAMZ/riPxqJceWMStH5+E61QxFra9kIS3AqdMg==}
-
   dayjs@1.11.23:
     resolution: {integrity: sha512-QDTCU0M0MxR3hQfnlDJfwekQiaanm1ubOD231u73WBckQ/fsamwRLiE2GBz6D3a/xF1NgfiDLJjXBa1hYOYTtQ==}
 
@@ -4243,9 +4314,6 @@ packages:
 
   defu@6.1.7:
     resolution: {integrity: sha512-7z22QmUWiQ/2d0KkdYmANbRUVABpZ9SNYyH5vx6PZ+nE5bcC0l7uFvEfHlyld/HcGBFTL536ClDt3DEcSlEJAQ==}
-
-  delaunator@5.1.0:
-    resolution: {integrity: sha512-AGrQ4QSgssa1NGmWmLPqN5NY2KajF5MqxetNEO+o0n3ZwZZeTmt7bBnvzHWrmkZFxGgr4HdyFgelzgi06otLuQ==}
 
   depd@2.0.0:
     resolution: {integrity: sha512-g7nH6P6dyDioJogAAGprGpCtVImJhpPk/roCzdb3fIh61/s/nPsfR6onyMwkCAR/OlC3yBC0lESvUoQEAssIrw==}
@@ -4299,9 +4367,6 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
-  dompurify@3.5.1:
-    resolution: {integrity: sha512-9fRTM0QJhaSDzR2y4Ym59AW3J3wvNIsQrFQmDilCsExEA/Daks2t5UXh75tE38PB7v8S2/3+JP1UT89Zo9YvEg==}
-
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
@@ -4321,9 +4386,6 @@ packages:
 
   ee-first@1.1.1:
     resolution: {integrity: sha512-WMwm9LhRUo+WUaRN+vRuETqG89IgZphVSNkdFgeb6sS/E4OrDIN7t48CAewSHXc6C8lefD8KKfr5vY61brQlow==}
-
-  elkjs@0.12.1:
-    resolution: {integrity: sha512-IhMYKHE4S2vtx0QrhBP3lYOIKDeIiJXBrdq9MGYkuB8ZHqhrBnHNfSUndjXFewrX1CPK8chwq+2NA0K0hliYuw==}
 
   emmet@2.4.11:
     resolution: {integrity: sha512-23QPJB3moh/U9sT4rQzGgeyyGIrcM+GH5uVYg2C6wZIxAIJq7Ng3QLT79tl8FUwDXhyq9SusfknOrofAKqvgyQ==}
@@ -4679,9 +4741,6 @@ packages:
   h3@1.15.11:
     resolution: {integrity: sha512-L3THSe2MPeBwgIZVSH5zLdBBU90TOxarvhK9d04IDY2AmVS8j2Jz2LIWtwsGOU3lu2I5jCN7FNvVfY2+XyF+mg==}
 
-  hachure-fill@0.5.2:
-    resolution: {integrity: sha512-3GKBOn+m2LX9iq+JC1064cSFprJY4jL1jCXTcpnfER5HYE2l/4EfWSGzkPa/ZDBmYI0ZOEj5VHV/eKnPGkHuOg==}
-
   handlebars@4.7.10:
     resolution: {integrity: sha512-P5VJMVM7qgBn6vjXMw8WG9uVI+ncf2pi72j4de4yz5ZULLj2RGqLYaKOYGsgyrViQ0tePOVlN1tDCCXXtFqXKg==}
     engines: {node: '>=0.4.7'}
@@ -4803,10 +4862,6 @@ packages:
       typescript:
         optional: true
 
-  iconv-lite@0.6.3:
-    resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
-    engines: {node: '>=0.10.0'}
-
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
     engines: {node: '>=0.10.0'}
@@ -4845,13 +4900,6 @@ packages:
 
   inline-style-parser@0.2.7:
     resolution: {integrity: sha512-Nb2ctOyNR8DqQoR0OwRG95uNWIC0C1lCgf5Naz5H6Ji72KZ8OcFZLz2P5sNgwlyoJ8Yif11oMuYs5pBQa86csA==}
-
-  internmap@1.0.1:
-    resolution: {integrity: sha512-lDB5YccMydFBtasVtxnZ3MRBHuaoE8GKsppq+EchKL2U4nK/DmEpPHNH8MZe5HkMtpSiTSOZwfN0tzYjO/lJEw==}
-
-  internmap@2.0.3:
-    resolution: {integrity: sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==}
-    engines: {node: '>=12'}
 
   interpret@1.4.0:
     resolution: {integrity: sha512-agE4QfB2Lkp9uICn7BAqoscw4SZP9kTE2hxiFI3jBPmXJfdqiahTbUuKGsMoN2GtqL9AxhYioAcVvgsb1HvRbA==}
@@ -4999,15 +5047,8 @@ packages:
   jws@4.0.1:
     resolution: {integrity: sha512-EKI/M/yqPncGUUh44xz0PxSidXFr/+r0pA70+gIYhjv+et7yxM+s29Y+VGDkovRofQem0fs7Uvf4+YmAdyRduA==}
 
-  katex@0.18.2:
-    resolution: {integrity: sha512-3snve4y0SXTMequLim1FMiPvLGElySam0blN5xQZBqEY3lOJz1TnuaaiugnBZBqHzlSAGmFTYL7MCQkORuLKCA==}
-    hasBin: true
-
   keyv@5.6.0:
     resolution: {integrity: sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw==}
-
-  khroma@2.1.0:
-    resolution: {integrity: sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==}
 
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
@@ -5021,12 +5062,6 @@ packages:
     resolution: {integrity: sha512-in9W70/o85y4Ogy060DARmwvzVkvqfurrVX0yOyOFyMV2qlqVXIAt9GumiG5pIH1WfK5ZjUZllLNQ253N5HxXQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
-
-  layout-base@1.0.2:
-    resolution: {integrity: sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==}
-
-  layout-base@2.0.1:
-    resolution: {integrity: sha512-dp3s92+uNI1hWIpPGH3jK2kxE2lMjdXdr+DH8ynZHpd6PUlH6x6cbuXnoMmiNumznqaNO31xu9e79F0uuZ0JFg==}
 
   lie@3.3.0:
     resolution: {integrity: sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==}
@@ -5184,11 +5219,6 @@ packages:
   markdown-table@3.0.4:
     resolution: {integrity: sha512-wiYz4+JrLyb/DqW2hkFJxP7Vd7JuTDm77fvbM8VfEQdmSMqcImWeeRbHwZjBjIFki/VaMK2BhFi7oUUZeM5bqw==}
 
-  marked@16.4.2:
-    resolution: {integrity: sha512-TI3V8YYWvkVf3KJe1dRkpnjs68JUPyEa5vjKrp1XEEJUAOaQc+Qj+L1qWbPd0SJuAdQkFU0h73sXXqwDYxsiDA==}
-    engines: {node: '>= 20'}
-    hasBin: true
-
   math-intrinsics@1.1.0:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
@@ -5271,9 +5301,10 @@ packages:
     resolution: {integrity: sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg==}
     engines: {node: '>= 8'}
 
-  mermaid@12.4.1:
-    resolution: {integrity: sha512-8uCLCSeow+N6CrNzAB54lbNFipC1DOPXZeOTeSlfvJaNUohg0A9eebmJNxs4Ik/OyEDqmF2thvyCzkwkmNnTtg==}
-    engines: {node: '>=22.12.0'}
+  mermaid@13.0.0:
+    resolution: {integrity: sha512-0Uk8PJOpT+swi1Pl+tuja0rpeBFNpC8KXNQwFqyBvggxR3ywmM6fA4JJDSJCTjFvPHSjlly7dsuedjHZR4GGIQ==}
+    engines: {node: '>=20'}
+    hasBin: true
 
   micromark-core-commonmark@2.0.4:
     resolution: {integrity: sha512-wxEeE8v8XVvOrxn1TZj74qYhAtTQsSqufHVS3uNVyT1MupXxhyaHk8/9xDNPh9BmL77QNDgWTkZ3RsYHB2ry7w==}
@@ -5666,9 +5697,6 @@ packages:
   path-browserify@1.0.1:
     resolution: {integrity: sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==}
 
-  path-data-parser@0.1.0:
-    resolution: {integrity: sha512-NOnmBpt5Y2RWbuv0LMzsayp3lVylAHLPUTut412ZA3l+C4uw4ZVkQbjShYCQ8TCpUMdPapr4YjUqLYD6v68j+w==}
-
   path-is-absolute@1.0.1:
     resolution: {integrity: sha512-AVbw3UJ2e9bq64vSaS9Am0fje1Pa8pbGqTTsmXfaIiMpnr5DlDhfJOuLj9Sf95ZPVDAUerDfEk88MPmPe7UCQg==}
     engines: {node: '>=0.10.0'}
@@ -5737,12 +5765,6 @@ packages:
   pngjs@7.0.0:
     resolution: {integrity: sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow==}
     engines: {node: '>=14.19.0'}
-
-  points-on-curve@0.2.0:
-    resolution: {integrity: sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==}
-
-  points-on-path@0.2.1:
-    resolution: {integrity: sha512-25ClnWWuw7JbWZcgqY/gJ4FQWadKxGWk+3kR/7kD0tCaDtPPMj7oHu2ToLaVhfpnHrZzYby2w6tUA0eOIuUg8g==}
 
   postcss-nested@7.0.2:
     resolution: {integrity: sha512-5osppouFc0VR9/VYzYxO03VaDa3e8F23Kfd6/9qcZTUI8P58GIYlArOET2Wq0ywSl2o2PjELhYOFI4W7l5QHKw==}
@@ -5952,9 +5974,6 @@ packages:
   robust-point-in-polygon@1.0.3:
     resolution: {integrity: sha512-pPzz7AevOOcPYnFv4Vs5L0C7BKOq6C/TfAw5EUE58CylbjGiPyMjAnPLzzSuPZ2zftUGwWbmLWPOjPOz61tAcA==}
 
-  robust-predicates@3.0.3:
-    resolution: {integrity: sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==}
-
   robust-scale@1.0.2:
     resolution: {integrity: sha512-jBR91a/vomMAzazwpsPTPeuTPPmWBacwA+WYGNKcRGSh6xweuQ2ZbjRZ4v792/bZOhRKXRiQH0F48AvuajY0tQ==}
 
@@ -5969,18 +5988,12 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
-  roughjs@4.6.6:
-    resolution: {integrity: sha512-ZUz/69+SYpFN/g/lUlo2FXcIjRkSu3nDarreVdGGndHEBJ6cXPdKguS8JGxwj5HA5xIbVKSmLgr5b3AWxtRfvQ==}
-
   router@2.2.0:
     resolution: {integrity: sha512-nLTrUKm2UyiL7rlhapu/Zl45FwNgkZGaCpZbIHajDYgwlJCOzLSk+cIPAnsEqV955GjILJnKbdQC1nVPz+gAYQ==}
     engines: {node: '>= 18'}
 
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
-
-  rw@1.3.3:
-    resolution: {integrity: sha512-PdhdWy89SiZogBLaw42zdeqtRJ//zFd2PgQavcICDUgJT5oW10QCRKbJ6bg4r0/UY2M6BWd5tkxuGFRvCkgfHQ==}
 
   rxjs@7.8.2:
     resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
@@ -6221,9 +6234,6 @@ packages:
   style-to-object@1.0.14:
     resolution: {integrity: sha512-LIN7rULI0jBscWQYaSswptyderlarFkjQ+t79nzty8tcIAceVomEVlLzH5VP4Cmsv6MtKhs7qaAiwlcp+Mgaxw==}
 
-  stylis@4.4.0:
-    resolution: {integrity: sha512-5Z9ZpRzfuH6l/UAvCPAPUo3665Nk2wLaZU3x+TLHKVzIz33+sbJqbtrYoC3KD4/uVOr2Zp+L0LySezP9OHV9yA==}
-
   supports-color@10.2.2:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
@@ -6330,10 +6340,6 @@ packages:
   truncate-utf8-bytes@1.0.2:
     resolution: {integrity: sha512-95Pu1QXQvruGEhv62XCMO3Mm90GscOCClvrIUwCM0PYOXK3kaF3l3sIHxx71ThJfcbM2O5Au6SO3AWCSEfW4mQ==}
 
-  ts-dedent@2.3.0:
-    resolution: {integrity: sha512-JfJeIHke7y2egdGGgRAvpCwYFUsHlM2gPcrVOxFkznt/4uzQ7HFmvE63iFHVLBJNDuyDOQgijDK/tXH/f6Msjg==}
-    engines: {node: '>=6.10'}
-
   ts-pattern@5.9.2:
     resolution: {integrity: sha512-qAf+7M7Jjk7uebZeIo9uEzyintfuRtgHdzM9dqxRKcMi2dt76Ec+FH2wW3bnU9TuGLkZIJLoLs7cCQnU7Tu8ig==}
 
@@ -6379,6 +6385,11 @@ packages:
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
+    hasBin: true
+
+  typescript@7.1.2:
+    resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
+    engines: {node: '>=16.20.0'}
     hasBin: true
 
   uc.micro@2.1.0:
@@ -6926,21 +6937,16 @@ packages:
 
 snapshots:
 
-  '@antfu/install-pkg@2.1.0':
-    dependencies:
-      package-manager-detector: 1.10.0
-      tinyexec: 1.4.0
-
   '@astro-community/astro-embed-baseline-status@0.2.2':
     dependencies:
       '@astro-community/astro-embed-utils': 0.2.0
 
-  '@astro-community/astro-embed-bluesky@0.2.3(typescript@6.0.3)':
+  '@astro-community/astro-embed-bluesky@0.2.3(typescript@7.1.2)':
     dependencies:
       '@atcute/atproto': 4.0.4(@atcute/lexicons@2.1.1)
       '@atcute/bluesky': 4.0.24(@atcute/lexicons@2.1.1)
       '@atcute/bluesky-richtext-segmenter': 3.0.2
-      '@atcute/client': 5.1.2(@atcute/lexicons@2.1.1)(typescript@6.0.3)
+      '@atcute/client': 5.1.2(@atcute/lexicons@2.1.1)(typescript@7.1.2)
       '@atcute/lexicons': 2.1.1
     transitivePeerDependencies:
       - typescript
@@ -6949,9 +6955,9 @@ snapshots:
     dependencies:
       '@astro-community/astro-embed-utils': 0.2.0
 
-  '@astro-community/astro-embed-integration@0.13.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@6.0.3)':
+  '@astro-community/astro-embed-integration@0.13.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)':
     dependencies:
-      '@astro-community/astro-embed-bluesky': 0.2.3(typescript@6.0.3)
+      '@astro-community/astro-embed-bluesky': 0.2.3(typescript@7.1.2)
       '@astro-community/astro-embed-gist': 0.1.0
       '@astro-community/astro-embed-link-preview': 0.3.1
       '@astro-community/astro-embed-mastodon': 0.1.1
@@ -6996,12 +7002,12 @@ snapshots:
     transitivePeerDependencies:
       - '@emnapi/runtime'
 
-  '@astrojs/check@0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)':
+  '@astrojs/check@0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)':
     dependencies:
-      '@astrojs/language-server': 2.17.3(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
+      '@astrojs/language-server': 2.17.3(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)
       chokidar: 5.0.0
       kleur: 4.1.5
-      typescript: 6.0.3
+      typescript: 7.1.2
       yargs: 18.2.0
     transitivePeerDependencies:
       - '@emnapi/runtime'
@@ -7095,23 +7101,23 @@ snapshots:
       unified: 11.0.5
       yaml: 2.9.1
 
-  '@astrojs/language-server@2.17.3(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)':
+  '@astrojs/language-server@2.17.3(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@7.1.2)':
     dependencies:
       '@astrojs/astro2tsx': 0.1.3(@emnapi/runtime@1.11.3)
       '@astrojs/yaml2ts': 0.2.4
-      '@volar/kit': 2.4.28(typescript@6.0.3)
+      '@volar/kit': 2.4.28(typescript@7.1.2)
       '@volar/language-core': 2.4.28
-      '@volar/language-server': 2.4.28(typescript@6.0.3)
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/language-server': 2.4.28(typescript@7.1.2)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
       muggle-string: 0.4.1
       tinyglobby: 0.2.17
-      volar-service-css: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))
-      volar-service-emmet: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))
-      volar-service-html: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))
-      volar-service-prettier: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))(prettier@3.9.10)
-      volar-service-typescript: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))(typescript@6.0.3)
-      volar-service-typescript-twoslash-queries: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))(typescript@6.0.3)
-      volar-service-yaml: 0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))
+      volar-service-css: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))
+      volar-service-emmet: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))
+      volar-service-html: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))
+      volar-service-prettier: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))(prettier@3.9.10)
+      volar-service-typescript: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))(typescript@7.1.2)
+      volar-service-typescript-twoslash-queries: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))(typescript@7.1.2)
+      volar-service-yaml: 0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))
       vscode-html-languageservice: 5.6.2
       vscode-uri: 3.2.0
     optionalDependencies:
@@ -7184,7 +7190,7 @@ snapshots:
       sitemap: 10.0.0
       zod: 4.6.7
 
-  '@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)':
+  '@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)':
     dependencies:
       '@astrojs/markdown-satteri': 0.4.10
       '@astrojs/mdx': 8.1.1(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@astrojs/markdown-satteri@0.4.10)(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -7200,7 +7206,7 @@ snapshots:
       hast-util-to-html: 9.0.7
       hast-util-to-string: 3.0.1
       hastscript: 9.0.1
-      i18next: 27.1.1(typescript@6.0.3)
+      i18next: 27.1.1(typescript@7.1.2)
       klona: 2.0.6
       magic-string: 1.4.5
       mdast-util-directive: 3.1.1(supports-color@10.2.2)
@@ -7257,17 +7263,17 @@ snapshots:
       '@atcute/atproto': 4.0.4(@atcute/lexicons@2.1.1)
       '@atcute/lexicons': 2.1.1
 
-  '@atcute/client@5.1.2(@atcute/lexicons@2.1.1)(typescript@6.0.3)':
+  '@atcute/client@5.1.2(@atcute/lexicons@2.1.1)(typescript@7.1.2)':
     dependencies:
-      '@atcute/identity': 2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3)
+      '@atcute/identity': 2.0.2(@atcute/lexicons@2.1.1)(typescript@7.1.2)
       '@atcute/lexicons': 2.1.1
     transitivePeerDependencies:
       - typescript
 
-  '@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3)':
+  '@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@7.1.2)':
     dependencies:
       '@atcute/lexicons': 2.1.1
-      valibot: 1.5.0(typescript@6.0.3)
+      valibot: 1.5.0(typescript@7.1.2)
     transitivePeerDependencies:
       - typescript
 
@@ -7343,8 +7349,6 @@ snapshots:
 
   '@blazediff/core@1.10.0': {}
 
-  '@braintree/sanitize-url@7.1.2': {}
-
   '@bruits/satteri-android-arm64@0.11.7':
     optional: true
 
@@ -7416,21 +7420,6 @@ snapshots:
   '@capsizecss/unpack@4.0.1':
     dependencies:
       fontkitten: 1.0.3
-
-  '@chevrotain/cst-dts-gen@13.2.0':
-    dependencies:
-      '@chevrotain/gast': 13.2.0
-      '@chevrotain/types': 13.2.0
-
-  '@chevrotain/gast@13.2.0':
-    dependencies:
-      '@chevrotain/types': 13.2.0
-
-  '@chevrotain/regexp-to-ast@13.2.0': {}
-
-  '@chevrotain/types@13.2.0': {}
-
-  '@chevrotain/utils@13.2.0': {}
 
   '@clack/core@1.6.0':
     dependencies:
@@ -8008,14 +7997,6 @@ snapshots:
       '@shikijs/types': 3.23.0
       '@shikijs/vscode-textmate': 10.1.0
 
-  '@iconify/types@2.0.0': {}
-
-  '@iconify/utils@3.1.7':
-    dependencies:
-      '@antfu/install-pkg': 2.1.0
-      '@iconify/types': 2.0.0
-      import-meta-resolve: 4.2.0
-
   '@img/colour@1.1.0': {}
 
   '@img/sharp-darwin-arm64@0.35.6':
@@ -8360,9 +8341,185 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@mermaid-js/parser@2.0.1':
+  '@mermaid-js/core@13.0.0': {}
+
+  '@mermaid-js/diagram-agentflow@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
     dependencies:
-      '@chevrotain/types': 13.2.0
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-architecture@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-block@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-c4@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-class@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-cynefin@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-er@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-eventmodeling@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-flowchart@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-gantt@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-gitgraph@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-info@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-ishikawa@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-journey@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-json@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-kanban@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-mindmap@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-packet@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-pie@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-quadrant@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-radar@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-railroad@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-requirement@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-sankey@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-sequence@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-state@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-timeline@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-treemap@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-treeview@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-usecase@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-venn@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-wardley@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-xychart@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/diagram-zenuml@13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
+
+  '@mermaid-js/mermaid-base@13.0.0':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+
+  '@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
 
   '@napi-rs/cli@3.12.0(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)(@types/node@24.12.0)(supports-color@10.2.2)':
     dependencies:
@@ -9018,123 +9175,6 @@ snapshots:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
 
-  '@types/d3-array@3.2.2': {}
-
-  '@types/d3-axis@3.0.6':
-    dependencies:
-      '@types/d3-selection': 3.0.12
-
-  '@types/d3-brush@3.0.6':
-    dependencies:
-      '@types/d3-selection': 3.0.12
-
-  '@types/d3-chord@3.0.6': {}
-
-  '@types/d3-color@3.1.3': {}
-
-  '@types/d3-contour@3.0.6':
-    dependencies:
-      '@types/d3-array': 3.2.2
-      '@types/geojson': 7946.0.16
-
-  '@types/d3-delaunay@6.0.4': {}
-
-  '@types/d3-dispatch@3.0.7': {}
-
-  '@types/d3-drag@3.0.7':
-    dependencies:
-      '@types/d3-selection': 3.0.12
-
-  '@types/d3-dsv@3.0.7': {}
-
-  '@types/d3-ease@3.0.2': {}
-
-  '@types/d3-fetch@3.0.7':
-    dependencies:
-      '@types/d3-dsv': 3.0.7
-
-  '@types/d3-force@3.0.10': {}
-
-  '@types/d3-format@3.0.4': {}
-
-  '@types/d3-geo@3.1.1':
-    dependencies:
-      '@types/geojson': 7946.0.16
-
-  '@types/d3-hierarchy@3.1.7': {}
-
-  '@types/d3-interpolate@3.0.4':
-    dependencies:
-      '@types/d3-color': 3.1.3
-
-  '@types/d3-path@3.1.1': {}
-
-  '@types/d3-polygon@3.0.2': {}
-
-  '@types/d3-quadtree@3.0.6': {}
-
-  '@types/d3-random@3.0.4': {}
-
-  '@types/d3-scale-chromatic@3.1.0': {}
-
-  '@types/d3-scale@4.0.9':
-    dependencies:
-      '@types/d3-time': 3.0.4
-
-  '@types/d3-selection@3.0.12': {}
-
-  '@types/d3-shape@3.2.0':
-    dependencies:
-      '@types/d3-path': 3.1.1
-
-  '@types/d3-time-format@4.0.3': {}
-
-  '@types/d3-time@3.0.4': {}
-
-  '@types/d3-timer@3.0.2': {}
-
-  '@types/d3-transition@3.0.9':
-    dependencies:
-      '@types/d3-selection': 3.0.12
-
-  '@types/d3-zoom@3.0.9':
-    dependencies:
-      '@types/d3-interpolate': 3.0.4
-      '@types/d3-selection': 3.0.12
-
-  '@types/d3@7.4.3':
-    dependencies:
-      '@types/d3-array': 3.2.2
-      '@types/d3-axis': 3.0.6
-      '@types/d3-brush': 3.0.6
-      '@types/d3-chord': 3.0.6
-      '@types/d3-color': 3.1.3
-      '@types/d3-contour': 3.0.6
-      '@types/d3-delaunay': 6.0.4
-      '@types/d3-dispatch': 3.0.7
-      '@types/d3-drag': 3.0.7
-      '@types/d3-dsv': 3.0.7
-      '@types/d3-ease': 3.0.2
-      '@types/d3-fetch': 3.0.7
-      '@types/d3-force': 3.0.10
-      '@types/d3-format': 3.0.4
-      '@types/d3-geo': 3.1.1
-      '@types/d3-hierarchy': 3.1.7
-      '@types/d3-interpolate': 3.0.4
-      '@types/d3-path': 3.1.1
-      '@types/d3-polygon': 3.0.2
-      '@types/d3-quadtree': 3.0.6
-      '@types/d3-random': 3.0.4
-      '@types/d3-scale': 4.0.9
-      '@types/d3-scale-chromatic': 3.1.0
-      '@types/d3-selection': 3.0.12
-      '@types/d3-shape': 3.2.0
-      '@types/d3-time': 3.0.4
-      '@types/d3-time-format': 4.0.3
-      '@types/d3-timer': 3.0.2
-      '@types/d3-transition': 3.0.9
-      '@types/d3-zoom': 3.0.9
-
   '@types/debug@4.1.13':
     dependencies:
       '@types/ms': 2.1.0
@@ -9151,8 +9191,6 @@ snapshots:
     dependencies:
       '@types/jsonfile': 6.1.4
       '@types/node': 24.12.0
-
-  '@types/geojson@7946.0.16': {}
 
   '@types/hast@3.0.5':
     dependencies:
@@ -9184,9 +9222,6 @@ snapshots:
     dependencies:
       '@types/node': 24.12.0
 
-  '@types/trusted-types@2.0.7':
-    optional: true
-
   '@types/unist@2.0.11': {}
 
   '@types/unist@3.0.3': {}
@@ -9195,12 +9230,70 @@ snapshots:
 
   '@types/vscode@1.92.0': {}
 
-  '@ungap/structured-clone@1.4.0': {}
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    optional: true
 
-  '@upsetjs/venn.js@2.0.0':
-    optionalDependencies:
-      d3-selection: 3.0.0
-      d3-transition: 3.0.1(d3-selection@3.0.0)
+  '@typescript/typescript-android-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-darwin-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-loong64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-s390x@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-sunos-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-x64@7.1.2':
+    optional: true
+
+  '@ungap/structured-clone@1.4.0': {}
 
   '@verdaccio/api@9.0.0-next-9.47(supports-color@10.2.2)':
     dependencies:
@@ -9532,12 +9625,12 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.0
 
-  '@volar/kit@2.4.28(typescript@6.0.3)':
+  '@volar/kit@2.4.28(typescript@7.1.2)':
     dependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
-      '@volar/typescript': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
+      '@volar/typescript': 2.4.28(typescript@7.1.2)
       typesafe-path: 0.2.2
-      typescript: 6.0.3
+      typescript: 7.1.2
       vscode-languageserver-textdocument: 1.0.16
       vscode-uri: 3.2.0
 
@@ -9545,11 +9638,11 @@ snapshots:
     dependencies:
       '@volar/source-map': 2.4.28
 
-  '@volar/language-server@2.4.28(typescript@6.0.3)':
+  '@volar/language-server@2.4.28(typescript@7.1.2)':
     dependencies:
       '@volar/language-core': 2.4.28
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
-      '@volar/typescript': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
+      '@volar/typescript': 2.4.28(typescript@7.1.2)
       path-browserify: 1.0.1
       request-light: 0.7.0
       vscode-languageserver: 9.0.1
@@ -9557,26 +9650,26 @@ snapshots:
       vscode-languageserver-textdocument: 1.0.16
       vscode-uri: 3.2.0
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 7.1.2
 
-  '@volar/language-service@2.4.28(typescript@6.0.3)':
+  '@volar/language-service@2.4.28(typescript@7.1.2)':
     dependencies:
       '@volar/language-core': 2.4.28
       vscode-languageserver-protocol: 3.18.7
       vscode-languageserver-textdocument: 1.0.16
       vscode-uri: 3.2.0
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 7.1.2
 
   '@volar/source-map@2.4.28': {}
 
-  '@volar/typescript@2.4.28(typescript@6.0.3)':
+  '@volar/typescript@2.4.28(typescript@7.1.2)':
     dependencies:
       '@volar/language-core': 2.4.28
       path-browserify: 1.0.1
       vscode-uri: 3.2.0
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 7.1.2
 
   '@vscode/emmet-helper@2.11.0':
     dependencies:
@@ -9677,12 +9770,12 @@ snapshots:
       acorn: 8.19.0
       astro: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
 
-  astro-embed@0.14.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@6.0.3):
+  astro-embed@0.14.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2):
     dependencies:
       '@astro-community/astro-embed-baseline-status': 0.2.2
-      '@astro-community/astro-embed-bluesky': 0.2.3(typescript@6.0.3)
+      '@astro-community/astro-embed-bluesky': 0.2.3(typescript@7.1.2)
       '@astro-community/astro-embed-gist': 0.1.0
-      '@astro-community/astro-embed-integration': 0.13.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@6.0.3)
+      '@astro-community/astro-embed-integration': 0.13.0(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typescript@7.1.2)
       '@astro-community/astro-embed-link-preview': 0.3.1
       '@astro-community/astro-embed-mastodon': 0.1.1
       '@astro-community/astro-embed-twitter': 0.5.11
@@ -9698,12 +9791,12 @@ snapshots:
       rehype-expressive-code: 0.44.3
       url-extras: 0.1.0
 
-  astro-mermaid@2.2.2(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(mermaid@12.4.1):
+  astro-mermaid@2.2.2(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(mermaid@13.0.0):
     dependencies:
       astro: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       import-meta-resolve: 4.2.0
       mdast-util-to-string: 4.0.0
-      mermaid: 12.4.1
+      mermaid: 13.0.0
       unist-util-visit: 5.2.0
 
   astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
@@ -9957,14 +10050,6 @@ snapshots:
 
   cheminfo-types@1.16.0: {}
 
-  chevrotain@13.2.0:
-    dependencies:
-      '@chevrotain/cst-dts-gen': 13.2.0
-      '@chevrotain/gast': 13.2.0
-      '@chevrotain/regexp-to-ast': 13.2.0
-      '@chevrotain/types': 13.2.0
-      '@chevrotain/utils': 13.2.0
-
   chokidar@5.0.0:
     dependencies:
       readdirp: 5.1.1
@@ -10004,10 +10089,6 @@ snapshots:
   commander@11.1.0: {}
 
   commander@15.1.0: {}
-
-  commander@7.2.0: {}
-
-  commander@8.3.0: {}
 
   commander@9.5.0: {}
 
@@ -10068,14 +10149,6 @@ snapshots:
     dependencies:
       object-assign: 4.1.1
       vary: 1.1.2
-
-  cose-base@1.0.3:
-    dependencies:
-      layout-base: 1.0.2
-
-  cose-base@2.2.0:
-    dependencies:
-      layout-base: 2.0.1
 
   cross-spawn@6.0.10:
     dependencies:
@@ -10215,190 +10288,6 @@ snapshots:
       glob: 14.0.6
       yargs: 18.2.0
 
-  cytoscape-cose-bilkent@4.1.0(cytoscape@3.34.4):
-    dependencies:
-      cose-base: 1.0.3
-      cytoscape: 3.34.4
-
-  cytoscape-fcose@2.2.0(cytoscape@3.34.4):
-    dependencies:
-      cose-base: 2.2.0
-      cytoscape: 3.34.4
-
-  cytoscape@3.34.4: {}
-
-  d3-array@2.12.1:
-    dependencies:
-      internmap: 1.0.1
-
-  d3-array@3.2.4:
-    dependencies:
-      internmap: 2.0.3
-
-  d3-axis@3.0.0: {}
-
-  d3-brush@3.0.0:
-    dependencies:
-      d3-dispatch: 3.0.1
-      d3-drag: 3.0.0
-      d3-interpolate: 3.0.1
-      d3-selection: 3.0.0
-      d3-transition: 3.0.1(d3-selection@3.0.0)
-
-  d3-chord@3.0.1:
-    dependencies:
-      d3-path: 3.1.0
-
-  d3-color@3.1.0: {}
-
-  d3-contour@4.0.2:
-    dependencies:
-      d3-array: 3.2.4
-
-  d3-delaunay@6.0.4:
-    dependencies:
-      delaunator: 5.1.0
-
-  d3-dispatch@3.0.1: {}
-
-  d3-drag@3.0.0:
-    dependencies:
-      d3-dispatch: 3.0.1
-      d3-selection: 3.0.0
-
-  d3-dsv@3.0.1:
-    dependencies:
-      commander: 7.2.0
-      iconv-lite: 0.6.3
-      rw: 1.3.3
-
-  d3-ease@3.0.1: {}
-
-  d3-fetch@3.0.1:
-    dependencies:
-      d3-dsv: 3.0.1
-
-  d3-force@3.0.0:
-    dependencies:
-      d3-dispatch: 3.0.1
-      d3-quadtree: 3.0.1
-      d3-timer: 3.0.1
-
-  d3-format@3.1.2: {}
-
-  d3-geo@3.1.1:
-    dependencies:
-      d3-array: 3.2.4
-
-  d3-hierarchy@3.1.2: {}
-
-  d3-interpolate@3.0.1:
-    dependencies:
-      d3-color: 3.1.0
-
-  d3-path@1.0.9: {}
-
-  d3-path@3.1.0: {}
-
-  d3-polygon@3.0.1: {}
-
-  d3-quadtree@3.0.1: {}
-
-  d3-random@3.0.1: {}
-
-  d3-sankey@0.12.3:
-    dependencies:
-      d3-array: 2.12.1
-      d3-shape: 1.3.7
-
-  d3-scale-chromatic@3.1.0:
-    dependencies:
-      d3-color: 3.1.0
-      d3-interpolate: 3.0.1
-
-  d3-scale@4.0.2:
-    dependencies:
-      d3-array: 3.2.4
-      d3-format: 3.1.2
-      d3-interpolate: 3.0.1
-      d3-time: 3.1.0
-      d3-time-format: 4.1.0
-
-  d3-selection@3.0.0: {}
-
-  d3-shape@1.3.7:
-    dependencies:
-      d3-path: 1.0.9
-
-  d3-shape@3.2.0:
-    dependencies:
-      d3-path: 3.1.0
-
-  d3-time-format@4.1.0:
-    dependencies:
-      d3-time: 3.1.0
-
-  d3-time@3.1.0:
-    dependencies:
-      d3-array: 3.2.4
-
-  d3-timer@3.0.1: {}
-
-  d3-transition@3.0.1(d3-selection@3.0.0):
-    dependencies:
-      d3-color: 3.1.0
-      d3-dispatch: 3.0.1
-      d3-ease: 3.0.1
-      d3-interpolate: 3.0.1
-      d3-selection: 3.0.0
-      d3-timer: 3.0.1
-
-  d3-zoom@3.0.0:
-    dependencies:
-      d3-dispatch: 3.0.1
-      d3-drag: 3.0.0
-      d3-interpolate: 3.0.1
-      d3-selection: 3.0.0
-      d3-transition: 3.0.1(d3-selection@3.0.0)
-
-  d3@7.9.0:
-    dependencies:
-      d3-array: 3.2.4
-      d3-axis: 3.0.0
-      d3-brush: 3.0.0
-      d3-chord: 3.0.1
-      d3-color: 3.1.0
-      d3-contour: 4.0.2
-      d3-delaunay: 6.0.4
-      d3-dispatch: 3.0.1
-      d3-drag: 3.0.0
-      d3-dsv: 3.0.1
-      d3-ease: 3.0.1
-      d3-fetch: 3.0.1
-      d3-force: 3.0.0
-      d3-format: 3.1.2
-      d3-geo: 3.1.1
-      d3-hierarchy: 3.1.2
-      d3-interpolate: 3.0.1
-      d3-path: 3.1.0
-      d3-polygon: 3.0.1
-      d3-quadtree: 3.0.1
-      d3-random: 3.0.1
-      d3-scale: 4.0.2
-      d3-scale-chromatic: 3.1.0
-      d3-selection: 3.0.0
-      d3-shape: 3.2.0
-      d3-time: 3.1.0
-      d3-time-format: 4.1.0
-      d3-timer: 3.0.1
-      d3-transition: 3.0.1(d3-selection@3.0.0)
-      d3-zoom: 3.0.0
-
-  dagre-d3-es@7.0.14:
-    dependencies:
-      d3: 7.9.0
-      lodash-es: 4.18.1
-
   dayjs@1.11.23: {}
 
   debug@2.6.9(supports-color@10.2.2):
@@ -10428,10 +10317,6 @@ snapshots:
       mimic-response: 4.0.0
 
   defu@6.1.7: {}
-
-  delaunator@5.1.0:
-    dependencies:
-      robust-predicates: 3.0.3
 
   depd@2.0.0: {}
 
@@ -10471,10 +10356,6 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
-  dompurify@3.5.1:
-    optionalDependencies:
-      '@types/trusted-types': 2.0.7
-
   domutils@3.2.2:
     dependencies:
       dom-serializer: 2.0.0
@@ -10501,8 +10382,6 @@ snapshots:
       safe-buffer: 5.2.1
 
   ee-first@1.1.1: {}
-
-  elkjs@0.12.1: {}
 
   emmet@2.4.11:
     dependencies:
@@ -10947,8 +10826,6 @@ snapshots:
       ufo: 1.6.4
       uncrypto: 0.1.3
 
-  hachure-fill@0.5.2: {}
-
   handlebars@4.7.10:
     dependencies:
       minimist: 1.2.8
@@ -11184,13 +11061,9 @@ snapshots:
       - supports-color
     optional: true
 
-  i18next@27.1.1(typescript@6.0.3):
+  i18next@27.1.1(typescript@7.1.2):
     optionalDependencies:
-      typescript: 6.0.3
-
-  iconv-lite@0.6.3:
-    dependencies:
-      safer-buffer: 2.1.2
+      typescript: 7.1.2
 
   iconv-lite@0.7.3:
     dependencies:
@@ -11247,10 +11120,6 @@ snapshots:
   ini@6.0.0: {}
 
   inline-style-parser@0.2.7: {}
-
-  internmap@1.0.1: {}
-
-  internmap@2.0.3: {}
 
   interpret@1.4.0: {}
 
@@ -11372,15 +11241,9 @@ snapshots:
       jwa: 2.0.1
       safe-buffer: 5.2.1
 
-  katex@0.18.2:
-    dependencies:
-      commander: 8.3.0
-
   keyv@5.6.0:
     dependencies:
       '@keyv/serialize': 1.1.1
-
-  khroma@2.1.0: {}
 
   kleur@4.1.5: {}
 
@@ -11401,10 +11264,6 @@ snapshots:
       yaml: 2.9.1
     transitivePeerDependencies:
       - '@clack/prompts'
-
-  layout-base@1.0.2: {}
-
-  layout-base@2.0.1: {}
 
   lie@3.3.0:
     dependencies:
@@ -11525,8 +11384,6 @@ snapshots:
       uc.micro: 2.1.0
 
   markdown-table@3.0.4: {}
-
-  marked@16.4.2: {}
 
   math-intrinsics@1.1.0: {}
 
@@ -11730,30 +11587,45 @@ snapshots:
 
   merge2@1.4.1: {}
 
-  mermaid@12.4.1:
+  mermaid@13.0.0:
     dependencies:
-      '@braintree/sanitize-url': 7.1.2
-      '@iconify/utils': 3.1.7
-      '@mermaid-js/parser': 2.0.1
-      '@types/d3': 7.4.3
-      '@upsetjs/venn.js': 2.0.0
-      chevrotain: 13.2.0
-      cytoscape: 3.34.4
-      cytoscape-cose-bilkent: 4.1.0(cytoscape@3.34.4)
-      cytoscape-fcose: 2.2.0(cytoscape@3.34.4)
-      d3: 7.9.0
-      d3-sankey: 0.12.3
-      dagre-d3-es: 7.0.14
-      dayjs: 1.11.23
-      dompurify: 3.5.1
-      elkjs: 0.12.1
-      es-toolkit: 1.53.2
-      katex: 0.18.2
-      khroma: 2.1.0
-      marked: 16.4.2
-      roughjs: 4.6.6
-      stylis: 4.4.0
-      ts-dedent: 2.3.0
+      '@mermaid-js/core': 13.0.0
+      '@mermaid-js/diagram-agentflow': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-architecture': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-block': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-c4': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-class': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-cynefin': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-er': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-eventmodeling': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-flowchart': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-gantt': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-gitgraph': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-info': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-ishikawa': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-journey': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-json': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-kanban': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-mindmap': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-packet': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-pie': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-quadrant': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-radar': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-railroad': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-requirement': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-sankey': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-sequence': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-state': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-timeline': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-treemap': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-treeview': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-usecase': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-venn': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-wardley': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-xychart': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/diagram-zenuml': 13.0.0(@mermaid-js/core@13.0.0)(@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0))
+      '@mermaid-js/mermaid-base': 13.0.0
+      '@mermaid-js/shared': 13.0.0(@mermaid-js/core@13.0.0)
 
   micromark-core-commonmark@2.0.4:
     dependencies:
@@ -12379,8 +12251,6 @@ snapshots:
 
   path-browserify@1.0.1: {}
 
-  path-data-parser@0.1.0: {}
-
   path-is-absolute@1.0.1: {}
 
   path-key@2.0.1: {}
@@ -12443,13 +12313,6 @@ snapshots:
       playwright-core: 1.66.0
 
   pngjs@7.0.0: {}
-
-  points-on-curve@0.2.0: {}
-
-  points-on-path@0.2.1:
-    dependencies:
-      path-data-parser: 0.1.0
-      points-on-curve: 0.2.0
 
   postcss-nested@7.0.2(postcss@8.5.34):
     dependencies:
@@ -12741,8 +12604,6 @@ snapshots:
     dependencies:
       robust-orientation: 1.2.1
 
-  robust-predicates@3.0.3: {}
-
   robust-scale@1.0.2:
     dependencies:
       two-product: 1.0.2
@@ -12774,13 +12635,6 @@ snapshots:
       '@rolldown/binding-win32-arm64-msvc': 1.4.0
       '@rolldown/binding-win32-x64-msvc': 1.4.0
 
-  roughjs@4.6.6:
-    dependencies:
-      hachure-fill: 0.5.2
-      path-data-parser: 0.1.0
-      points-on-curve: 0.2.0
-      points-on-path: 0.2.1
-
   router@2.2.0(supports-color@10.2.2):
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
@@ -12794,8 +12648,6 @@ snapshots:
   run-parallel@1.2.0:
     dependencies:
       queue-microtask: 1.2.3
-
-  rw@1.3.3: {}
 
   rxjs@7.8.2:
     dependencies:
@@ -13037,10 +12889,10 @@ snapshots:
 
   ssim.js@3.5.0: {}
 
-  starlight-links-validator@0.27.2(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2):
+  starlight-links-validator@0.27.2(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2):
     dependencies:
       '@astrojs/markdown-satteri': 0.4.10
-      '@astrojs/starlight': 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+      '@astrojs/starlight': 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       astro: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       github-slugger: 2.0.0
       hast-util-from-html: 2.1.0
@@ -13055,19 +12907,19 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  starlight-sidebar-topics@0.9.0(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
+  starlight-sidebar-topics@0.9.0(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)):
     dependencies:
-      '@astrojs/starlight': 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+      '@astrojs/starlight': 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       astro: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       picomatch: 4.0.7
 
-  starlight-typedoc@0.23.3(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@6.0.3)))(typedoc@0.28.20(typescript@6.0.3)):
+  starlight-typedoc@0.23.3(@astrojs/starlight@0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@7.1.2)))(typedoc@0.28.20(typescript@7.1.2)):
     dependencies:
-      '@astrojs/starlight': 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
+      '@astrojs/starlight': 0.43.2(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@7.1.2)
       astro: 7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
       github-slugger: 2.0.0
-      typedoc: 0.28.20(typescript@6.0.3)
-      typedoc-plugin-markdown: 4.14.1(typedoc@0.28.20(typescript@6.0.3))
+      typedoc: 0.28.20(typescript@7.1.2)
+      typedoc-plugin-markdown: 4.14.1(typedoc@0.28.20(typescript@7.1.2))
 
   statuses@2.0.2: {}
 
@@ -13126,8 +12978,6 @@ snapshots:
   style-to-object@1.0.14:
     dependencies:
       inline-style-parser: 0.2.7
-
-  stylis@4.4.0: {}
 
   supports-color@10.2.2: {}
 
@@ -13236,8 +13086,6 @@ snapshots:
     dependencies:
       utf8-byte-length: 1.0.5
 
-  ts-dedent@2.3.0: {}
-
   ts-pattern@5.9.2: {}
 
   tslib@2.8.1: {}
@@ -13258,17 +13106,17 @@ snapshots:
       media-typer: 1.1.1
       mime-types: 3.0.2
 
-  typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@6.0.3)):
+  typedoc-plugin-markdown@4.14.1(typedoc@0.28.20(typescript@7.1.2)):
     dependencies:
-      typedoc: 0.28.20(typescript@6.0.3)
+      typedoc: 0.28.20(typescript@7.1.2)
 
-  typedoc@0.28.20(typescript@6.0.3):
+  typedoc@0.28.20(typescript@7.1.2):
     dependencies:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.3.3
       minimatch: 10.2.6
-      typescript: 6.0.3
+      typescript: 7.1.2
       yaml: 2.9.1
 
   typesafe-path@0.2.2: {}
@@ -13278,6 +13126,30 @@ snapshots:
       semver: 7.8.6
 
   typescript@6.0.3: {}
+
+  typescript@7.1.2:
+    optionalDependencies:
+      '@typescript/typescript-aix-ppc64': 7.1.2
+      '@typescript/typescript-android-arm64': 7.1.2
+      '@typescript/typescript-darwin-arm64': 7.1.2
+      '@typescript/typescript-darwin-x64': 7.1.2
+      '@typescript/typescript-freebsd-arm64': 7.1.2
+      '@typescript/typescript-freebsd-x64': 7.1.2
+      '@typescript/typescript-linux-arm': 7.1.2
+      '@typescript/typescript-linux-arm64': 7.1.2
+      '@typescript/typescript-linux-loong64': 7.1.2
+      '@typescript/typescript-linux-mips64el': 7.1.2
+      '@typescript/typescript-linux-ppc64': 7.1.2
+      '@typescript/typescript-linux-riscv64': 7.1.2
+      '@typescript/typescript-linux-s390x': 7.1.2
+      '@typescript/typescript-linux-x64': 7.1.2
+      '@typescript/typescript-netbsd-arm64': 7.1.2
+      '@typescript/typescript-netbsd-x64': 7.1.2
+      '@typescript/typescript-openbsd-arm64': 7.1.2
+      '@typescript/typescript-openbsd-x64': 7.1.2
+      '@typescript/typescript-sunos-x64': 7.1.2
+      '@typescript/typescript-win32-arm64': 7.1.2
+      '@typescript/typescript-win32-x64': 7.1.2
 
   uc.micro@2.1.0: {}
 
@@ -13393,9 +13265,9 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  valibot@1.5.0(typescript@6.0.3):
+  valibot@1.5.0(typescript@7.1.2):
     optionalDependencies:
-      typescript: 6.0.3
+      typescript: 7.1.2
 
   validator@13.15.35: {}
 
@@ -13516,46 +13388,46 @@ snapshots:
     transitivePeerDependencies:
       - msw
 
-  volar-service-css@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3)):
+  volar-service-css@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2)):
     dependencies:
       vscode-css-languageservice: 6.3.10
       vscode-languageserver-textdocument: 1.0.16
       vscode-uri: 3.2.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
 
-  volar-service-emmet@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3)):
+  volar-service-emmet@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2)):
     dependencies:
       '@emmetio/css-parser': 0.4.1
       '@emmetio/html-matcher': 1.3.0
       '@vscode/emmet-helper': 2.11.0
       vscode-uri: 3.2.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
 
-  volar-service-html@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3)):
+  volar-service-html@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2)):
     dependencies:
       vscode-html-languageservice: 5.6.2
       vscode-languageserver-textdocument: 1.0.16
       vscode-uri: 3.2.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
 
-  volar-service-prettier@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))(prettier@3.9.10):
+  volar-service-prettier@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))(prettier@3.9.10):
     dependencies:
       vscode-uri: 3.2.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
       prettier: 3.9.10
 
-  volar-service-typescript-twoslash-queries@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))(typescript@6.0.3):
+  volar-service-typescript-twoslash-queries@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))(typescript@7.1.2):
     dependencies:
       vscode-uri: 3.2.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
-      typescript: 6.0.3
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
+      typescript: 7.1.2
 
-  volar-service-typescript@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3))(typescript@6.0.3):
+  volar-service-typescript@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2))(typescript@7.1.2):
     dependencies:
       path-browserify: 1.0.1
       semver: 7.8.6
@@ -13564,15 +13436,15 @@ snapshots:
       vscode-nls: 5.2.0
       vscode-uri: 3.2.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
-      typescript: 6.0.3
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
+      typescript: 7.1.2
 
-  volar-service-yaml@0.0.71(@volar/language-service@2.4.28(typescript@6.0.3)):
+  volar-service-yaml@0.0.71(@volar/language-service@2.4.28(typescript@7.1.2)):
     dependencies:
       vscode-uri: 3.2.0
       yaml-language-server: 1.23.0
     optionalDependencies:
-      '@volar/language-service': 2.4.28(typescript@6.0.3)
+      '@volar/language-service': 2.4.28(typescript@7.1.2)
 
   vscode-css-languageservice@6.3.10:
     dependencies:
