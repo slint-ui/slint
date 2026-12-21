@@ -310,6 +310,23 @@ pub fn item(handle: proto::Handle) -> Result<i_slint_core::items::ItemRc, String
     element.item().ok_or_else(|| "The element was destroyed".into())
 }
 
+/// Returns a handle to the topmost element at `position` in the window of `window_adapter`,
+/// or `None` when no element is there.
+/// [`item`] resolves the handle, and requests to [`handle_encoded_request`] accept it.
+///
+/// Errs when the window shows no component or its component lacks debug info.
+/// Call it on the thread of the event loop, never from within a property evaluation.
+pub fn element_at(
+    window_adapter: &i_slint_core::window::WindowAdapterRc,
+    position: i_slint_core::api::LogicalPosition,
+) -> Result<Option<proto::Handle>, String> {
+    i_slint_core::window::WindowInner::from_pub(window_adapter.window()).ensure_tree_instantiated();
+    let topmost = introspection::checked_elements_at(window_adapter, position)?.into_iter().next();
+    Ok(topmost.map(|element| {
+        introspection::index_to_handle(introspection::shared_state().element_to_handle(element))
+    }))
+}
+
 pub fn init() -> Result<(), EventLoopError> {
     introspection::ensure_window_tracking()?;
     let state = introspection::shared_state();
