@@ -280,8 +280,8 @@ importers:
         specifier: 'catalog:'
         version: 10.7.0
       knip:
-        specifier: 6.55.0
-        version: 6.55.0(@clack/prompts@1.9.0)
+        specifier: 6.56.2
+        version: 6.56.2(@clack/prompts@1.9.0)
 
   ai-plugins/mcp/slint-preview:
     devDependencies:
@@ -316,8 +316,8 @@ importers:
         specifier: 'catalog:'
         version: 6.0.3
       verdaccio:
-        specifier: 7.1.3
-        version: 7.1.3(supports-color@10.2.2)(typanion@3.14.0)
+        specifier: 7.2.0
+        version: 7.2.0(supports-color@10.2.2)(typanion@3.14.0)
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@24.12.0)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(vite@8.4.2(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
@@ -574,8 +574,8 @@ importers:
         specifier: 'catalog:'
         version: 2.6.10
       highlight.js:
-        specifier: 11.11.1
-        version: 11.11.1
+        specifier: 11.13.0
+        version: 11.13.0
       vscode-tmgrammar-test:
         specifier: 0.1.3
         version: 0.1.3
@@ -2732,130 +2732,133 @@ packages:
   '@oslojs/encoding@1.1.0':
     resolution: {integrity: sha512-70wQhgYmndg4GCPxPPxPGevRKqTIJ2Nh4OkiMWmDAVYsTQ+Ta7Sq+rPevXyXGdzr30/qZBnyOalCszoMxlyldQ==}
 
-  '@oxc-parser/binding-android-arm-eabi@0.161.0':
-    resolution: {integrity: sha512-7rZxHs0ZndC5wp8OAooueAJp+qMjycAvhGerKMg8Kc3y2x7pdvqJ6m9YxIwZ/cao0/w9R5/HL63zRMWrL7+PYQ==}
+  '@oxc-parser/binding-android-arm-eabi@0.162.0':
+    resolution: {integrity: sha512-zQPzW27l3cG4C35bgQRErvfJnpeeO3A0Aj8raXQMH7619SS+Wjlg+m3hB2QQXGPrGP+ea3ZyAI9YLwXcwP3aBA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [android]
 
-  '@oxc-parser/binding-android-arm64@0.161.0':
-    resolution: {integrity: sha512-v8cNS3rcfFCbWBstttbhi784bMIqdGB3r8+LxHEM5umHR2XkQWiaOX7I/0lnUHF1f5zLSlA818sqg7TKFBn0Wg==}
+  '@oxc-parser/binding-android-arm64@0.162.0':
+    resolution: {integrity: sha512-SPy8pD3va+FvmXuyBv/KDN/KJ/5lx4OsVeR29WocSgoasXTnMNNEs/6Qga+kbmjLiI+PxJE+4tsc6f1/eI4NBg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [android]
 
-  '@oxc-parser/binding-darwin-arm64@0.161.0':
-    resolution: {integrity: sha512-m06qAJmRZfG2wIDZIunFmsf4E1CqzbEO54Gdll4bf9ahUOpL6JcnJHe/TRH3jbWJSJwc6ddxVyDI16N+oxhhoQ==}
+  '@oxc-parser/binding-darwin-arm64@0.162.0':
+    resolution: {integrity: sha512-gUcP8eunHV2jJ1qJ2iNMmSUTq2NhBLYiErhRLzHUv0bFg0FxWjRr3LvcewO5a9DskSD+3VL5Om2FUUycX2Yjjw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [darwin]
 
-  '@oxc-parser/binding-darwin-x64@0.161.0':
-    resolution: {integrity: sha512-sxeOif3jV42oXbi2ruVjE7Z/vH3ifxUqbLvDdp4EjOj7R/6ADMelvj39Ra845uYR7akzZAF1AUu/8VdOmPociw==}
+  '@oxc-parser/binding-darwin-x64@0.162.0':
+    resolution: {integrity: sha512-bTvQIVZ7TucWmdJbIYbEITSkguopZvdJw/JttzAX1Rxu2/YOxmwW3gnT03p3hlz02603Lld829RmEFbW9uXgWQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
 
-  '@oxc-parser/binding-freebsd-x64@0.161.0':
-    resolution: {integrity: sha512-z2BzdDvFOFZ9GD58+cW/+wX76BU2vhzxpt8CHtcvlWT1O9CTuy3tuJAQbrvNCae89JbAzNG1RCvTTr8X7qSeEg==}
+  '@oxc-parser/binding-freebsd-x64@0.162.0':
+    resolution: {integrity: sha512-p2F0MoN+s93VuQeUO1E2NcwhjWyuHSSM7v5F1+pqOePLXj3M24FJvptckhP1H14hSBj+FLWJbrKx+mx0S//cQA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [freebsd]
 
-  '@oxc-parser/binding-linux-arm-gnueabihf@0.161.0':
-    resolution: {integrity: sha512-nTcaamp9wEgYcfW5IJP2sMJhyf74x5kvVGFVCr35e+7ieJsjL+Gat/zqg+CtWsluEVAbqQ8A6MC8WyXkhz0a0w==}
+  '@oxc-parser/binding-linux-arm-gnueabihf@0.162.0':
+    resolution: {integrity: sha512-9PvEejW0r1J+AWX8Vs1sKdBMbz13W0MIEYzip0hMnJ3ZcvKkU73r70NrC7PowiELT1jlvEssHI56brapPVQOqQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [linux]
 
-  '@oxc-parser/binding-linux-arm-musleabihf@0.161.0':
-    resolution: {integrity: sha512-+/FA+S20pxKPmo9oXjCf6JXrs3/mzC4iUYI+bDJQt/4jYGeqrbI89wI2k5v3fOUdVHyjPfT6C6GIH6eoch63Hw==}
+  '@oxc-parser/binding-linux-arm-musleabihf@0.162.0':
+    resolution: {integrity: sha512-UHuYTlZHzZoq7N+bL3f1sknw8JnF5tbNgzOIvr6rxlX6xCKo73R9vPedFfaGpeP4Pycmt4MrHYwBifbsObut/A==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [linux]
 
-  '@oxc-parser/binding-linux-arm64-gnu@0.161.0':
-    resolution: {integrity: sha512-mqNTntheFrojC2pEb+D9IdyZ5wHyFojljrG/x2uG2MnAiKGE7UUcIKUUHR1MRl9hq0uonEt/NG3UiIuUzdY+Ww==}
+  '@oxc-parser/binding-linux-arm64-gnu@0.162.0':
+    resolution: {integrity: sha512-/PCrxa6cymN9yOLCxfrgK9uC56GhKwcsU02c6v1lgYT+XsPL4wTVSt9oW0dI4+9XAJIbllRY6c8zEmJutZ017w==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-arm64-musl@0.161.0':
-    resolution: {integrity: sha512-pxicq28qXK4lZvascRUuRC0okky2Zo4fCX0X/Iv7UynmkronmpmDVvD6Sn6Uhuv7ZyhiS1sSU8mRrvuLq6P3UQ==}
+  '@oxc-parser/binding-linux-arm64-musl@0.162.0':
+    resolution: {integrity: sha512-eCg2aFpQrzUsii1yRpLEOhnTOHPpHA7cmNcLmWZsdaYMNn8QN1rO+i1xD9AO9J28yIz3NOnSCjca9Rs9Olh8uw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@oxc-parser/binding-linux-ppc64-gnu@0.161.0':
-    resolution: {integrity: sha512-jNXHd8V/QR/bDRIxuR4R/9Ivvk6sIy2lKmxAt4Ieilye2bXtaBqoOCME2BVFB+TwliMb9vMXM5F9Vt8z9l6DAg==}
+  '@oxc-parser/binding-linux-ppc64-gnu@0.162.0':
+    resolution: {integrity: sha512-kVs7RCSB26PMta4vlAsWLwry42ba3zSIgK1EG9VGUlpftTDYAwyiAdtrstNuJQIk0SAY0Q+MyAB45yik4Nrijg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ppc64]
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-riscv64-gnu@0.161.0':
-    resolution: {integrity: sha512-DrOazxIhCet2iIhQRtbZbT2qlVb/uVNf77IDWbArqW0qtudtz0tGMPPMyUD7UUmxChl8H9Mg9tSqJfM1Li2PeA==}
+  '@oxc-parser/binding-linux-riscv64-gnu@0.162.0':
+    resolution: {integrity: sha512-G5uoTDRZtQLvL8b2wbSDlQQP2oD26UJz5nNm3X8cdx80TSjgAGeaz+SJjQgwHNqn5LxskRqqXIA+qVXOxoQKpA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [riscv64]
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-riscv64-musl@0.161.0':
-    resolution: {integrity: sha512-HTjh2FpM6qOp+4kYfsxeU76idnLy4ReVR07mBfOH1usyWm8fk7vf8mZA/Qawd88lu3VFmoiHof+t6mAgSFBAvg==}
+  '@oxc-parser/binding-linux-riscv64-musl@0.162.0':
+    resolution: {integrity: sha512-Px2tEtkEHMJ+dXWVnFVlR4olKWd/Y47gU062RUm6krG5ZmqaWPGi3zkz+BmD5InvV8tEhEPTqtpphHj5l5mkTg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [riscv64]
     os: [linux]
     libc: [musl]
 
-  '@oxc-parser/binding-linux-s390x-gnu@0.161.0':
-    resolution: {integrity: sha512-pmj+3FQhHMRhdJcgdkeOqZ1Gj9B2WqvWuPvESj2qfJSEnLbTcJ/hyq3/WWJvEyGe7tf/Jn8R+etrsrxEhg9a+g==}
+  '@oxc-parser/binding-linux-s390x-gnu@0.162.0':
+    resolution: {integrity: sha512-NNCW2bNXkvCawhYRXom+ysAcd0WCSnmJ2G1ubXqVQlUQaYw4UoCmiaRu8Xo2lr3nxknGKmL43oF6S+1XG9StpA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [s390x]
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-x64-gnu@0.161.0':
-    resolution: {integrity: sha512-ON0kPWLOJx9eS9439MjARiYqiI8GsbqV6QMYpNZiFy/Qbv8C6ZOksI5FIQNBT9tkd/29bk12HlqGaAPNwN8Vgg==}
+  '@oxc-parser/binding-linux-x64-gnu@0.162.0':
+    resolution: {integrity: sha512-PDETa6OyXtBy+OR5lJH/pXqEZPybK3m2z40vHQ6MPyK0axSa6+SSzfsvxmjAAYPrePn5gRXencCZY9aYhCINxA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@oxc-parser/binding-linux-x64-musl@0.161.0':
-    resolution: {integrity: sha512-dD+mCEBAeD9CledlhuO1Sbrh7l/0CAt/qH+ZMZY7ASTV/K7wkuUm+U5bRmiZcV3VqRD51uDkDvI7BVdims7EqQ==}
+  '@oxc-parser/binding-linux-x64-musl@0.162.0':
+    resolution: {integrity: sha512-O9QVr+/47UajoPnVG6YJT9LjrDzTgwjDr6Xze8RQSkz9V1fRuCW8BzTJIV15wIWyGgB1xrgTtirK+ECYCZYlIg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@oxc-parser/binding-openharmony-arm64@0.161.0':
-    resolution: {integrity: sha512-kvDtrs7WonODzo+/RGHlUoB6RjZqiyz0NiVvMKAD1uAKwiIt6cViCoyWpGSG8yeroiP+j9CUqplGxeEPasayZg==}
+  '@oxc-parser/binding-openharmony-arm64@0.162.0':
+    resolution: {integrity: sha512-XqNNENQ3onb5WkQmchSv6zvMMSne1PjWpCFfOYf+8KYgiaRSqWbo/h/8djZ9T5JwU+C6JxInJ33KgyY22/cP/g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [openharmony]
 
-  '@oxc-parser/binding-win32-arm64-msvc@0.161.0':
-    resolution: {integrity: sha512-FVsENeErPX95cc/zZ//iOIOlUO7EjlrmhZBUTaYo5vDTI10zuuSXelcFwCHv9FHpRoQ94yDp73NQo02Uc6m8rg==}
+  '@oxc-parser/binding-win32-arm64-msvc@0.162.0':
+    resolution: {integrity: sha512-2Q01su/r/5GLelVShWdUYXP1oIRKA+PiHcQ9YegDJIj/R4GyRejyqunO0/fgdlFGUMx0XexMojQSA2T8UNHtZA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [win32]
 
-  '@oxc-parser/binding-win32-ia32-msvc@0.161.0':
-    resolution: {integrity: sha512-45YlP50q9WxwIX24S+NYeeNCI+QSZ+Yj86xzYAKMFmeq4vLMp/jCGY/G3mOvCiAr+U4r38DB31bn86OCH7Xa1g==}
+  '@oxc-parser/binding-win32-ia32-msvc@0.162.0':
+    resolution: {integrity: sha512-P//y7jRf0k52hJJMuZXxwqjbbY6p//KfIGWTS7SAr7DSg/5z/8VXxbUi5dWyyVi2Cu7Mr/J71gaGJ7FIHICOzA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ia32]
     os: [win32]
 
-  '@oxc-parser/binding-win32-x64-msvc@0.161.0':
-    resolution: {integrity: sha512-XbGwtNTFWtTn6s5O+PQgDlht4JSfcdb35LVI4Dx5qug92C1r9KcFd/gy1/w9Z3w/+UyGp8Fnl8Y5dYLNHrtGTQ==}
+  '@oxc-parser/binding-win32-x64-msvc@0.162.0':
+    resolution: {integrity: sha512-vSzAKruc1NWf6JFqxGIf41k+qh/0fuuYgCp4ZGMcHnuoJ8XeUqccImhbwcT777I6vZ/6gUzOj0VdmSf0PwclKg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
 
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
+
+  '@oxc-project/types@0.162.0':
+    resolution: {integrity: sha512-SVukuGasuFVkkizEZzNKauDslMfxkN7zxH/62XF81EBwOutSbuiR+ZfhUNB5ub3qPou2Wdr0Pho2Q5fGal2hLQ==}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
     resolution: {integrity: sha512-NjOpdsT7Wic2LA/TJC6MNVjeJ5CHMLs/NMczMfG8FGtaOcWQmQTdJnPD7NIa5KoO9dpGXC5lvDzOmEnPHtDqNQ==}
@@ -3353,92 +3356,92 @@ packages:
   '@upsetjs/venn.js@2.0.0':
     resolution: {integrity: sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==}
 
-  '@verdaccio/api@9.0.0-next-9.47':
-    resolution: {integrity: sha512-il5dWGdNrDT60T+lETf1PhxproWuvbHDhJJqYrbUyZVubOBOKxpPSvtiLUJ3JePmIFivykqqMxA2WJEPomYD7A==}
+  '@verdaccio/api@9.0.0-next-9.49':
+    resolution: {integrity: sha512-r/veF7Ywx3axntch5WntDW47f006E+l27ep9SftUXBnmV4XC/SyREl5E6XeOXB4C+sjh+ubjU5mFjxKvlUaGTw==}
     engines: {node: '>=24'}
 
-  '@verdaccio/auth@9.0.0-next-9.47':
-    resolution: {integrity: sha512-Ag5OIJzzRAHZiUCl/V9eqcXbFNCQGZY3GMNstr/UflDi4L6s4V5wlxY6nCxtnBwao53LTnPKY1qe/oEEnENTVA==}
+  '@verdaccio/auth@9.0.0-next-9.49':
+    resolution: {integrity: sha512-uEzIB8KzqIZ/iBdyX0nCnP/54QVoC5gQ+pya/SB+fZ8FY7QOgHOIzyo/SDtCHeCprKo3+GRwpOVypVIoGSIZOg==}
     engines: {node: '>=24'}
 
-  '@verdaccio/cli@9.0.0-next-9.47':
-    resolution: {integrity: sha512-uta/6YwNNM4EbnpUmBc5OBXOqOc5ACVwwAKnxMcrd8SNtKRYBcXOQs+/lRGrPIsyPaehYHRkv7b6zK/rxAgmXw==}
+  '@verdaccio/cli@9.0.0-next-9.49':
+    resolution: {integrity: sha512-aNa5MyzJGuj79In36VyCn2m0Dn6ckgZpOfUcwNCwh1NMbuCrqvKyr55FhKoA2zE9c4kvMXyDroQqDRgk/z2toQ==}
     engines: {node: '>=24'}
     hasBin: true
 
-  '@verdaccio/config@9.0.0-next-9.47':
-    resolution: {integrity: sha512-7urghLL/RpqzqiObJbj5/BRIdGKHB8r3+ZyuuebWPAKfOO0xXxrIfz9mlEM1fMXi98otf0xNJ7VWEsi+f1wvbQ==}
+  '@verdaccio/config@9.0.0-next-9.49':
+    resolution: {integrity: sha512-A8ksszu0/Dh3ElLdrJutwEzLQnDVD7uNaNq9tXlPsnzHMg8KqbRhEvMOnWUIzUOkIl3PjrJA9fiDbkUf3ybJbQ==}
     engines: {node: '>=24'}
 
-  '@verdaccio/core@9.0.0-next-9.47':
-    resolution: {integrity: sha512-+o2xZ4miRP3iZ5feL3aTCEQpqc7BDsu/WL2C5YmcAg1WqyuGQiBI6JvBkttuKnjjkm6rEEs5/qjaK3yEH78T/A==}
+  '@verdaccio/core@9.0.0-next-9.49':
+    resolution: {integrity: sha512-jQIm16vbg72PUQTeL+beCM1u6FFsPkeKLYCTrLU0gDZB8FToCLrzNCf3gxC57R4z7VoL/8AcHa+YUvsd5RJGWg==}
     engines: {node: '>=24'}
 
   '@verdaccio/file-locking@14.0.0-next-9.4':
     resolution: {integrity: sha512-3WuWIYnUcPS1/CG4UvrAoiPjwcJ1P8aD73j/R+UU2W3mH9diHSx3LWJQyRd3Gg3n6RzL49xtps+OzEZofedn2A==}
     engines: {node: '>=24'}
 
-  '@verdaccio/hooks@9.0.0-next-9.47':
-    resolution: {integrity: sha512-m2izgzMIjxeqpQg+hhy4eYlzqOtz+PlnPoipeQh7EPT274yOLFRX2Fci0cgjMXrGdhvj6P9o/JmlZEznDc8blQ==}
+  '@verdaccio/hooks@9.0.0-next-9.49':
+    resolution: {integrity: sha512-gPpkXZGlzL1+roINc/g0TASckMPXJEo/hFWrNQ+avZ0jAI5YrLRf21R+0pi25X7pjerZsrwN81dJ8A+xKPz1nQ==}
     engines: {node: '>=24'}
 
-  '@verdaccio/loaders@9.0.0-next-9.47':
-    resolution: {integrity: sha512-E3BbFB2F/x0mvSgBfuUt9m0aQC97JeGHVeljCnnQBvX2d0NdiTv9FF2pwMxs6E9WH+WtdCT6WlcIIq4KQ46Vkg==}
+  '@verdaccio/loaders@9.0.0-next-9.49':
+    resolution: {integrity: sha512-uXIbXO2c44lYF/59Un6uFyXxXyvc6b6XqtilBpKHMBkZ/Saa63lBfuQRCQggvTfQWRdTkFxgrtxEs95wP/NsyA==}
     engines: {node: '>=24'}
 
-  '@verdaccio/local-storage@14.0.0-next-9.47':
-    resolution: {integrity: sha512-+itAtUZ1EVU6BAMvn4xXbQiprmQh/CCyxzuS0er9SToBEmw+ujXf4+lZV9yqm2ffWNrr5ebBpP/r84g59nogDA==}
+  '@verdaccio/local-storage@14.0.0-next-9.49':
+    resolution: {integrity: sha512-RLy9QfRdB/M5caHUqnZpfa8G+WagusL4on8DFz1Vm6r0dFNVfbvk9NC2azw03c5N2DY889ESOwFNvcPvXn8AHA==}
     engines: {node: '>=24'}
 
-  '@verdaccio/logger@9.0.0-next-9.47':
-    resolution: {integrity: sha512-zNCDaWD24kfUAnzBQaiH5CxU1YfNDpxo3BngKuQ6FH6SuK+ongAD4ugunwGiw4g4A3U1BZP/r4ywqgS+JXS5pw==}
+  '@verdaccio/logger@9.0.0-next-9.49':
+    resolution: {integrity: sha512-u/0QtRZqHKQ+NwpWMe/MsqphxQvgd232en4kFogrpQGBzragvQoIBC3vBN+Uu3LzeA1luMuXBAE4O8vKKmQuHw==}
     engines: {node: '>=24'}
 
-  '@verdaccio/middleware@9.0.0-next-9.47':
-    resolution: {integrity: sha512-9AQazuex0Y+wDyDSEQ2aomQnJR6kFlJ22pvSqHm8DzIUYBnaQYlnwojQibvv2+LoSc7IZlJ87Bb7tvDMKh8B2w==}
+  '@verdaccio/middleware@9.0.0-next-9.49':
+    resolution: {integrity: sha512-CoqP7/XpAtAZHU33A3ZohtMTpIgo02uvWgDXe326q2NAgPhax0tOFdMwAZvJUIJnQfESDEpd5ZYDXAXh0+gDQA==}
     engines: {node: '>=24'}
 
-  '@verdaccio/node-api@9.0.0-next-9.47':
-    resolution: {integrity: sha512-DLUe1vuh6DXOIrDeo+6CGpnklJtyX2/jcqx5GhdRXAlGPX2ZYq48knGOWrCm3/ly5h0tZYhCSmVDnKZIfupceQ==}
+  '@verdaccio/node-api@9.0.0-next-9.49':
+    resolution: {integrity: sha512-wRDRL6CGpG2j7XaXVzsRr4WijYqmtUIOrZumhz6KuJEg8IHXyejGgrsJ+7DKT4Em15LAlDra5Gkot09PrPo6Nw==}
     engines: {node: '>=24'}
 
-  '@verdaccio/package-filter@14.0.0-next-9.71':
-    resolution: {integrity: sha512-uGb7KfcxNA9NYbhK446AtCLVV9I2tm7SYnpew0B7bkEDhYoOKV7arBTVz9cXXesHvaBB9U4mBk3SNNESCHkPJw==}
+  '@verdaccio/package-filter@14.0.0-next-9.73':
+    resolution: {integrity: sha512-CYAn5+1cDSHl/6CWbjI7RICsYtUCthrpE9JVmhA33lNDwBoKQlMF8vvxKYoN02jOYjbzJgAzJzpYwtXlAUijzQ==}
     engines: {node: '>=24'}
 
-  '@verdaccio/proxy@9.0.0-next-9.47':
-    resolution: {integrity: sha512-l+Qo9Tq2EzlGgCSm7Zx1FmjFV/YifH6JUtU8c2LfWQ0P29vOu0NLPGWEZdvs7eLMtgiR6oCPtYLaM8prKJmE+g==}
+  '@verdaccio/proxy@9.0.0-next-9.49':
+    resolution: {integrity: sha512-7m0DLtvZuUZ9KRcBhE22ttnxg3K/fzZP6fJZE6mHtrzL1tWtXNNrFobTCA3LIvjmyCQbjRS6bLV6q5j7zZlSfg==}
     engines: {node: '>=24'}
 
-  '@verdaccio/search@9.0.0-next-9.47':
-    resolution: {integrity: sha512-05yycoEIH5PNTTY2lzZfh1D9vNd2zbGYk7uaGK2v4l23IPrDwDKM/bDWOJ+ONsb7pc3uPvHfTqUp6i8ga1Qfcw==}
+  '@verdaccio/search@9.0.0-next-9.49':
+    resolution: {integrity: sha512-qmf+gmRFrYOPIOBEm7jtdGxGM9exFBK+OgB+H8KT2SoKmo5iJd3QaeQwVLzUiSWhrPNzja/8nf7StN2/NeJV+A==}
     engines: {node: '>=24'}
 
-  '@verdaccio/server@9.0.0-next-9.47':
-    resolution: {integrity: sha512-Tyq1MUzc9W+T72fiusF+elL/gaNAuL7PiNwlCXlS9Qdrp+aBlqoQJphQPVXKCE1Gb4hyaPlxpsutGiZ8Bkul+A==}
+  '@verdaccio/server@9.0.0-next-9.49':
+    resolution: {integrity: sha512-0l7bUWNlp1vlOa14EisbqHr0Jq/JnS3Ex1YHOqSQRx44wDDFRszGr5F7BklHDiIAkN67QF/78+0Bf8q9nrEh5g==}
     engines: {node: '>=24'}
 
-  '@verdaccio/signature@9.0.0-next-9.47':
-    resolution: {integrity: sha512-4I8S3VdFh71lxynAY76/8o1gnIeZo6S0iRvk/WJwZ74bX55Vb9bbFbF7qgFM86Sr2HNNUY7DG+US6XcEdwlOMA==}
+  '@verdaccio/signature@9.0.0-next-9.49':
+    resolution: {integrity: sha512-AspBhap9sKLJDONTJa6WOp+9gfeQqVDMlAHhhT6mx83hCs2OYGLtg/DQ1Q7KmqTHny5Ggm1hlCUd/Y6PDt6yqg==}
     engines: {node: '>=24'}
 
-  '@verdaccio/store@9.0.0-next-9.47':
-    resolution: {integrity: sha512-91QVMZ/AEUS8sWYL2VXIfdx+9AeWvp9KqDFtEZ4Hiy+LFrHMAuRBBjTJIn0geWL+rVFCutSAcWNjDsR9Wsp5yA==}
+  '@verdaccio/store@9.0.0-next-9.49':
+    resolution: {integrity: sha512-/vuSVxLCceXx84eJL6wrvgkoqTPoJjRdQd4NBLTFOd3O4Y7ESpiymf1jmr6xGPGjPWEOy9h39MOcWsxtZ612Eg==}
     engines: {node: '>=24'}
 
-  '@verdaccio/tarball@14.0.0-next-9.47':
-    resolution: {integrity: sha512-Lh9AKO4e6n4SbHRnz4WgEDdUugpJDBkm3r+2E/qN33883XkvRaB75bcxqxzIboGLcQngc7poOPfDMes2McfAVQ==}
+  '@verdaccio/tarball@14.0.0-next-9.49':
+    resolution: {integrity: sha512-6C6erDqBfQA4VtLHwfmemIoh5fVKWlGPn9KVVAsDAZsHmR193FQl9caeeE03Pk1LENPIrLiAH+wy0kRs9Sc1FA==}
     engines: {node: '>=24'}
 
-  '@verdaccio/ui-theme@9.0.0-next-9.47':
-    resolution: {integrity: sha512-8+r7eDhvIr07MoW8FoQ1aAxnAgpH5mwFOE78K7ffTvBTldUWZ1Z1xKbt6e/vyv/wRPwofmStodyohjaBancJJQ==}
+  '@verdaccio/ui-theme@9.0.0-next-9.49':
+    resolution: {integrity: sha512-teIF3YHwSQqtj8hXC24vxMm8ALPgF7z0QIjMmtUpXcg0d4sKGXW7Rq2VARXANiOcxJqwLXIgVykao5PTpYF16Q==}
 
-  '@verdaccio/url@14.0.0-next-9.47':
-    resolution: {integrity: sha512-/v4pwXhcjs+rVtKWi/UA5aTmxnR9AV1zZpuPQLYJ2SXuB6IufbpC217yjtpg9Dia/KoTRVb0A4QPYzaBX4MjIQ==}
+  '@verdaccio/url@14.0.0-next-9.49':
+    resolution: {integrity: sha512-FyZVcawbxbSeeDw7P2NmAf+hqnLE9dVqdBbMq6zIt6LZHstHX83refsemFL7z79BgHxp271m90CsdHQSlUfB0A==}
     engines: {node: '>=24'}
 
-  '@verdaccio/web@9.0.0-next-9.47':
-    resolution: {integrity: sha512-OpPdxqb2MVylxKJW+XzwcdFiUcCYFmXDCDcZjJb129pC0SLt3ow7a6D9jWtA7IeLSArJW4DDso18tJPqANZDZQ==}
+  '@verdaccio/web@9.0.0-next-9.49':
+    resolution: {integrity: sha512-B9ZpyhxEJKqTkKA5qltHReYH8adnqbR89lHU9UpZouwUYyjP7uliLklwXR11jIeea2JTmWJBoDHt2Xjxth/usA==}
     engines: {node: '>=24'}
 
   '@vitest/browser-playwright@5.1.2':
@@ -4623,8 +4626,8 @@ packages:
     resolution: {integrity: sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA==}
     engines: {node: '>=18'}
 
-  get-tsconfig@4.14.6:
-    resolution: {integrity: sha512-rAoS+bjL3OtXp9TsB5FQZc3qPh01/82Ymqn1/VQUvtp5f+rKIfxyKLm9ZcT5/lj5j1VAndqJUzMdxjjXe7GC+A==}
+  get-tsconfig@4.14.7:
+    resolution: {integrity: sha512-uT5DTS9DxGH3MRSl+tqgUAeHHOG9eiJQQS6U3fWoP3W2o3qeo8EZTGXVy97+/0RGZTykasxCr2coaVs/vGsujA==}
 
   get-tsconfig@5.0.0-beta.6:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
@@ -4763,9 +4766,9 @@ packages:
   hastscript@9.0.1:
     resolution: {integrity: sha512-g7df9rMFX/SPi34tyGCyUBREQoKkapwdY/T04Qn9TDWfHhAYt4/I0gMVirzK5wEzeUqIjEB+LXC/ypb7Aqno5w==}
 
-  highlight.js@11.11.1:
-    resolution: {integrity: sha512-Xwwo44whKBVCYoliBQwaPvtd/2tYFkRQtXDWj1nackaV2JPXx3L0+Jvd8/qCJ2p+ML0/XVkJ2q+Mr+UVdpJK5w==}
-    engines: {node: '>=12.0.0'}
+  highlight.js@11.13.0:
+    resolution: {integrity: sha512-eyn4tCkC3kKevzvqd8cCxa2q32BRvWj9unB3+4X+2O1JYYuet+bOcKi5eSmnj/T4efffovvinVoYZa0qO/PgQw==}
+    engines: {node: '>=20.0.0'}
 
   hpagent@1.2.0:
     resolution: {integrity: sha512-A91dYTeIB6NoXG+PxTQpCCDDnfHsW9kc06Lvpu1TEe9gnd6ZFeiBoRO9JvzEv6xK7EX97/dUE8g/vBMTqTS3CA==}
@@ -5017,8 +5020,8 @@ packages:
     resolution: {integrity: sha512-dhG34DXATL5hSxJbIexCft8FChFXtmskoZYnoPWjXQuebWYCNkVeV3KkGegCK9CP1oswI/vQibS2GY7Em/sJJA==}
     engines: {node: '>= 8'}
 
-  knip@6.55.0:
-    resolution: {integrity: sha512-in9W70/o85y4Ogy060DARmwvzVkvqfurrVX0yOyOFyMV2qlqVXIAt9GumiG5pIH1WfK5ZjUZllLNQ253N5HxXQ==}
+  knip@6.56.2:
+    resolution: {integrity: sha512-N20BDG8LLMj8x6KdNuEmzvXvYyJO/iEeCjNwcbt4SZ4Elx3ziWPrwqwtVpoXCssAi5sqdoM+8GD3FRZyPqLjJw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
@@ -5600,8 +5603,8 @@ packages:
   otpauth@9.5.1:
     resolution: {integrity: sha512-fJmDAHc8wImfqqqOXIlBvT1dEKrZK0Cmb2VEgScpNTolCz0PHh6ExUZGv4sLtOsWNaHCQlD+rRqaPgnoxFoZjQ==}
 
-  oxc-parser@0.161.0:
-    resolution: {integrity: sha512-l1gf4O5aRXIAcrxqknUJMWH+qVTG9v2AeBNrHz7EDxn8ncoZa/1qy/6Wy8M8EGngcZrxK4Jt00kIH3yebLWiGA==}
+  oxc-parser@0.162.0:
+    resolution: {integrity: sha512-XPZLahJqf6Jx/smzvY9OWJE8V2ITTmFMhDfE9KGCkl+k5fbZ3Yu9KXxTaxKBGYYc7Qs+LgQPL22rcw9SwI3Drg==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
   oxc-resolver@11.25.0:
@@ -6557,16 +6560,16 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  verdaccio-audit@14.0.0-next-9.47:
-    resolution: {integrity: sha512-of4oE4OBK2BPcvvLfy9rZxCXKT7VKbMR93Sh/8yv0vzGsv1MdRI7qkjnKOMJTXyD4K3gWH/mDPfivNCEShUOvA==}
+  verdaccio-audit@14.0.0-next-9.49:
+    resolution: {integrity: sha512-427/GpU0Q8s17ynDX8qrpmNxvkDBrQEYy/IkwxMq2KIVd4hkv9gMCi4954eWIyIr9Hg0LjB+mh2oX9sDRxb7Og==}
     engines: {node: '>=24'}
 
-  verdaccio-htpasswd@14.0.0-next-9.47:
-    resolution: {integrity: sha512-pA8zsFlDyAhLqFRynf73o7pfgwkXtrBnDcbDozK7xdcCwdo3rVgywyTRDlTlamwLzPjVHM/w030WMfV4ARVROQ==}
+  verdaccio-htpasswd@14.0.0-next-9.49:
+    resolution: {integrity: sha512-oKOh2UttRdJCIQ84Noy7KYM867FACtCQ8YV3C39NmOCW7qU7Dc1rhD9OJln1EY0EIRPweVvWA/E3m61h4tWKSw==}
     engines: {node: '>=24'}
 
-  verdaccio@7.1.3:
-    resolution: {integrity: sha512-wrOKjhAQHuwtNQSIVcVDsS3qdX5OXH+96zNCSNa/sxTO4MxVDI+oAijDejseyf5gIm/EOFAfamRD0MOy90lNGQ==}
+  verdaccio@7.2.0:
+    resolution: {integrity: sha512-dFcs+LuYIZCiacmbsFgnsfqgFSrX3Z2+mZpiO8mGkaw/f3UDrSIuuswosA0OW1N3yoT+TFMUrxINX4B6hToNoA==}
     engines: {node: '>=24'}
     hasBin: true
 
@@ -8724,64 +8727,66 @@ snapshots:
 
   '@oslojs/encoding@1.1.0': {}
 
-  '@oxc-parser/binding-android-arm-eabi@0.161.0':
+  '@oxc-parser/binding-android-arm-eabi@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-android-arm64@0.161.0':
+  '@oxc-parser/binding-android-arm64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-darwin-arm64@0.161.0':
+  '@oxc-parser/binding-darwin-arm64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-darwin-x64@0.161.0':
+  '@oxc-parser/binding-darwin-x64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-freebsd-x64@0.161.0':
+  '@oxc-parser/binding-freebsd-x64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm-gnueabihf@0.161.0':
+  '@oxc-parser/binding-linux-arm-gnueabihf@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm-musleabihf@0.161.0':
+  '@oxc-parser/binding-linux-arm-musleabihf@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm64-gnu@0.161.0':
+  '@oxc-parser/binding-linux-arm64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-arm64-musl@0.161.0':
+  '@oxc-parser/binding-linux-arm64-musl@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-ppc64-gnu@0.161.0':
+  '@oxc-parser/binding-linux-ppc64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-riscv64-gnu@0.161.0':
+  '@oxc-parser/binding-linux-riscv64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-riscv64-musl@0.161.0':
+  '@oxc-parser/binding-linux-riscv64-musl@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-s390x-gnu@0.161.0':
+  '@oxc-parser/binding-linux-s390x-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-x64-gnu@0.161.0':
+  '@oxc-parser/binding-linux-x64-gnu@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-linux-x64-musl@0.161.0':
+  '@oxc-parser/binding-linux-x64-musl@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-openharmony-arm64@0.161.0':
+  '@oxc-parser/binding-openharmony-arm64@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-win32-arm64-msvc@0.161.0':
+  '@oxc-parser/binding-win32-arm64-msvc@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-win32-ia32-msvc@0.161.0':
+  '@oxc-parser/binding-win32-ia32-msvc@0.162.0':
     optional: true
 
-  '@oxc-parser/binding-win32-x64-msvc@0.161.0':
+  '@oxc-parser/binding-win32-x64-msvc@0.162.0':
     optional: true
 
   '@oxc-project/types@0.161.0': {}
+
+  '@oxc-project/types@0.162.0': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.25.0':
     optional: true
@@ -9202,15 +9207,15 @@ snapshots:
       d3-selection: 3.0.0
       d3-transition: 3.0.1(d3-selection@3.0.0)
 
-  '@verdaccio/api@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/api@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/auth': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/hooks': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/middleware': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/store': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/auth': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/hooks': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/middleware': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/store': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       express: 5.3.0(supports-color@10.2.2)
       lodash-es: 4.18.1
@@ -9220,26 +9225,26 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@verdaccio/auth@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/auth@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/loaders': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/signature': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/loaders': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/signature': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       lodash-es: 4.18.1
       otpauth: 9.5.1
-      verdaccio-htpasswd: 14.0.0-next-9.47(supports-color@10.2.2)
+      verdaccio-htpasswd: 14.0.0-next-9.49(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/cli@9.0.0-next-9.47(supports-color@10.2.2)(typanion@3.14.0)':
+  '@verdaccio/cli@9.0.0-next-9.49(supports-color@10.2.2)(typanion@3.14.0)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/node-api': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/server': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/node-api': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/server': 9.0.0-next-9.49(supports-color@10.2.2)
       chalk: 6.0.1
       clipanion: 4.0.0-rc.4(typanion@3.14.0)
       semver: 7.8.6
@@ -9250,16 +9255,16 @@ snapshots:
       - supports-color
       - typanion
 
-  '@verdaccio/config@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/config@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       debug: 4.4.3(supports-color@10.2.2)
       js-yaml: 5.5.0
       lodash-es: 4.18.1
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/core@9.0.0-next-9.47':
+  '@verdaccio/core@9.0.0-next-9.49':
     dependencies:
       ajv: 8.20.0
       http-errors: 2.0.1
@@ -9273,27 +9278,27 @@ snapshots:
     dependencies:
       lockfile: 1.0.4
 
-  '@verdaccio/hooks@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/hooks@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       got: 16.1.0
       handlebars: 4.7.10
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/loaders@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/loaders@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       debug: 4.4.3(supports-color@10.2.2)
       lodash-es: 4.18.1
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/local-storage@14.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/local-storage@14.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       '@verdaccio/file-locking': 14.0.0-next-9.4
       debug: 4.4.3(supports-color@10.2.2)
       globby: 11.1.0
@@ -9303,9 +9308,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/logger@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/logger@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       colorette: 2.0.20
       dayjs: 1.11.23
       debug: 4.4.3(supports-color@10.2.2)
@@ -9316,11 +9321,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/middleware@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/middleware@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/url': 14.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/url': 14.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       express: 5.3.0(supports-color@10.2.2)
       express-rate-limit: 8.7.1(express@5.3.0(supports-color@10.2.2))(supports-color@10.2.2)
@@ -9329,28 +9334,28 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/node-api@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/node-api@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       lodash-es: 4.18.1
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/package-filter@14.0.0-next-9.71(supports-color@10.2.2)':
+  '@verdaccio/package-filter@14.0.0-next-9.73(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       debug: 4.4.3(supports-color@10.2.2)
       minimatch: 11.0.10
       semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/proxy@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/proxy@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
       JSONStream: 1.3.5
       debug: 4.4.3(supports-color@10.2.2)
       got: 16.1.0
@@ -9359,60 +9364,60 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/search@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/search@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/proxy': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/proxy': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       lodash-es: 4.18.1
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/server@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/server@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/api': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/auth': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/loaders': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/middleware': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/store': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/web': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/api': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/auth': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/loaders': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/middleware': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/store': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/web': 9.0.0-next-9.49(supports-color@10.2.2)
       compression: 1.8.2(supports-color@10.2.2)
       cors: 2.8.6
       debug: 4.4.3(supports-color@10.2.2)
       express: 5.3.0(supports-color@10.2.2)
       lodash-es: 4.18.1
-      verdaccio-audit: 14.0.0-next-9.47(supports-color@10.2.2)
+      verdaccio-audit: 14.0.0-next-9.49(supports-color@10.2.2)
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
       - react-native-b4a
       - supports-color
 
-  '@verdaccio/signature@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/signature@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
       debug: 4.4.3(supports-color@10.2.2)
       jsonwebtoken: 9.0.3
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/store@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/store@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/loaders': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/local-storage': 14.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/proxy': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/search': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/tarball': 14.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/url': 14.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/loaders': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/local-storage': 14.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/proxy': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/search': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/tarball': 14.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/url': 14.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       lodash-es: 4.18.1
       lru-cache: 11.5.0
@@ -9423,10 +9428,10 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@verdaccio/tarball@14.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/tarball@14.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/url': 14.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/url': 14.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       gunzip-maybe: 1.4.2
       tar-stream: 3.2.2
@@ -9436,31 +9441,31 @@ snapshots:
       - react-native-b4a
       - supports-color
 
-  '@verdaccio/ui-theme@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/ui-theme@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
       debug: 4.4.3(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/url@14.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/url@14.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       debug: 4.4.3(supports-color@10.2.2)
       validator: 13.15.35
     transitivePeerDependencies:
       - supports-color
 
-  '@verdaccio/web@9.0.0-next-9.47(supports-color@10.2.2)':
+  '@verdaccio/web@9.0.0-next-9.49(supports-color@10.2.2)':
     dependencies:
-      '@verdaccio/auth': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/loaders': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/middleware': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/store': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/tarball': 14.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/ui-theme': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/auth': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/loaders': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/middleware': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/store': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/tarball': 14.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/ui-theme': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       express: 5.3.0(supports-color@10.2.2)
       lodash-es: 4.18.1
@@ -10857,7 +10862,7 @@ snapshots:
       '@sec-ant/readable-stream': 0.4.1
       is-stream: 4.0.1
 
-  get-tsconfig@4.14.6:
+  get-tsconfig@4.14.7:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
@@ -11154,7 +11159,7 @@ snapshots:
       property-information: 7.2.0
       space-separated-tokens: 2.0.2
 
-  highlight.js@11.11.1: {}
+  highlight.js@11.13.0: {}
 
   hpagent@1.2.0: {}
 
@@ -11386,13 +11391,13 @@ snapshots:
 
   klona@2.0.6: {}
 
-  knip@6.55.0(@clack/prompts@1.9.0):
+  knip@6.56.2(@clack/prompts@1.9.0):
     dependencies:
       formatly: 0.12.3(@clack/prompts@1.9.0)
-      get-tsconfig: 4.14.6
+      get-tsconfig: 4.14.7
       globster: 1.0.1
       jiti: 2.7.0
-      oxc-parser: 0.161.0
+      oxc-parser: 0.162.0
       oxc-resolver: 11.25.0
       picomatch: 4.0.7
       smol-toml: 1.9.1
@@ -12267,29 +12272,29 @@ snapshots:
     dependencies:
       '@noble/hashes': 2.2.0
 
-  oxc-parser@0.161.0:
+  oxc-parser@0.162.0:
     dependencies:
-      '@oxc-project/types': 0.161.0
+      '@oxc-project/types': 0.162.0
     optionalDependencies:
-      '@oxc-parser/binding-android-arm-eabi': 0.161.0
-      '@oxc-parser/binding-android-arm64': 0.161.0
-      '@oxc-parser/binding-darwin-arm64': 0.161.0
-      '@oxc-parser/binding-darwin-x64': 0.161.0
-      '@oxc-parser/binding-freebsd-x64': 0.161.0
-      '@oxc-parser/binding-linux-arm-gnueabihf': 0.161.0
-      '@oxc-parser/binding-linux-arm-musleabihf': 0.161.0
-      '@oxc-parser/binding-linux-arm64-gnu': 0.161.0
-      '@oxc-parser/binding-linux-arm64-musl': 0.161.0
-      '@oxc-parser/binding-linux-ppc64-gnu': 0.161.0
-      '@oxc-parser/binding-linux-riscv64-gnu': 0.161.0
-      '@oxc-parser/binding-linux-riscv64-musl': 0.161.0
-      '@oxc-parser/binding-linux-s390x-gnu': 0.161.0
-      '@oxc-parser/binding-linux-x64-gnu': 0.161.0
-      '@oxc-parser/binding-linux-x64-musl': 0.161.0
-      '@oxc-parser/binding-openharmony-arm64': 0.161.0
-      '@oxc-parser/binding-win32-arm64-msvc': 0.161.0
-      '@oxc-parser/binding-win32-ia32-msvc': 0.161.0
-      '@oxc-parser/binding-win32-x64-msvc': 0.161.0
+      '@oxc-parser/binding-android-arm-eabi': 0.162.0
+      '@oxc-parser/binding-android-arm64': 0.162.0
+      '@oxc-parser/binding-darwin-arm64': 0.162.0
+      '@oxc-parser/binding-darwin-x64': 0.162.0
+      '@oxc-parser/binding-freebsd-x64': 0.162.0
+      '@oxc-parser/binding-linux-arm-gnueabihf': 0.162.0
+      '@oxc-parser/binding-linux-arm-musleabihf': 0.162.0
+      '@oxc-parser/binding-linux-arm64-gnu': 0.162.0
+      '@oxc-parser/binding-linux-arm64-musl': 0.162.0
+      '@oxc-parser/binding-linux-ppc64-gnu': 0.162.0
+      '@oxc-parser/binding-linux-riscv64-gnu': 0.162.0
+      '@oxc-parser/binding-linux-riscv64-musl': 0.162.0
+      '@oxc-parser/binding-linux-s390x-gnu': 0.162.0
+      '@oxc-parser/binding-linux-x64-gnu': 0.162.0
+      '@oxc-parser/binding-linux-x64-musl': 0.162.0
+      '@oxc-parser/binding-openharmony-arm64': 0.162.0
+      '@oxc-parser/binding-win32-arm64-msvc': 0.162.0
+      '@oxc-parser/binding-win32-ia32-msvc': 0.162.0
+      '@oxc-parser/binding-win32-x64-msvc': 0.162.0
 
   oxc-resolver@11.25.0:
     optionalDependencies:
@@ -13401,19 +13406,19 @@ snapshots:
 
   vary@1.1.2: {}
 
-  verdaccio-audit@14.0.0-next-9.47(supports-color@10.2.2):
+  verdaccio-audit@14.0.0-next-9.49(supports-color@10.2.2):
     dependencies:
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
       express: 5.3.0(supports-color@10.2.2)
       got: 16.1.0
       hpagent: 1.2.0
     transitivePeerDependencies:
       - supports-color
 
-  verdaccio-htpasswd@14.0.0-next-9.47(supports-color@10.2.2):
+  verdaccio-htpasswd@14.0.0-next-9.49(supports-color@10.2.2):
     dependencies:
-      '@verdaccio/core': 9.0.0-next-9.47
+      '@verdaccio/core': 9.0.0-next-9.49
       '@verdaccio/file-locking': 14.0.0-next-9.4
       apache-md5: 1.1.8
       bcryptjs: 3.0.3
@@ -13423,28 +13428,28 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  verdaccio@7.1.3(supports-color@10.2.2)(typanion@3.14.0):
+  verdaccio@7.2.0(supports-color@10.2.2)(typanion@3.14.0):
     dependencies:
-      '@verdaccio/auth': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/cli': 9.0.0-next-9.47(supports-color@10.2.2)(typanion@3.14.0)
-      '@verdaccio/config': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/core': 9.0.0-next-9.47
-      '@verdaccio/loaders': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/local-storage': 14.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/logger': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/middleware': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/node-api': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/package-filter': 14.0.0-next-9.71(supports-color@10.2.2)
-      '@verdaccio/proxy': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/server': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/store': 9.0.0-next-9.47(supports-color@10.2.2)
-      '@verdaccio/ui-theme': 9.0.0-next-9.47(supports-color@10.2.2)
+      '@verdaccio/auth': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/cli': 9.0.0-next-9.49(supports-color@10.2.2)(typanion@3.14.0)
+      '@verdaccio/config': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/core': 9.0.0-next-9.49
+      '@verdaccio/loaders': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/local-storage': 14.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/logger': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/middleware': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/node-api': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/package-filter': 14.0.0-next-9.73(supports-color@10.2.2)
+      '@verdaccio/proxy': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/server': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/store': 9.0.0-next-9.49(supports-color@10.2.2)
+      '@verdaccio/ui-theme': 9.0.0-next-9.49(supports-color@10.2.2)
       debug: 4.4.3(supports-color@10.2.2)
       express: 5.3.0(supports-color@10.2.2)
       lodash-es: 4.18.1
       semver: 7.8.6
-      verdaccio-audit: 14.0.0-next-9.47(supports-color@10.2.2)
-      verdaccio-htpasswd: 14.0.0-next-9.47(supports-color@10.2.2)
+      verdaccio-audit: 14.0.0-next-9.49(supports-color@10.2.2)
+      verdaccio-htpasswd: 14.0.0-next-9.49(supports-color@10.2.2)
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
