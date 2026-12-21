@@ -290,6 +290,7 @@ pub struct PreviewState {
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
     preview_factory_generation: Rc<()>,
+    has_set_up_preview: bool,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
@@ -2713,10 +2714,6 @@ fn set_preview_factory(
     behavior: LoadBehavior,
     generation: std::rc::Weak<()>,
 ) {
-    if behavior != LoadBehavior::Reload || !editor_ui.global::<ui::Displays>().get_picker_open() {
-        i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
-    }
-
     let _ = i_slint_core::window::WindowInner::from_pub(editor_ui.window())
         .context()
         .set_log_message_handler(Some(Box::new(|log_message| {
@@ -3136,6 +3133,13 @@ fn update_preview_area(
             api.set_focus_previewed_element(behavior == LoadBehavior::BringWindowToFront);
             // Keep the inspector mounted until reselection, so edits retain keyboard focus.
 
+            if preview_state.has_set_up_preview
+                && (behavior != LoadBehavior::Reload
+                    || !editor_ui.global::<ui::Displays>().get_picker_open())
+            {
+                i_slint_core::window::WindowInner::from_pub(editor_ui.window()).close_all_popups();
+            }
+            preview_state.has_set_up_preview = true;
             set_preview_factory(
                 editor_ui,
                 &api,
@@ -3707,6 +3711,36 @@ mod tests {
                 state.current_previewed_component.as_mut().unwrap().component = Some(name);
             });
         }
+    }
+
+    #[test]
+    fn loading_the_first_preview_keeps_an_open_menu() {
+        // Loading a preview closes the popups of the previous preview, and there's none before the first.
+        use i_slint_backend_testing::ElementHandle;
+        let editor = availability_test_editor();
+        editor.show().unwrap();
+        let menu_is_open =
+            || ElementHandle::find_by_accessible_label(&editor, "Close Project").next().is_some();
+        ElementHandle::find_by_accessible_label(&editor, "File")
+            .next()
+            .unwrap()
+            .mock_single_click(slint::platform::PointerEventButton::Left);
+        assert!(menu_is_open());
+
+        apply_availability_test_source(
+            &editor,
+            "export component Main inherits Rectangle {}",
+            true,
+        );
+        assert!(menu_is_open());
+
+        apply_availability_test_source(
+            &editor,
+            "export component Main inherits Rectangle { color: red; }",
+            true,
+        );
+        assert!(!menu_is_open());
+        reset_preview_state(Default::default());
     }
 
     #[test]
