@@ -133,7 +133,7 @@ pub fn embed_glyphs(
         for custom_size_str in sizes_str.split(',') {
             let custom_size = if let Ok(custom_size) = custom_size_str
                 .parse::<f32>()
-                .map(|size_as_float| (size_as_float * scale_factor) as i16)
+                .map(|size_as_float| (size_as_float * scale_factor).round() as i16)
             {
                 custom_size
             } else {
@@ -657,7 +657,7 @@ pub fn collect_font_sizes_used(
     sizes_seen: &mut Vec<i16>,
 ) {
     let mut add_font_size = |logical_size: f64| {
-        let pixel_size = (logical_size * scale_factor) as i16;
+        let pixel_size = (logical_size * scale_factor).round() as i16;
         match sizes_seen.binary_search(&pixel_size) {
             Ok(_) => {}
             Err(pos) => sizes_seen.insert(pos, pixel_size),
