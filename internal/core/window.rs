@@ -532,6 +532,8 @@ impl crate::properties::PropertyDirtyHandler for WindowRedrawTracker {
 }
 
 /// A child of a window in the window tree.
+/// It's a sub-window if it has a role, such as a popup,
+/// or a plain window shown with this window as its parent.
 #[derive(Clone)]
 pub enum ChildWindow {
     /// A window that is known to the windowing system, such as a native popup or a window
@@ -702,6 +704,7 @@ pub enum SubWindowRole {
 }
 
 /// A snapshot of a sub-window in the list that [`WindowInner::sub_windows`] returns.
+/// Sub-windows are the [`ChildWindow`]s that have a role, such as a popup.
 /// The sub-window can close while the snapshot exists,
 /// but the snapshot keeps its component alive until it's dropped.
 #[derive(Clone)]
@@ -736,13 +739,15 @@ impl SubWindow {
     }
 
     /// Returns how a click closes the sub-window.
+    /// Every sub-window has one; sub-windows that aren't popups use
+    /// [`PopupClosePolicy::NoAutoClose`].
     pub fn close_policy(&self) -> PopupClosePolicy {
         match self.role {
             SubWindowRole::Popup { close_policy, .. } => close_policy,
         }
     }
 
-    /// Returns the kind of a popup.
+    /// Returns the kind of a popup, or `None` for sub-windows that aren't popups.
     pub fn window_kind(&self) -> Option<WindowKind> {
         match self.role {
             SubWindowRole::Popup { window_kind, .. } => Some(window_kind),
@@ -3015,7 +3020,7 @@ impl WindowInner {
         }
     }
 
-    /// Closes the sub-window, such as a popup, with the given ID.
+    /// Closes the sub-window with the given ID, whatever its role.
     pub fn close_popup(&self, popup_id: NonZeroU32) {
         // Sub-menus are shown from their menu, so they're closed with it.
         let removed = remove_child(&self.children, &|c| c.sub_window_id() == Some(popup_id));
@@ -3025,7 +3030,8 @@ impl WindowInner {
         }
     }
 
-    /// If this window is a popup of another window, closes it through that parent and returns true.
+    /// If this window is a sub-window of another window, whatever its role,
+    /// closes it through that parent and returns true.
     ///
     /// The platform may close a popup window on its own, for example a Wayland compositor
     /// when the user starts moving the parent window.
@@ -3062,7 +3068,8 @@ impl WindowInner {
         }
     }
 
-    /// Closes all sub-windows, such as popups.
+    /// Closes all sub-windows, whatever their role.
+    /// Child windows without a role stay open.
     pub fn close_all_popups(&self) {
         let popups: Vec<_> = {
             let mut children = self.children.borrow_mut();
