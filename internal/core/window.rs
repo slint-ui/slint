@@ -1243,7 +1243,7 @@ impl WindowInner {
         let mut sub_windows = Vec::new();
         collect_sub_windows(&self.children, &mut sub_windows);
         // A sub-window is above every one opened before it, also in other branches of the tree.
-        sub_windows.sort_by_key(ChildWindow::sub_window_id);
+        sub_windows.sort_by_cached_key(ChildWindow::sub_window_id);
         sub_windows
     }
 
