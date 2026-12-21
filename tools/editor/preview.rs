@@ -1053,7 +1053,8 @@ fn test_code_binding(
         return false;
     };
 
-    workspace_edit::compiles(&document_cache, &edit) != CompilationResult::ChangeFails
+    workspace_edit::compiles(&document_cache, &edit, workspace_edit::previewed_document().as_ref())
+        != CompilationResult::ChangeFails
 }
 
 fn set_code_binding(
@@ -1303,6 +1304,32 @@ impl From<DragItem> for DataTransfer {
     }
 }
 
+fn canvas_drop_target(
+    instance: &ComponentInstance,
+    position: LogicalPoint,
+    with_bounds: bool,
+) -> Option<drop_location::CanvasDrop> {
+    use i_slint_core::InternalToken;
+    let item = i_slint_core::items::ItemRc::new_root(instance.as_item_tree(InternalToken));
+    if !instance.item_position(&item, InternalToken)?.contains(position) {
+        return None;
+    }
+    let root = ElementRcNode::new(element_selection::root_element(instance)?, 0)?;
+    let location = root.location();
+    get_url_from_cache(&location.path.to_url()?).ok()?;
+    let bounds = if with_bounds {
+        root.geometry_at(instance, position).map(|geometry| geometry.rect)
+    } else {
+        None
+    };
+    Some(drop_location::CanvasDrop {
+        root: location,
+        previewed: workspace_edit::previewed_document()?,
+        position,
+        bounds,
+    })
+}
+
 fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) -> bool {
     if !on_drop_area {
         return false;
@@ -1332,7 +1359,8 @@ fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) ->
         return false;
     };
 
-    drop_location::can_drop_at(&document_cache, &component_instance, position, &component)
+    canvas_drop_target(&component_instance, position, false)
+        .is_some_and(|target| target.can_drop(&document_cache, &component))
 }
 
 fn palette_component(type_name: &str, source_uri: &str) -> Option<ComponentInformation> {
@@ -1377,12 +1405,12 @@ fn drop_component(data: DataTransfer, x: f32, y: f32) {
         return;
     };
 
-    let drop_result = drop_location::drop_at(&document_cache, position, &component)
-        .map(|(e, d)| (e, d, component.name.clone()));
-
-    if let Some((edit, inserted, component_name)) = drop_result {
-        submit_component_drop(edit, inserted, component_name, kind);
-    };
+    if let Some(target) =
+        component_instance().and_then(|instance| canvas_drop_target(&instance, position, false))
+        && let Some((edit, inserted)) = target.edit(&document_cache, &component, None)
+    {
+        submit_component_drop(edit, inserted, component.name, kind);
+    }
 }
 
 fn drop_component_with_geometry(
@@ -1409,13 +1437,12 @@ fn drop_component_with_geometry(
         return;
     };
 
-    let drop_result =
-        drop_location::drop_at_with_geometry(&document_cache, hit_position, &component, geometry)
-            .map(|(edit, data)| (edit, data, component.name.clone()));
-
-    if let Some((edit, inserted, component_name)) = drop_result {
-        submit_component_drop(edit, inserted, component_name, kind);
-    };
+    if let Some(target) =
+        component_instance().and_then(|instance| canvas_drop_target(&instance, hit_position, true))
+        && let Some((edit, inserted)) = target.edit(&document_cache, &component, Some(geometry))
+    {
+        submit_component_drop(edit, inserted, component.name, kind);
+    }
 }
 
 fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Image)> {
@@ -1436,9 +1463,8 @@ fn image_drop_geometry(image: &slint::Image, position: LogicalPoint) -> Option<L
     if size.width == 0 || size.height == 0 {
         return None;
     }
-    drop_location::image_drop_geometry(
+    canvas_drop_target(&component_instance()?, position, true)?.image_geometry(
         &*document_cache()?,
-        position,
         &palette_component("Image", "")?,
         CoreLogicalSize::new(size.width as f32, size.height as f32),
     )
@@ -1469,8 +1495,9 @@ fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
     component.default_properties =
         vec![i_slint_editor_preview::editing::PropertyChange::new("source", source)];
 
-    if let Some((edit, inserted)) =
-        drop_location::drop_at_with_geometry(&document_cache, position, &component, geometry)
+    if let Some(target) =
+        component_instance().and_then(|instance| canvas_drop_target(&instance, position, true))
+        && let Some((edit, inserted)) = target.edit(&document_cache, &component, Some(geometry))
     {
         submit_component_drop(edit, inserted, component.name, ui::ElementKind::Image);
     }
@@ -1580,8 +1607,10 @@ fn wrap_selected_element_in_layout(layout: SharedString) {
     };
     let Some(document_cache) = document_cache() else { return };
 
-    let import_file = get_component_info(&layout)
-        .and_then(|info| info.import_file_name(&selected.location.path.to_url()));
+    let import_file = PREVIEW_STATE.with_borrow(|state| {
+        drop_location::lookup_component(&state.known_components, &layout)?
+            .import_file_name(&selected.location.path.to_url())
+    });
     let Some((edit, inserted)) = drop_location::create_wrap_in_layout_workspace_edit(
         &document_cache,
         &selected_node,
@@ -1629,26 +1658,43 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
     };
 
     let paste_edit = if at_pointer {
-        drop_location::create_paste_element_at_workspace_edit(
-            &document_cache,
-            LogicalPoint::new(x, y),
-            &text,
-            &get_component_info,
-        )
+        let Some(target) = component_instance()
+            .and_then(|instance| canvas_drop_target(&instance, LogicalPoint::new(x, y), true))
+        else {
+            return;
+        };
+        PREVIEW_STATE.with_borrow(|state| {
+            drop_location::create_paste_element_at_workspace_edit(
+                &document_cache,
+                &target,
+                &text,
+                &state.known_components,
+            )
+        })
     } else {
         selected_element().and_then(|s| s.as_element_node()).and_then(|selected_node| {
-            drop_location::create_paste_element_workspace_edit(
-                &document_cache,
-                &selected_node,
-                &text,
-                &get_component_info,
-            )
+            if drop_location::paste_as_child(&selected_node) {
+                get_url_from_cache(&selected_node.location().path.to_url()?).ok()?;
+            }
+            PREVIEW_STATE.with_borrow(|state| {
+                drop_location::create_paste_element_workspace_edit(
+                    &document_cache,
+                    &selected_node,
+                    &text,
+                    &state.known_components,
+                )
+            })
         })
     };
     let Some((edit, inserted)) = paste_edit else {
         return;
     };
-    if workspace_edit::compiles(&document_cache, &edit) != CompilationResult::ChangeCompiles {
+    if workspace_edit::compiles(
+        &document_cache,
+        &edit,
+        workspace_edit::previewed_document().as_ref(),
+    ) != CompilationResult::ChangeCompiles
+    {
         return;
     }
 
@@ -2856,16 +2902,6 @@ pub fn highlight(url: Option<Url>, offset: TextSize) {
             SelectionNotification::Never,
         );
     }
-}
-
-pub fn get_component_info(component_type: &str) -> Option<ComponentInformation> {
-    PREVIEW_STATE.with_borrow(|preview_state| {
-        let index = preview_state
-            .known_components
-            .binary_search_by(|ci| ci.name.as_str().cmp(component_type))
-            .ok()?;
-        preview_state.known_components.get(index).cloned()
-    })
 }
 
 fn convert_diagnostics(

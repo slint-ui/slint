@@ -9,14 +9,13 @@ use i_slint_compiler::object_tree::{self, ElementLocation};
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
-use i_slint_core::InternalToken;
 use i_slint_core::lengths::{LogicalPoint, LogicalRect, LogicalSize};
-use slint_interpreter::ComponentInstance;
 
-use crate::preview::{self, element_selection, ui, workspace_edit};
+use crate::preview::{ui, workspace_edit};
 use i_slint_editor_preview::editing::{import_edit, text_edit};
 use i_slint_editor_preview::util;
-use i_slint_live_preview::protocol::VersionedUrl;
+use i_slint_editor_preview::{DocumentCache, component_catalog::ComponentInformation};
+use lsp_types::Url;
 
 use crate::preview::ext::ElementRcNodeExt;
 
@@ -24,13 +23,11 @@ use crate::preview::ext::ElementRcNodeExt;
 pub struct DropInformation {
     pub target_element_node: i_slint_editor_preview::ElementRcNode,
     pub insert_info: InsertInformation,
-    /// Child to insert *before* (or usize::MAX)
-    pub child_index: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct InsertInformation {
-    pub insertion_position: i_slint_editor_preview::editing::VersionedPosition,
+    pub offset: TextSize,
     pub replacement_range: u32,
     pub pre_indent: String,
     pub indent: String,
@@ -75,19 +72,7 @@ pub fn insert_position_at_end(
             (format!("\n{indent}    "), format!("{indent}    "), indent, closing_brace_offset, 0)
         };
 
-        let url = node.source_file.path().to_url()?;
-        let version = preview::get_url_from_cache(&url).ok()?.version;
-
-        Some(InsertInformation {
-            insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
-                VersionedUrl::new(url, version),
-                offset,
-            ),
-            replacement_range,
-            pre_indent,
-            indent,
-            post_indent,
-        })
+        Some(InsertInformation { offset, replacement_range, pre_indent, indent, post_indent })
     })
 }
 
@@ -133,14 +118,8 @@ pub fn insert_position_before_child(
                 (format!("\n{indent}    "), format!("{indent}    "))
             };
 
-            let url = child_node.source_file.path().to_url()?;
-            let version = preview::get_url_from_cache(&url).ok()?.version;
-
             return Some(InsertInformation {
-                insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
-                    VersionedUrl::new(url, version),
-                    first_token_offset,
-                ),
+                offset: first_token_offset,
                 replacement_range: 0,
                 pre_indent,
                 indent: indent.clone(),
@@ -156,15 +135,8 @@ pub fn insert_position_before_child(
 /// Insert before the first component (exported or not) or at the very end of the document if no
 /// Component is found.
 fn insert_position_before_first_component(
-    document_cache: &i_slint_editor_preview::DocumentCache,
     document: &syntax_nodes::Document,
 ) -> Option<InsertInformation> {
-    let url = {
-        let url = document.source_file.path().to_url()?;
-        let version = document_cache.document_version_by_path(document.source_file.path());
-        VersionedUrl::new(url, version)
-    };
-
     let first_component: Option<SyntaxNode> = document.Component().next().map(|c| c.into());
     let first_exported_component: Option<SyntaxNode> =
         document.ExportsList().find(|el| el.Component().is_some()).map(|el| el.into());
@@ -215,10 +187,7 @@ fn insert_position_before_first_component(
                 find_pre_indent_and_replacement(&before_first_token);
 
             Some(InsertInformation {
-                insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
-                    url,
-                    first_token_offset - TextSize::new(replacement_range),
-                ),
+                offset: first_token_offset - TextSize::new(replacement_range),
                 replacement_range,
                 pre_indent,
                 indent: "    ".to_string(),
@@ -227,10 +196,7 @@ fn insert_position_before_first_component(
         } else {
             // Component is the first thing in the file!
             Some(InsertInformation {
-                insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
-                    url,
-                    first_token_offset,
-                ),
+                offset: first_token_offset,
                 replacement_range: 0,
                 pre_indent: String::new(),
                 indent: "     ".to_string(),
@@ -242,10 +208,7 @@ fn insert_position_before_first_component(
 
         let (pre_indent, replacement_range) = find_pre_indent_and_replacement(&last_token);
         Some(InsertInformation {
-            insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
-                url,
-                document.text_range().end() - TextSize::new(replacement_range),
-            ),
+            offset: document.text_range().end() - TextSize::new(replacement_range),
             replacement_range,
             pre_indent,
             indent: "    ".to_string(),
@@ -254,10 +217,7 @@ fn insert_position_before_first_component(
     } else {
         // Entire document is empty
         Some(InsertInformation {
-            insertion_position: i_slint_editor_preview::editing::VersionedPosition::new(
-                url,
-                document.text_range().end(),
-            ),
+            offset: document.text_range().end(),
             replacement_range: 0,
             pre_indent: String::new(),
             indent: String::new(),
@@ -271,13 +231,13 @@ pub fn add_new_component(
     component_name: &str,
     document: &syntax_nodes::Document,
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let insert_position = insert_position_before_first_component(document_cache, document)?;
+    let insert_position = insert_position_before_first_component(document)?;
     let new_text = format!(
         "{}component {component_name} {{ }}{}",
         insert_position.pre_indent, insert_position.post_indent
     );
 
-    let selection_offset = insert_position.insertion_position.offset()
+    let selection_offset = insert_position.offset
         + TextSize::new(
             new_text
                 .chars()
@@ -292,13 +252,12 @@ pub fn add_new_component(
 
     let start_pos = util::text_size_to_lsp_position(
         &source_file,
-        insert_position.insertion_position.offset(),
+        insert_position.offset,
         document_cache.format,
     );
     let end_pos = util::text_size_to_lsp_position(
         &source_file,
-        insert_position.insertion_position.offset()
-            + TextSize::new(insert_position.replacement_range),
+        insert_position.offset + TextSize::new(insert_position.replacement_range),
         document_cache.format,
     );
     let edit = lsp_types::TextEdit { range: lsp_types::Range::new(start_pos, end_pos), new_text };
@@ -313,65 +272,99 @@ pub fn add_new_component(
     ))
 }
 
-fn is_recursive_inclusion(
-    root_node: &Option<&i_slint_editor_preview::ElementRcNode>,
-    component_type: &str,
-) -> bool {
-    let declared_identifier = root_node
-        .and_then(|rn| {
-            rn.with_element_node(|node| {
-                node.parent()
-                    .and_then(syntax_nodes::Component::new)
-                    .map(|c| c.DeclaredIdentifier().text().to_string())
-            })
+/// The source target and runtime geometry for a drop on the canvas.
+pub(super) struct CanvasDrop {
+    pub root: ElementLocation,
+    pub previewed: Url,
+    pub position: LogicalPoint,
+    pub bounds: Option<LogicalRect>,
+}
+
+impl CanvasDrop {
+    fn insertion(
+        &self,
+        document_cache: &DocumentCache,
+        component_type: &str,
+    ) -> Option<DropInformation> {
+        let root = document_cache.element_node_at(&self.root)?;
+        let name = root.with_element_node(|node| {
+            node.parent()
+                .and_then(syntax_nodes::Component::new)
+                .map(|component| component.DeclaredIdentifier().text().to_string())
+                .unwrap_or_default()
+        });
+        if name == component_type {
+            return None;
+        }
+        Some(DropInformation {
+            insert_info: insert_position_at_end(&root)?,
+            target_element_node: root,
         })
-        .unwrap_or_default();
-
-    declared_identifier == component_type
-}
-
-fn root_drop_location(
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    component_type: &str,
-) -> Option<DropInformation> {
-    let root_item =
-        i_slint_core::items::ItemRc::new_root(component_instance.as_item_tree(InternalToken));
-    if !component_instance.item_position(&root_item, InternalToken)?.contains(position) {
-        return None;
     }
 
-    let root_node = i_slint_editor_preview::ElementRcNode::new(
-        element_selection::root_element(component_instance)?,
-        0,
-    )?;
-    if is_recursive_inclusion(&Some(&root_node), component_type) {
-        return None;
+    pub fn can_drop(
+        &self,
+        document_cache: &DocumentCache,
+        component: &ComponentInformation,
+    ) -> bool {
+        self.insertion(document_cache, &component.name).is_some_and(|target| {
+            check_can_drop(document_cache, component, &target, &self.previewed)
+        })
     }
 
-    Some(DropInformation {
-        insert_info: insert_position_at_end(&root_node)?,
-        target_element_node: root_node,
-        child_index: usize::MAX,
-    })
-}
+    pub fn edit(
+        &self,
+        document_cache: &DocumentCache,
+        component: &ComponentInformation,
+        geometry: Option<LogicalRect>,
+    ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
+        let target = self.insertion(document_cache, &component.name)?;
+        let Some(geometry) = geometry else {
+            if !check_can_drop(document_cache, component, &target, &self.previewed) {
+                return None;
+            }
+            return create_drop_element_workspace_edit(document_cache, component, &target);
+        };
 
-/// Whether a drop of `component` at `position` would add it as the last child of the root element.
-pub fn can_drop_at(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-) -> bool {
-    root_drop_location(component_instance, position, &component.name)
-        .is_some_and(|dm| check_can_drop(document_cache, component, &dm))
+        let mut properties = geometry_properties_for_drop(self.bounds, &target, geometry)?;
+        if !component.is_builtin || matches!(component.name.as_str(), "Text" | "StyledText") {
+            properties.retain(|property| !matches!(property.name.as_str(), "width" | "height"));
+        }
+        extend_with_new_properties(
+            &mut properties,
+            &component.default_properties,
+            visual_properties_for_drop(component),
+        );
+        let (edit, location) = create_drop_element_workspace_edit_with_properties(
+            document_cache,
+            component,
+            &target,
+            &properties,
+        )?;
+        (workspace_edit::compiles(document_cache, &edit, Some(&self.previewed))
+            == workspace_edit::CompilationResult::ChangeCompiles)
+            .then_some((edit, location))
+    }
+
+    pub fn image_geometry(
+        &self,
+        document_cache: &DocumentCache,
+        component: &ComponentInformation,
+        image_size: LogicalSize,
+    ) -> Option<LogicalRect> {
+        if !self.can_drop(document_cache, component) {
+            return None;
+        }
+        Some(image_rect_in_parent(self.position, image_size, self.bounds?))
+    }
 }
 
 /// Do a compilation to figure out if the drop is allowed
 fn check_can_drop(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    dm: &DropInformation,
+    document_cache: &DocumentCache,
+    component: &ComponentInformation,
+    target: &DropInformation,
+    previewed: &Url,
 ) -> bool {
     // Cache compilation results:
     #[derive(Clone, Debug, Hash, Eq, PartialEq)]
@@ -379,13 +372,11 @@ fn check_can_drop(
         component_type: String,
         target_element: by_address::ByAddress<object_tree::ElementRc>,
         target_node_index: usize,
-        child_index: usize,
     }
     let cache_entry = CacheEntry {
         component_type: component.name.to_string(),
-        target_element: by_address::ByAddress(dm.target_element_node.element.clone()),
-        target_node_index: dm.target_element_node.debug_index,
-        child_index: dm.child_index,
+        target_element: by_address::ByAddress(target.target_element_node.element.clone()),
+        target_node_index: target.target_element_node.debug_index,
     };
 
     thread_local!(static CACHE: RefCell<clru::CLruCache<CacheEntry, bool>> = RefCell::new(clru::CLruCache::new(NonZeroUsize::new(10).unwrap())));
@@ -394,9 +385,9 @@ fn check_can_drop(
             *does_compile
         } else {
             let does_compile = if let Some((edit, _)) =
-                create_drop_element_workspace_edit(document_cache, component, dm)
+                create_drop_element_workspace_edit(document_cache, component, target)
             {
-                workspace_edit::compiles(document_cache, &edit)
+                workspace_edit::compiles(document_cache, &edit, Some(previewed))
                     == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
@@ -405,25 +396,6 @@ fn check_can_drop(
             does_compile
         }
     })
-}
-
-fn check_can_drop_with_properties(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    drop_information: &DropInformation,
-    extra_properties: &[i_slint_editor_preview::editing::PropertyChange],
-) -> bool {
-    if let Some((edit, _)) = create_drop_element_workspace_edit_with_properties(
-        document_cache,
-        component,
-        drop_information,
-        extra_properties,
-    ) {
-        workspace_edit::compiles(document_cache, &edit)
-            == workspace_edit::CompilationResult::ChangeCompiles
-    } else {
-        false
-    }
 }
 
 fn pretty_node_removal_range(node: &SyntaxNode) -> Option<TextRange> {
@@ -456,42 +428,6 @@ fn pretty_node_removal_range(node: &SyntaxNode) -> Option<TextRange> {
     Some(TextRange::new(start_pos, end_pos))
 }
 
-/// Creates the edit that adds `component` as the last child of the root element,
-/// if `position` is inside the root element.
-///
-/// Return a WorkspaceEdit to send to the editor,
-/// and the location of the element for the live preview to select.
-pub fn drop_at(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let component_instance = preview::component_instance()?;
-
-    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
-
-    if !check_can_drop(document_cache, component, &drop_info) {
-        return None;
-    }
-
-    create_drop_element_workspace_edit(document_cache, component, &drop_info)
-}
-
-pub fn image_drop_geometry(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    image_size: LogicalSize,
-) -> Option<LogicalRect> {
-    let component_instance = preview::component_instance()?;
-    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
-    if !check_can_drop(document_cache, component, &drop_info) {
-        return None;
-    }
-    let root = drop_info.target_element_node.geometry_at(&component_instance, position)?.rect;
-    Some(image_rect_in_parent(position, image_size, root))
-}
-
 fn image_rect_in_parent(
     position: LogicalPoint,
     image_size: LogicalSize,
@@ -503,58 +439,8 @@ fn image_rect_in_parent(
     LogicalRect::new((position - size.to_vector() / 2.0).round(), size)
 }
 
-pub fn drop_at_with_geometry(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    geometry: LogicalRect,
-) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let component_instance = preview::component_instance()?;
-    let drop_info = root_drop_location(&component_instance, position, &component.name)?;
-    drop_with_geometry(
-        document_cache,
-        &component_instance,
-        position,
-        component,
-        geometry,
-        &drop_info,
-    )
-}
-
-fn drop_with_geometry(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    component: &i_slint_editor_preview::component_catalog::ComponentInformation,
-    geometry: LogicalRect,
-    drop_info: &DropInformation,
-) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let mut extra_properties =
-        geometry_properties_for_drop(component_instance, position, drop_info, geometry)?;
-    if !component.is_builtin || matches!(component.name.as_str(), "Text" | "StyledText") {
-        extra_properties.retain(|property| !matches!(property.name.as_str(), "width" | "height"));
-    }
-    extend_with_new_properties(
-        &mut extra_properties,
-        &component.default_properties,
-        visual_properties_for_drop(component),
-    );
-
-    if !check_can_drop_with_properties(document_cache, component, drop_info, &extra_properties) {
-        return None;
-    }
-
-    create_drop_element_workspace_edit_with_properties(
-        document_cache,
-        component,
-        drop_info,
-        &extra_properties,
-    )
-}
-
 fn geometry_properties_for_drop(
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
+    bounds: Option<LogicalRect>,
     drop_info: &DropInformation,
     geometry: LogicalRect,
 ) -> Option<Vec<i_slint_editor_preview::editing::PropertyChange>> {
@@ -570,8 +456,7 @@ fn geometry_properties_for_drop(
         return None;
     }
 
-    let target_origin =
-        drop_info.target_element_node.geometry_at(component_instance, position)?.rect.origin;
+    let target_origin = bounds?.origin;
 
     Some(vec![
         i_slint_editor_preview::editing::PropertyChange::new(
@@ -777,7 +662,7 @@ pub fn create_drop_element_workspace_edit_with_properties(
         to_insert
     };
 
-    let mut selection_offset = drop_info.insert_info.insertion_position.offset()
+    let mut selection_offset = drop_info.insert_info.offset
         + TextSize::new(
             new_text.chars().take_while(|c| c.is_whitespace()).map(|c| c.len_utf8()).sum::<usize>()
                 as u32,
@@ -803,13 +688,12 @@ pub fn create_drop_element_workspace_edit_with_properties(
 
     let start_pos = util::text_size_to_lsp_position(
         &source_file,
-        drop_info.insert_info.insertion_position.offset(),
+        drop_info.insert_info.offset,
         document_cache.format,
     );
     let end_pos = util::text_size_to_lsp_position(
         &source_file,
-        drop_info.insert_info.insertion_position.offset()
-            + TextSize::new(drop_info.insert_info.replacement_range),
+        drop_info.insert_info.offset + TextSize::new(drop_info.insert_info.replacement_range),
         document_cache.format,
     );
     edits.push(lsp_types::TextEdit { range: lsp_types::Range::new(start_pos, end_pos), new_text });
@@ -827,7 +711,8 @@ pub fn create_drop_element_workspace_edit_with_properties(
 pub fn create_swap_element_workspace_edit(
     drop_info: &DropInformation,
     element: &i_slint_editor_preview::ElementRcNode,
-    format: i_slint_editor_preview::ByteFormat,
+    document_cache: &DocumentCache,
+    components: &[ComponentInformation],
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_type = element.component_type();
     let new_text = {
@@ -861,16 +746,16 @@ pub fn create_swap_element_workspace_edit(
 
     let path = drop_info.target_element_node.location().path;
 
-    let document_cache = preview::document_cache()?;
+    let format = document_cache.format;
     let doc = document_cache.get_document_by_path(&path)?;
     let source_file = doc.node.as_ref().unwrap().source_file.clone();
 
-    let mut selection_offset = drop_info.insert_info.insertion_position.offset();
+    let mut selection_offset = drop_info.insert_info.offset;
 
     let mut edits = Vec::with_capacity(3);
 
     let remove_me =
-        element.with_decorated_node(|node| node_removal_text_edit(&document_cache, &node))?;
+        element.with_decorated_node(|node| node_removal_text_edit(document_cache, &node))?;
     if source_file.path().to_url().as_ref() == Some(&remove_me.url) {
         selection_offset =
             text_edit::TextOffsetAdjustment::new(&remove_me.edit, &source_file, format)
@@ -878,7 +763,7 @@ pub fn create_swap_element_workspace_edit(
     }
     edits.push(remove_me);
 
-    if let Some(component_info) = preview::get_component_info(&component_type) {
+    if let Some(component_info) = lookup_component(components, &component_type) {
         let import_file = component_info.import_file_name(&path.to_url());
         if let Some(edit) =
             import_edit::create_import_edit(doc, &component_type, &import_file, format)
@@ -888,7 +773,7 @@ pub fn create_swap_element_workspace_edit(
                     .adjust(selection_offset);
             }
             edits.push(i_slint_editor_preview::editing::SingleTextEdit::from_path(
-                &document_cache,
+                document_cache,
                 source_file.path(),
                 edit,
             )?);
@@ -898,19 +783,15 @@ pub fn create_swap_element_workspace_edit(
     // The edits above use the original file's offsets. Add the new indentation afterward.
     selection_offset += TextSize::new((new_text.len() - new_text.trim_start().len()) as u32);
 
-    let start_pos = util::text_size_to_lsp_position(
-        &source_file,
-        drop_info.insert_info.insertion_position.offset(),
-        format,
-    );
+    let start_pos =
+        util::text_size_to_lsp_position(&source_file, drop_info.insert_info.offset, format);
     let end_pos = util::text_size_to_lsp_position(
         &source_file,
-        drop_info.insert_info.insertion_position.offset()
-            + TextSize::new(drop_info.insert_info.replacement_range),
+        drop_info.insert_info.offset + TextSize::new(drop_info.insert_info.replacement_range),
         format,
     );
     edits.push(i_slint_editor_preview::editing::SingleTextEdit::from_path(
-        &document_cache,
+        document_cache,
         source_file.path(),
         lsp_types::TextEdit { range: lsp_types::Range::new(start_pos, end_pos), new_text },
     )?);
@@ -1107,8 +988,17 @@ fn ids_in_component(node: &SyntaxNode) -> std::collections::HashSet<String> {
         .collect()
 }
 
-type ComponentInfoLookup<'a> =
-    &'a dyn Fn(&str) -> Option<i_slint_editor_preview::component_catalog::ComponentInformation>;
+pub(super) fn lookup_component<'a>(
+    components: &'a [ComponentInformation],
+    name: &str,
+) -> Option<&'a ComponentInformation> {
+    let index = components.binary_search_by(|component| component.name.as_str().cmp(name)).ok()?;
+    components.get(index)
+}
+
+pub(super) fn paste_as_child(selected: &i_slint_editor_preview::ElementRcNode) -> bool {
+    !selected.parent().is_some_and(|parent| parent.is_same_component_as(selected))
+}
 
 /// Creates the edit that pastes the element source `text` next to `selected`.
 ///
@@ -1118,17 +1008,17 @@ pub fn create_paste_element_workspace_edit(
     document_cache: &i_slint_editor_preview::DocumentCache,
     selected: &i_slint_editor_preview::ElementRcNode,
     text: &str,
-    component_info: ComponentInfoLookup,
+    components: &[ComponentInformation],
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let pasted = PastedElement::parse(text, &selected.with_element_node(|n| ids_in_component(n)))?;
 
-    if !selected.parent().is_some_and(|parent| parent.is_same_component_as(selected)) {
+    if paste_as_child(selected) {
         return create_paste_into_workspace_edit(
             document_cache,
             selected,
             &insert_position_at_end(selected)?,
             &pasted,
-            component_info,
+            components,
         );
     }
 
@@ -1140,28 +1030,25 @@ pub fn create_paste_element_workspace_edit(
         selected,
         (end, 0, new_text, element_offset),
         &pasted,
-        component_info,
+        components,
     )
 }
 
-/// Creates the edit that pastes the element source `text` as the last child of the root element,
-/// if `position` is inside the root element.
-///
-/// Unless the root is a layout, the element's top-left corner goes to `position`.
+/// Pastes `text` into the canvas root at the pointer position, unless a layout positions it.
 /// Ids that clash with ids of the target component get a numeric suffix.
 pub fn create_paste_element_at_workspace_edit(
     document_cache: &i_slint_editor_preview::DocumentCache,
-    position: LogicalPoint,
+    canvas: &CanvasDrop,
     text: &str,
-    component_info: ComponentInfoLookup,
+    components: &[ComponentInformation],
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let component_instance = preview::component_instance()?;
     let type_name = PastedElement::parse(text, &Default::default())?.type_names.first()?.clone();
-    let drop_info = root_drop_location(&component_instance, position, &type_name)?;
+    let drop_info = canvas.insertion(document_cache, &type_name)?;
     let target = &drop_info.target_element_node;
 
     let element_position = if target.layout_kind() == ui::LayoutKind::None {
-        let origin = target.geometry_at(&component_instance, position)?.rect.origin;
+        let origin = canvas.bounds?.origin;
+        let position = canvas.position;
         Some(LogicalPoint::new(position.x - origin.x, position.y - origin.y))
     } else {
         None
@@ -1174,7 +1061,7 @@ pub fn create_paste_element_at_workspace_edit(
         target,
         &drop_info.insert_info,
         &pasted,
-        component_info,
+        components,
     )
 }
 
@@ -1183,16 +1070,16 @@ fn create_paste_into_workspace_edit(
     target: &i_slint_editor_preview::ElementRcNode,
     info: &InsertInformation,
     pasted: &PastedElement,
-    component_info: ComponentInfoLookup,
+    components: &[ComponentInformation],
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let (new_text, element_offset) =
         pasted.indented(&info.pre_indent, &info.indent, &format!("\n{}", info.post_indent));
     create_paste_text_workspace_edit(
         document_cache,
         target,
-        (info.insertion_position.offset(), info.replacement_range, new_text, element_offset),
+        (info.offset, info.replacement_range, new_text, element_offset),
         pasted,
-        component_info,
+        components,
     )
 }
 
@@ -1202,7 +1089,7 @@ fn create_paste_text_workspace_edit(
     target: &i_slint_editor_preview::ElementRcNode,
     insertion: (TextSize, u32, String, usize),
     pasted: &PastedElement,
-    component_info: ComponentInfoLookup,
+    components: &[ComponentInformation],
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let (insert_offset, replacement_range, new_text, element_offset) = insertion;
     let path = target.location().path;
@@ -1214,7 +1101,7 @@ fn create_paste_text_workspace_edit(
     let mut edits = Vec::new();
     let url = path.to_url();
     for type_name in &pasted.type_names {
-        let Some(info) = component_info(type_name) else { continue };
+        let Some(info) = lookup_component(components, type_name) else { continue };
         let import_file = info.import_file_name(&url);
         if let Some(edit) = import_edit::create_import_edit(doc, type_name, &import_file, format) {
             selection_offset = text_edit::TextOffsetAdjustment::new(&edit, &source_file, format)
@@ -1401,7 +1288,7 @@ mod tests {
         assert_eq!(inserted.offset, selection_offset.into());
 
         assert_eq!(
-            workspace_edit::compiles(&document_cache, &workspace_edit),
+            workspace_edit::compiles(&document_cache, &workspace_edit, None),
             workspace_edit::CompilationResult::ChangeCompiles
         );
     }
@@ -1578,7 +1465,7 @@ export component Main inherits Window {
         )?;
 
         assert_eq!(
-            workspace_edit::compiles(&document_cache, &workspace_edit),
+            workspace_edit::compiles(&document_cache, &workspace_edit, None),
             workspace_edit::CompilationResult::ChangeCompiles
         );
         let result = text_edit::apply_workspace_edit(&document_cache, &workspace_edit).unwrap();
@@ -1636,31 +1523,18 @@ export component Main inherits Window {
             HashMap::from([(url.clone(), BEFORE_PASTE_CODE.to_string())]),
             false,
         );
-        super::preview::PREVIEW_STATE.with_borrow_mut(|state| {
-            state.source_code.insert(
-                url.clone(),
-                super::preview::SourceCodeCacheEntry {
-                    version: None,
-                    code: BEFORE_PASTE_CODE.into(),
-                },
-            );
-        });
         let selected =
             document_cache.element_at_offset(&url, TextSize::new(selected_offset)).unwrap();
 
-        let (workspace_edit, inserted) = super::create_paste_element_workspace_edit(
-            &document_cache,
-            &selected,
-            clipboard,
-            &|_| None,
-        )
-        .unwrap();
+        let (workspace_edit, inserted) =
+            super::create_paste_element_workspace_edit(&document_cache, &selected, clipboard, &[])
+                .unwrap();
 
         let result = text_edit::apply_workspace_edit(&document_cache, &workspace_edit).unwrap();
         assert_eq!(&result[0].contents, output);
         assert!(result[0].contents[usize::from(inserted.offset)..].starts_with("Text {"));
         assert_eq!(
-            workspace_edit::compiles(&document_cache, &workspace_edit),
+            workspace_edit::compiles(&document_cache, &workspace_edit, None),
             workspace_edit::CompilationResult::ChangeCompiles
         );
     }
@@ -1787,10 +1661,10 @@ export component Main inherits Window {
     fn assert_can_drop_at(source: &str, cases: &[((f32, f32), &str, bool)]) {
         let component_instance = crate::preview::test::interpret_test("fluent", source);
         let document_cache = crate::preview::document_cache().unwrap();
-        super::preview::PREVIEW_STATE.with_borrow_mut(|state| {
+        crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
             state.source_code.insert(
                 test::main_test_file_name().to_url().unwrap(),
-                super::preview::SourceCodeCacheEntry { version: None, code: source.into() },
+                crate::preview::SourceCodeCacheEntry { version: None, code: source.into() },
             );
         });
         let mut components = Vec::new();
@@ -1800,12 +1674,12 @@ export component Main inherits Window {
         for &((x, y), component_name, expected) in cases {
             let component = components.iter().find(|c| c.name == component_name).unwrap();
             assert_eq!(
-                super::can_drop_at(
-                    &document_cache,
+                crate::preview::canvas_drop_target(
                     &component_instance,
                     LogicalPoint::new(x, y),
-                    component,
-                ),
+                    false
+                )
+                .is_some_and(|target| target.can_drop(&document_cache, component)),
                 expected,
                 "{component_name} at ({x}, {y})"
             );
@@ -1858,13 +1732,8 @@ export component Test inherits Leaf {}
         let label = document_cache.element_at_offset(&url, TextSize::new(68)).unwrap();
         for clipboard in ["hello world", "text: \"a\";", "Text { }\nText { }", ""] {
             assert!(
-                super::create_paste_element_workspace_edit(
-                    &document_cache,
-                    &label,
-                    clipboard,
-                    &|_| None
-                )
-                .is_none(),
+                super::create_paste_element_workspace_edit(&document_cache, &label, clipboard, &[])
+                    .is_none(),
                 "{clipboard:?}"
             );
         }

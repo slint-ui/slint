@@ -11,7 +11,7 @@ use i_slint_compiler::source_path::SourcePath;
 use i_slint_editor_preview::editing::text_edit;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 pub(super) const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
@@ -70,38 +70,20 @@ pub(super) fn send_with_post_edit(
     let Some(document_cache) = document_cache() else {
         return false;
     };
-    let mut fingerprints = std::collections::BTreeMap::new();
-    let result = PREVIEW_STATE.with_borrow(|state| {
-        let sources = text_edit::EditIterator::new(&edit)
-            .map(|(document, _)| document.uri)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .map(|url| {
-                let source = source_file(&document_cache, &state.source_code, &url)?;
-                fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
-                Some((url, source))
-            })
-            .collect::<Option<HashMap<_, _>>>()?;
-        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
-            sources.get(url).cloned()
-        })
-        .ok()
-    });
-    let Some(result) = result else { return false };
-    if result.is_empty() {
+    let previewed = previewed_document();
+    let Some(PreparedEdit { fingerprints, edited_text }) =
+        PREVIEW_STATE.with_borrow(|state| prepare(&document_cache, &state.source_code, &edit))
+    else {
         return false;
-    }
-    let proposed = PREVIEW_STATE.with_borrow(|state| {
-        let url = state.current_component()?.url;
-        let edited = result.iter().find(|edited| edited.url == url)?;
-        Some((url, Rc::<str>::from(edited.contents.as_str())))
-    });
-    let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
+    };
 
+    let documents: Vec<_> = edited_text.iter().map(|edited| edited.url.clone()).collect();
+    let proposed = edited_text
+        .iter()
+        .find(|edited| Some(&edited.url) == previewed.as_ref())
+        .map(|edited| (edited.url.clone(), Rc::<str>::from(edited.contents.as_str())));
     if test_edit {
-        let test_result =
-            edited_text_compiles(&document_cache, result, previewed_document().as_ref());
-        match test_result {
+        match edited_text_compiles(&document_cache, edited_text, previewed.as_ref()) {
             CompilationResult::ChangeCompiles => {}
             CompilationResult::ChangeFails => return false,
             CompilationResult::NoChange => return true,
@@ -139,17 +121,50 @@ pub(super) fn send_with_post_edit(
     })
 }
 
+struct PreparedEdit {
+    fingerprints: BTreeMap<Url, u64>,
+    edited_text: Vec<text_edit::EditedText>,
+}
+
+fn prepare(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    source_code: &SourceCodeCache,
+    edit: &lsp_types::WorkspaceEdit,
+) -> Option<PreparedEdit> {
+    let mut fingerprints = BTreeMap::new();
+    let sources = text_edit::EditIterator::new(edit)
+        .map(|(document, _)| document.uri)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .map(|url| {
+            let source = source_file(document_cache, source_code, &url)?;
+            fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
+            Some((url, source))
+        })
+        .collect::<Option<HashMap<_, _>>>()?;
+    let edited_text =
+        text_edit::apply_workspace_edit_with_source(edit, document_cache.format, |url| {
+            sources.get(url).cloned()
+        })
+        .ok()?;
+    if edited_text.is_empty() {
+        return None;
+    }
+    Some(PreparedEdit { fingerprints, edited_text })
+}
+
 pub(super) fn compiles(
     document_cache: &i_slint_editor_preview::DocumentCache,
     workspace_edit: &lsp_types::WorkspaceEdit,
+    previewed: Option<&Url>,
 ) -> CompilationResult {
     let Ok(result) = text_edit::apply_workspace_edit(document_cache, workspace_edit) else {
         return CompilationResult::ChangeFails;
     };
-    edited_text_compiles(document_cache, result, previewed_document().as_ref())
+    edited_text_compiles(document_cache, result, previewed)
 }
 
-fn previewed_document() -> Option<Url> {
+pub(super) fn previewed_document() -> Option<Url> {
     PREVIEW_STATE.with_borrow(|state| state.current_component().map(|component| component.url))
 }
 
@@ -205,15 +220,11 @@ fn edited_text_compiles(
 
     let mut document_cache = document_cache.snapshot().expect("This is not loading anything!");
 
-    // Fill in changed sources:
-    for (u, c) in result.drain(..).map(|mut r| {
-        let contents = std::mem::take(&mut r.contents);
-        (r.url.clone(), contents)
-    }) {
+    for text_edit::EditedText { url, contents } in result {
         diag = BuildDiagnostics::default(); // reset errors that might be due to missing changes elsewhere
 
         let _ = i_slint_editor_preview::util::poll_once(
-            document_cache.load_url(&u, None, c, &mut diag),
+            document_cache.load_url(&url, None, contents, &mut diag),
         );
     }
 
@@ -451,7 +462,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "foo := ")]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeCompiles
         );
     }
@@ -461,7 +472,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(194, 194, "FOOBAR ")]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeFails
         );
     }
@@ -475,7 +486,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         )]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeFails
         );
     }
@@ -492,7 +503,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         ]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeFails
         );
     }
@@ -509,7 +520,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         ]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeCompiles
         );
     }
@@ -523,7 +534,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         )]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeCompiles
         );
     }
@@ -540,7 +551,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         ]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeCompiles
         );
     }
@@ -550,7 +561,7 @@ export component Main inherits Window { Child { size: self.width; } }"#;
         let (document_cache, workspace_edit) = workspace_edit_setup(vec![(409, 417, "xxx")]);
 
         assert_eq!(
-            super::compiles(&document_cache, &workspace_edit),
+            super::compiles(&document_cache, &workspace_edit, None),
             super::CompilationResult::ChangeCompiles
         );
     }
