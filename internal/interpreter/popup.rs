@@ -53,7 +53,9 @@ pub(crate) fn show_popup_window(ctx: &mut EvalContext, arguments: &[Expression])
         Some(p) => p,
         None => return Value::Void,
     };
-    let i_slint_compiler::llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind;
+    let i_slint_compiler::llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind else {
+        unimplemented!("interpreter: ShowPopupWindow on a Dialog")
+    };
 
     let popup_vrc = new_popup_for(&owner, &popup.item_tree);
 

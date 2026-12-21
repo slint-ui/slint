@@ -39,9 +39,35 @@ export component TestCase inherits Dialog {
 
 /*
 ```rust
+use std::{cell::Cell, rc::Rc};
 let instance = TestCase::new().unwrap();
-instance.on_help_clicked(|| { dbg!() });
-instance.on_cancel_clicked(|| { dbg!() });
+let clicks = Rc::new(Cell::new(0));
+instance.on_help_clicked({ let clicks = clicks.clone(); move || clicks.set(clicks.get() + 1) });
+instance.on_cancel_clicked({ let clicks = clicks.clone(); move || clicks.set(clicks.get() + 10) });
+let click = |id: &str| {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let id = format!("TestCase::{id}");
+    let found: Vec<_> = slint_testing::ElementHandle::find_by_element_id(&instance, &id).collect();
+    let (pos, size) = (found[0].absolute_position(), found[0].size());
+    let position = slint::LogicalPosition::new(pos.x + size.width / 2., pos.y + size.height / 2.);
+    let button = PointerEventButton::Left;
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+};
+
+instance.show().unwrap();
+// A button with the help role doesn't hide the dialog
+click("help-button");
+assert_eq!(clicks.get(), 1);
+assert!(instance.window().is_visible());
+// A button with the reject role hides it after its callback ran
+click("cancel-button");
+assert_eq!(clicks.get(), 11);
+assert!(!instance.window().is_visible());
+// So does a button with the accept role, without a callback
+instance.show().unwrap();
+click("ok-button");
+assert!(!instance.window().is_visible());
 ```
 
 ```cpp

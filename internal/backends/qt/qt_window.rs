@@ -139,6 +139,16 @@ cpp! {{
             grabGesture(Qt::PinchGesture);
         }
 
+        ~SlintWidget() {
+            // De-parent the children SlintWidget because they are owned by Slint and shouldn't be destroyed by Qt.
+            for (auto child : children()) {
+                if (auto widget = dynamic_cast<SlintWidget *>(child)) {
+                    widget->hide();
+                    child->setParent(nullptr);
+                }
+            }
+        }
+
         void paintEvent(QPaintEvent *) override {
             if (!rust_window)
                 return;
@@ -2654,6 +2664,22 @@ impl WindowAdapter for QtWindow {
                         widget_ptr->resize(size.boundedTo(widget_ptr->screen()->availableSize()));
                     }
                 }
+                // Center a dialog over its parent, like QDialog::adjustPosition does,
+                // unless it was moved explicitly.
+                if (auto parent = widget_ptr->parentWidget();
+                        parent && widget_ptr->windowType() == Qt::Dialog
+                        && !widget_ptr->testAttribute(Qt::WA_Moved)) {
+                    QRect geometry(QPoint(), widget_ptr->size());
+                    geometry.moveCenter(parent->window()->geometry().center());
+                    if (auto screen = parent->window()->screen()) {
+                        QRect available = screen->availableGeometry();
+                        geometry.moveLeft(std::max(available.left(), std::min(geometry.left(), available.right() - geometry.width())));
+                        geometry.moveTop(std::max(available.top(), std::min(geometry.top(), available.bottom() - geometry.height())));
+                    }
+                    widget_ptr->move(geometry.topLeft());
+                    // Center it again on the next show, if the user doesn't move it meanwhile.
+                    widget_ptr->setAttribute(Qt::WA_Moved, false);
+                }
                 widget_ptr->show();
             }};
             let qt_platform_name = cpp! {unsafe [] -> qttypes::QString as "QString" {
@@ -2671,6 +2697,11 @@ impl WindowAdapter for QtWindow {
                 bool wasVisible = widget_ptr->isVisible();
 
                 widget_ptr->hide();
+                bool wasModal = widget_ptr->windowModality() != Qt::NonModal;
+                if (wasModal) {
+                    widget_ptr->setParent(nullptr);
+                    widget_ptr->setWindowModality(Qt::NonModal);
+                }
                 // Hiding ends the relationship with the parent set by show_with_options().
                 // Clear it before counting the windows that are left, which counts transient windows.
                 if (widget_ptr->isWindow()) {
@@ -3020,15 +3051,17 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new();
-        let child_ptr = child_window.widget_ptr();
-        let parent_ptr = self.widget_ptr();
-
         let window_kind = match window_kind {
             WindowKind::Popup => Qt_WindowType_Popup,
             WindowKind::ToolTip => Qt_WindowType_ToolTip,
             WindowKind::Menu => Qt_WindowType_Popup,
+            WindowKind::Dialog => {
+                return WindowInner::from_pub(&self.window).context().create_window_adapter().ok();
+            }
         };
+        let child_window = QtWindow::new();
+        let child_ptr = child_window.widget_ptr();
+        let parent_ptr = self.widget_ptr();
         cpp! {unsafe [parent_ptr as "QWidget*", child_ptr as "QWidget*", window_kind as "Qt::WindowType"] {
             auto type = window_kind;
             // A Wayland popup grab needs the serial of a press. Without one, Qt's xdg-shell
@@ -3181,7 +3214,21 @@ impl WindowAdapterInternal for QtWindow {
         options: &i_slint_core::api::WindowOptions,
     ) -> Result<(), PlatformError> {
         let widget_ptr = self.widget_ptr();
-        if let Some(parent) = options.parent() {
+        if let Some(modality) = options.modality() {
+            let parent_widget_ptr = match options.parent() {
+                Some(parent) => crate::QtWidgetAccessor::qt_widget_ptr(parent.window())
+                    .ok_or(PlatformError::Unsupported)?
+                    .as_ptr(),
+                None => std::ptr::null_mut(),
+            };
+            let application_modal =
+                modality == i_slint_core::items::WindowModality::ApplicationModal;
+            cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*", application_modal as "bool"] {
+                widget_ptr->setWindowModality(application_modal ? Qt::ApplicationModal : Qt::WindowModal);
+                widget_ptr->setParent(parent_widget_ptr);
+                widget_ptr->setWindowFlag(Qt::Dialog);
+            });
+        } else if let Some(parent) = options.parent() {
             let parent_widget_ptr = crate::QtWidgetAccessor::qt_widget_ptr(parent.window())
                 .ok_or(PlatformError::Unsupported)?;
             // A transient parent keeps the widget a top-level window, with its own window flags

@@ -13,6 +13,7 @@ pub use i_slint_core::items::AutoBool;
 pub use i_slint_core::lengths::LogicalPoint;
 pub use i_slint_core::platform::InternalEvent;
 use i_slint_core::platform::WindowEvent;
+pub use i_slint_core::window::SubWindowRole;
 pub use i_slint_core::window::WindowInner;
 
 /// Simulate a mouse click at `(x, y)` and release after a while at the same position

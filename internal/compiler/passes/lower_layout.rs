@@ -2370,6 +2370,10 @@ pub fn check_popup_layout(component: &Rc<Component>) {
 }
 
 fn adjust_window_layout(component: &Rc<Component>, prop: &'static str) {
+    // A Dialog declared within another component keeps the size its base component sets.
+    if component.root_element.borrow().binding(prop).is_none() {
+        return;
+    }
     let new_prop = crate::layout::create_new_prop(
         &component.root_element,
         format_smolstr!("fixed-{prop}"),

@@ -1,0 +1,47 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//edition: 1.19
+
+// cSpell: ignore mainwidget
+// Before edition 1.20, a Dialog inside another component that nothing shows is laid out in place.
+
+import { StandardButton } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 300px;
+
+    Dialog {
+        padding: 8px;
+
+        mainwidget := Rectangle {
+            preferred-width: 200px;
+            preferred-height: 100px;
+        }
+        cancel-button := StandardButton { kind: cancel; }
+        ok-button := StandardButton { kind: ok; }
+    }
+
+    property <length> buttons_y: mainwidget.y + mainwidget.height + 8px;
+    out property <bool> test: mainwidget.x == 8px && ok-button.y == buttons_y
+        && cancel-button.y == buttons_y && ok-button.width > 0 && cancel-button.x != ok-button.x;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/

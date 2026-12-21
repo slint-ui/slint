@@ -428,8 +428,9 @@ mod visitor {
 
         for p in sub_windows {
             let sub_window_scope = EvaluationScope::SubComponent(p.item_tree.root, None);
-            let SubWindowKind::Popup { position, .. } = &mut p.kind;
-            visit_expression(position.get_mut(), &sub_window_scope, state, visitor);
+            if let SubWindowKind::Popup { position, .. } = &mut p.kind {
+                visit_expression(position.get_mut(), &sub_window_scope, state, visitor);
+            }
             visit_tree_node_z_properties(&mut p.item_tree.tree, &sub_window_scope, state, visitor);
         }
         for t in timers {
