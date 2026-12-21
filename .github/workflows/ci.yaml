@@ -319,6 +319,7 @@ jobs:
             QT_QPA_PLATFORM: offscreen
             SLINT_EMIT_DEBUG_INFO: 1
         strategy:
+            fail-fast: false
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
                     && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.96"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
