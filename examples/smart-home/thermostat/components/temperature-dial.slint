@@ -18,6 +18,8 @@ export component TemperatureDial inherits Rectangle {
     inner-shadow-offset-y: 3px;
 
     Rectangle {
+        x: 12px;
+        y: 12px;
         width: 296px;
         height: 296px;
         border-radius: 148px;
@@ -29,34 +31,35 @@ export component TemperatureDial inherits Rectangle {
         inner-shadow-blur: 9px;
         inner-shadow-offset-y: 5px;
 
-        VerticalLayout {
-            alignment: center;
-            spacing: 6px;
+        Text {
+            x: 0px;
+            y: 77.5px;
+            width: 296px;
+            height: 99px;
+            text: "\{root.temperature.to-fixed(1)}°";
+            font-size: 84px;
+            font-weight: 600;
+            color: #32302e;
+            horizontal-alignment: center;
+        }
 
-            Text {
-                text: "\{root.temperature.to-fixed(1)}°";
-                font-size: 84px;
-                font-weight: 600;
-                color: #32302e;
-                horizontal-alignment: center;
-            }
+        if root.heating: Image {
+            x: status.x - 7px - self.width;
+            y: 184.5px;
+            width: 24px;
+            height: 32px;
+            source: @image-url("../icons/flame.svg");
+        }
 
-            HorizontalLayout {
-                height: 36px;
-                alignment: center;
-                spacing: 7px;
-
-                if root.heating: Image {
-                    source: @image-url("../icons/flame.svg");
-                    width: 24px;
-                }
-                Text {
-                    text: root.heating ? "Heating" : "Idle";
-                    font-size: 24px;
-                    color: #403832;
-                    vertical-alignment: center;
-                }
-            }
+        status := Text {
+            x: (parent.width - self.width + (root.heating ? 31px : 0px)) / 2;
+            y: 182.5px;
+            width: self.preferred-width;
+            height: 36px;
+            text: root.heating ? "Heating" : "Idle";
+            font-size: 24px;
+            color: #403832;
+            vertical-alignment: center;
         }
     }
 }
