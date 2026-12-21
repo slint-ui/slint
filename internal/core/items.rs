@@ -1659,8 +1659,8 @@ impl Item for ContextMenu {
     fn key_event(
         self: Pin<&Self>,
         event: &InternalKeyEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
     ) -> KeyEventResult {
         if !self.enabled() {
             return KeyEventResult::EventIgnored;
@@ -1679,7 +1679,22 @@ impl Item for ContextMenu {
         }
 
         if event.event_type == KeyEventType::KeyPressed && is_menu_key(event) {
-            self.show.call(&(Default::default(),));
+            let mut position = LogicalPoint::default();
+            let focus_item =
+                WindowInner::from_pub(window_adapter.window()).focus_item.borrow().upgrade();
+            if let Some(item) = focus_item
+                && let Some(text_input) = item.downcast::<TextInput>()
+            {
+                let caret = text_input.as_pin_ref().cursor_rect(window_adapter, &item);
+                let below_caret =
+                    item.geometry().origin + euclid::vec2(caret.min_x(), caret.max_y());
+                let bottom_right = self_rc.geometry().size.to_vector().to_point();
+                // The text input may be scrolled out of view
+                position = item
+                    .map_to_ancestor(below_caret, self_rc)
+                    .clamp(LogicalPoint::default(), bottom_right);
+            }
+            self.show.call(&(LogicalPosition::from_euclid(position),));
             KeyEventResult::EventAccepted
         } else {
             KeyEventResult::EventIgnored
@@ -2089,7 +2104,7 @@ declare_item_vtable! {
 macro_rules! declare_enums {
     ($( $(#[$enum_doc:meta])* $vis:vis enum $Name:ident { $( $(#[$value_doc:meta])* $Value:ident,)* })*) => {
         $(
-            #[derive(Copy, Clone, Debug, PartialEq, Eq, strum::EnumString, strum::Display, Hash)]
+            #[derive(Copy, Clone, Debug, PartialEq, Eq, strum::EnumString, strum::Display, Hash, i_slint_core_macros::BuiltinSince)]
             #[repr(u32)]
             #[strum(serialize_all = "kebab-case")]
             $(#[$enum_doc])*
@@ -2336,7 +2351,7 @@ macro_rules! declare_builtin_structs {
         }
     )*) => {
         $(
-            #[derive(Clone, Debug, PartialEq)]
+            #[derive(Clone, Debug, PartialEq, i_slint_core_macros::BuiltinSince)]
             #[repr(C)]
             $(#[$struct_attr])*
             pub struct $Name {

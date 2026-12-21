@@ -39,8 +39,13 @@ Slint's input system handles mouse, touch, keyboard events and focus management.
   with a position, a delta and a `TouchPhase`
 - `Exit`, when the pointer leaves the item
 
+`Pressed`, `Released`, `Moved` and `Wheel` also carry the time the input device sampled them, when the backend knows it.
+`Flickable` measures fling speed with these times, since events can queue up before the runtime processes them.
+
 A backend dispatches a `BackendMouseEvent`: the same variants without `DragMove` and `Drop`,
 so that `WindowEvent` stays `Send` and `Sync`.
+The sample time travels beside it in `InternalEvent::Mouse`,
+because C++ passes `BackendMouseEvent` across the FFI, and `Option<Instant>` has no C layout.
 
 ### Click Counting
 
