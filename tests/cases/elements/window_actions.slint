@@ -249,7 +249,7 @@ child.hide().unwrap(); // This drops the parent relationship
 assert!(parent.window().is_visible());
 child.show().unwrap();
 parent.hide().unwrap();
-assert!(child.window().is_visible(), "The parent was dropped during the hide");
+assert!(child.window().is_visible(), "child.hide() cleared the parent link, so hiding the parent leaves the child shown");
 child.hide().unwrap();
 let parent = TestCase::new().unwrap();
 child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
