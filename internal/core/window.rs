@@ -773,20 +773,6 @@ impl SubWindow {
     }
 }
 
-/// Appends the sub-windows in `children` and the in-window sub-windows below them to
-/// `sub_windows`, in z-order.
-fn collect_sub_windows(children: &RefCell<Vec<ChildWindow>>, sub_windows: &mut Vec<ChildWindow>) {
-    let children = children.borrow().clone();
-    for child in children {
-        if child.sub_window_id().is_some() {
-            sub_windows.push(child.clone());
-        }
-        if let ChildWindow::Embedded(window) = &child {
-            collect_sub_windows(&window.children, sub_windows);
-        }
-    }
-}
-
 /// Appends the native windows in `children` and below its in-window popups to `natives`.
 fn collect_native_children(
     children: &RefCell<Vec<ChildWindow>>,
@@ -994,9 +980,10 @@ impl Drop for WindowInner {
         if let Some(parent) = self.parent.get_mut().take() {
             let this = self.window_adapter_weak.as_ptr();
             let parent = WindowInner::from_pub(parent.window());
-            let removed = remove_child(&parent.children, &|c| {
-                matches!(c, ChildWindow::Native(wa) if core::ptr::addr_eq(wa.as_ptr(), this))
-            });
+            let removed = remove_child(
+                &parent.children,
+                &|c| matches!(c, ChildWindow::Native(wa) if core::ptr::addr_eq(wa.as_ptr(), this)),
+            );
             if removed.is_some() && self.role.get_mut().sub_window().is_some() {
                 parent.bump_sub_windows_generation();
             }
@@ -1238,13 +1225,25 @@ impl WindowInner {
         self.find_sub_window_entry(id).as_ref().and_then(SubWindow::new)
     }
 
-    /// Returns the sub-window whose content is `item_tree`.
-    pub fn find_sub_window_by_item_tree(&self, item_tree: &ItemTreeRc) -> Option<SubWindow> {
-        self.find_sub_window_entry_by_item_tree(item_tree).as_ref().and_then(SubWindow::new)
-    }
-
     /// Like [`Self::sub_windows`], but the entries of the window tree, which keep the sub-windows.
     fn sub_window_entries(&self) -> Vec<ChildWindow> {
+        /// Appends the sub-windows in `children` and the in-window sub-windows below them to
+        /// `sub_windows`, in z-order.
+        fn collect_sub_windows(
+            children: &RefCell<Vec<ChildWindow>>,
+            sub_windows: &mut Vec<ChildWindow>,
+        ) {
+            let children = children.borrow().clone();
+            for child in children {
+                if child.sub_window_id().is_some() {
+                    sub_windows.push(child.clone());
+                }
+                if let ChildWindow::Embedded(window) = &child {
+                    collect_sub_windows(&window.children, sub_windows);
+                }
+            }
+        }
+
         let mut sub_windows = Vec::new();
         collect_sub_windows(&self.children, &mut sub_windows);
         // A sub-window is above every one opened before it, also in other branches of the tree.
