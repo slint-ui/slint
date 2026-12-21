@@ -1,11 +1,12 @@
  // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { TimePickerPopup, Time, Button } from "std-widgets.slint";
+import { TimePickerDialog, TimePickerPopup, Time, Button } from "std-widgets.slint";
 export { Time }
 
 export component TestCase inherits Window {
     in-out property <bool> timepicker-created;
+    in-out property <bool> timepicker-dialog-created;
 
     width: 600px;
     height: 600px;
@@ -26,6 +27,18 @@ export component TestCase inherits Window {
 
     b := Button {
         clicked => { t.show(); }
+    }
+
+    td := TimePickerDialog {
+        time: root.time;
+
+        init => {
+            root.timepicker-dialog-created = true;
+        }
+    }
+
+    bd := Button {
+        clicked => { td.show-modal(WindowModality.window-modal); }
     }
 
     in property <Time> time;
@@ -60,6 +73,16 @@ assert_eq!(ok.len(), 1);
 assert!(ok[0].size().width > 0.);
 ok[0].invoke_accessible_default_action();
 assert_eq!(instance.get_result_time(), Time{ hour: 8, minute: 45, ..Default::default()});
+```
+
+```rust
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+assert_eq!(instance.get_timepicker_dialog_created(), false);
+
+let button = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::bd").next().unwrap();
+button.invoke_accessible_default_action();
+assert_eq!(instance.get_timepicker_dialog_created(), true);
 ```
 
 ```rust

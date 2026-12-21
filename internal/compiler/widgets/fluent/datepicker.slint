@@ -12,6 +12,88 @@ import { DatePickerPopupInterface } from "../common/std-widget-interfaces.slint"
 import { Date, DatePickerBase } from "../common/datepicker_base.slint";
 export { Date }
 
+component StyledDatePickerBase inherits DatePickerBase {
+    style: {
+          border-brush: FluentPalette.border,
+          vertical-spacing: 8px,
+          horizontal-spacing: 4px,
+          calendar-style: {
+              spacing: 8px,
+              delegate-style: {
+                  font-size: FluentFontSettings.body-strong.font-size,
+                  font-weight: FluentFontSettings.body-strong.font-weight,
+                  foreground: FluentPalette.foreground,
+                  state-brush: FluentPalette.state,
+                  background-selected: FluentPalette.accent-background,
+                  foreground-selected: FluentPalette.accent-foreground,
+                  state-brush-selected: FluentPalette.state-secondary,
+                  border-color-today: FluentPalette.accent-background,
+                  foreground-today: FluentPalette.accent-background,
+                  state-brush-today: FluentPalette.state,
+              }
+          },
+          icon-button-style: {
+              foreground: FluentPalette.foreground,
+              state-brush: FluentPalette.state,
+              icon-size: 12px,
+          },
+          current-day-style: {
+              font-size: FluentFontSettings.title.font-size,
+              font-weight: FluentFontSettings.title.font-weight,
+              foreground: FluentPalette.foreground,
+          },
+          title-style: {
+              foreground: FluentPalette.foreground,
+          },
+          previous-icon: Icons.arrow-back,
+          next-icon: Icons.arrow-forward,
+          drop-down-icon: Icons.dropdown,
+          input-icon: Icons.edit,
+          calendar-icon: Icons.calendar,
+          selection-button-style: {
+              foreground: FluentPalette.foreground,
+              state-brush: FluentPalette.state,
+              icon-size: 8px,
+          }
+    };
+}
+
+export component DatePickerDialog inherits Dialog {
+    implement DatePickerPopupInterface <=> self;
+
+    title: @tr("Select date");
+    in property <Date> date <=> base.date;
+
+    callback canceled();
+    callback accepted(date: Date);
+
+    padding: 8px;
+    no-frame: true;
+
+    base := StyledDatePickerBase {
+        title: root.title;
+    }
+
+    StandardButton {
+        kind: cancel;
+
+        clicked => {
+            root.canceled();
+            root.hide();
+        }
+    }
+
+    StandardButton {
+        enabled: base.ok-enabled();
+        kind: ok;
+
+        clicked => {
+            root.accepted(base.get-current-date());
+            root.hide();
+        }
+    }
+}
+
 export component DatePickerPopup inherits PopupWindow {
     implement DatePickerPopupInterface <=> self;
 
@@ -34,51 +116,8 @@ export component DatePickerPopup inherits PopupWindow {
     dialog := DialogLayout {
         padding: 8px;
 
-        base := DatePickerBase {
+        base := StyledDatePickerBase {
             title: root.title;
-            style: {
-                  border-brush: FluentPalette.border,
-                  vertical-spacing: 8px,
-                  horizontal-spacing: 4px,
-                  calendar-style: {
-                      spacing: 8px,
-                      delegate-style: {
-                          font-size: FluentFontSettings.body-strong.font-size,
-                          font-weight: FluentFontSettings.body-strong.font-weight,
-                          foreground: FluentPalette.foreground,
-                          state-brush: FluentPalette.state,
-                          background-selected: FluentPalette.accent-background,
-                          foreground-selected: FluentPalette.accent-foreground,
-                          state-brush-selected: FluentPalette.state-secondary,
-                          border-color-today: FluentPalette.accent-background,
-                          foreground-today: FluentPalette.accent-background,
-                          state-brush-today: FluentPalette.state,
-                      }
-                  },
-                  icon-button-style: {
-                      foreground: FluentPalette.foreground,
-                      state-brush: FluentPalette.state,
-                      icon-size: 12px,
-                  },
-                  current-day-style: {
-                      font-size: FluentFontSettings.title.font-size,
-                      font-weight: FluentFontSettings.title.font-weight,
-                      foreground: FluentPalette.foreground,
-                  },
-                  title-style: {
-                      foreground: FluentPalette.foreground,
-                  },
-                  previous-icon: Icons.arrow-back,
-                  next-icon: Icons.arrow-forward,
-                  drop-down-icon: Icons.dropdown,
-                  input-icon: Icons.edit,
-                  calendar-icon: Icons.calendar,
-                  selection-button-style: {
-                      foreground: FluentPalette.foreground,
-                      state-brush: FluentPalette.state,
-                      icon-size: 8px,
-                  }
-            };
         }
 
         StandardButton {
