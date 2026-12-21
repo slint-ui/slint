@@ -11,14 +11,101 @@ import { DatePickerPopupInterface } from "../common/std-widget-interfaces.slint"
 import { Date, DatePickerBase } from "../common/datepicker_base.slint";
 export { Date }
 
+component StyledDatePickerBase inherits DatePickerBase {
+    property <brush> state: Palette.color-scheme == ColorScheme.dark ? #ffffff : #000000;
+    property <brush> state-secondary: Palette.color-scheme == ColorScheme.dark ? #000000 : #ffffff;
+
+    style: {
+          border-brush: Palette.border,
+          vertical-spacing: 8px,
+          horizontal-spacing: 4px,
+          calendar-style: {
+              spacing: 8px,
+              delegate-style: {
+                  font-size: 14px,
+                  font-weight: FontWeight.medium,
+                  foreground: Palette.foreground,
+                  state-brush: root.state,
+                  background-selected: Palette.accent-background,
+                  foreground-selected: Palette.accent-foreground,
+                  state-brush-selected: root.state-secondary,
+                  border-color-today: Palette.accent-background,
+                  foreground-today: Palette.accent-background,
+                  state-brush-today: root.state,
+              }
+          },
+          icon-button-style: {
+              foreground: Palette.foreground,
+              state-brush: root.state,
+              icon-size: 12px,
+          },
+          current-day-style: {
+              foreground: Palette.foreground,
+              font-weight: FontWeight.light,
+              font-size: 28px,
+          },
+          title-style: {
+            font-size: 14px,
+            font-weight: FontWeight.medium,
+            foreground: Palette.foreground,
+          },
+          previous-icon: @image-url("./_arrow_back.svg"),
+          next-icon: @image-url("./_arrow_forward.svg"),
+          drop-down-icon: @image-url("./_dropdown.svg"),
+          input-icon: @image-url("./_edit.svg"),
+          calendar-icon: @image-url("./_calendar.svg"),
+          selection-button-style: {
+              foreground: Palette.foreground,
+              state-brush: root.state,
+              icon-size: 8px,
+              font-size: 14px,
+              font-weight: FontWeight.medium
+          }
+    };
+}
+
+export component DatePickerDialog inherits Dialog {
+    implement DatePickerPopupInterface <=> self;
+
+    title: @tr("Select date");
+    in property <Date> date <=> base.date;
+
+    callback canceled();
+    callback accepted(date: Date);
+
+    padding: 8px;
+    no-frame: true;
+    background: Palette.control-background;
+
+    base := StyledDatePickerBase {
+        title: root.title;
+    }
+
+    StandardButton {
+        kind: cancel;
+
+        clicked => {
+            root.canceled();
+            root.hide();
+        }
+    }
+
+    StandardButton {
+        enabled: base.ok-enabled();
+        kind: ok;
+
+        clicked => {
+            root.accepted(base.get-current-date());
+            root.hide();
+        }
+    }
+}
+
 export component DatePickerPopup inherits PopupWindow  {
     implement DatePickerPopupInterface <=> self;
 
     in property <string> title: @tr("Select date");
     in property <Date> date <=> base.date;
-
-    property <brush> state: Palette.color-scheme == ColorScheme.dark ? #ffffff : #000000;
-    property <brush> state-secondary: Palette.color-scheme == ColorScheme.dark ? #000000 : #ffffff;
 
     callback canceled();
     callback accepted(date: Date);
@@ -38,55 +125,8 @@ export component DatePickerPopup inherits PopupWindow  {
     dialog := DialogLayout {
         padding: 8px;
 
-        base := DatePickerBase {
+        base := StyledDatePickerBase {
             title: root.title;
-            style: {
-                  border-brush: Palette.border,
-                  vertical-spacing: 8px,
-                  horizontal-spacing: 4px,
-                  calendar-style: {
-                      spacing: 8px,
-                      delegate-style: {
-                          font-size: 14px,
-                          font-weight: FontWeight.medium,
-                          foreground: Palette.foreground,
-                          state-brush: root.state,
-                          background-selected: Palette.accent-background,
-                          foreground-selected: Palette.accent-foreground,
-                          state-brush-selected: root.state-secondary,
-                          border-color-today: Palette.accent-background,
-                          foreground-today: Palette.accent-background,
-                          state-brush-today: root.state,
-                      }
-                  },
-                  icon-button-style: {
-                      foreground: Palette.foreground,
-                      state-brush: root.state,
-                      icon-size: 12px,
-                  },
-                  current-day-style: {
-                      foreground: Palette.foreground,
-                      font-weight: FontWeight.light,
-                      font-size: 28px,
-                  },
-                  title-style: {
-                    font-size: 14px,
-                    font-weight: FontWeight.medium,
-                    foreground: Palette.foreground,
-                  },
-                  previous-icon: @image-url("./_arrow_back.svg"),
-                  next-icon: @image-url("./_arrow_forward.svg"),
-                  drop-down-icon: @image-url("./_dropdown.svg"),
-                  input-icon: @image-url("./_edit.svg"),
-                  calendar-icon: @image-url("./_calendar.svg"),
-                  selection-button-style: {
-                      foreground: Palette.foreground,
-                      state-brush: root.state,
-                      icon-size: 8px,
-                      font-size: 14px,
-                      font-weight: FontWeight.medium
-                  }
-            };
         }
 
         StandardButton {

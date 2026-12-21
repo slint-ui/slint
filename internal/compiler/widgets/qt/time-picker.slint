@@ -12,6 +12,99 @@ import { TimePickerPopupInterface } from "../common/std-widget-interfaces.slint"
 
 export { Time }
 
+component StyledTimePickerBase inherits TimePickerBase {
+    style: {
+        foreground: Palette.foreground,
+        vertical-spacing: 8px,
+        horizontal-spacing: 4px,
+        clock-style: {
+            background: Palette.alternate-background,
+            foreground: Palette.accent-background,
+            time-selector-style: {
+                foreground: Palette.foreground,
+                foreground-selected: Palette.accent-foreground,
+                font-size: 12pt * 1rem / 16pt,
+                font-weight: FontWeight.normal
+            }
+        },
+        input-style: {
+            background: Palette.alternate-background,
+            background-selected: Palette.accent-background,
+            foreground: Palette.foreground,
+            foreground-selected: Palette.foreground,
+            border-radius: 8px,
+            font-size: 57pt * 1rem / 16pt,
+            font-weight: FontWeight.normal
+        },
+        period-selector-style: {
+            border-radius: 8px,
+            border-width: 1px,
+            border-brush: Palette.border,
+            item-style: {
+                font-size: 14pt * 1rem / 16pt,
+                font-weight: FontWeight.normal,
+                foreground: Palette.foreground,
+                background-selected: Palette.accent-background,
+                foreground-selected: Palette.accent-foreground
+            }
+        },
+        title-style: {
+            font-size: 12pt * 1rem / 16pt,
+            font-weight: FontWeight.light,
+            foreground: Palette.foreground,
+        },
+    };
+}
+
+export component TimePickerDialog inherits Dialog {
+    implement TimePickerPopupInterface <=> self;
+
+    in property <bool> use-24-hour-format <=> base.use-24-hour-format;
+    title: @tr("Select time");
+    in property <Time> time <=> base.time;
+
+    callback canceled();
+    callback accepted(/* current-time */ Time);
+
+    padding: 8px;
+    no-frame: true;
+    background: Palette.control-background;
+
+    base := StyledTimePickerBase {
+        title: root.title;
+    }
+
+    Button {
+        icon: base.selection-mode ? Icons.keyboard : Icons.clock;
+        colorize-icon: true;
+        accessible-label: @tr("Toggle input picker");
+        dialog-button-role: action;
+
+        clicked => {
+            base.selection-mode = !base.selection-mode;
+        }
+    }
+
+    StandardButton {
+        kind: cancel;
+
+        clicked => {
+            root.canceled();
+            root.hide();
+        }
+    }
+
+    StandardButton {
+        enabled: base.ok-enabled();
+        kind: ok;
+
+        clicked => {
+            root.accepted(base.get-current-time());
+            root.hide();
+        }
+    }
+}
+
 export component TimePickerPopup inherits PopupWindow {
     implement TimePickerPopupInterface <=> self;
 
@@ -37,49 +130,8 @@ export component TimePickerPopup inherits PopupWindow {
     dialog := DialogLayout {
         padding: 8px;
 
-        base := TimePickerBase {
+        base := StyledTimePickerBase {
             title: root.title;
-            style: {
-                foreground: Palette.foreground,
-                vertical-spacing: 8px,
-                horizontal-spacing: 4px,
-                clock-style: {
-                    background: Palette.alternate-background,
-                    foreground: Palette.accent-background,
-                    time-selector-style: {
-                        foreground: Palette.foreground,
-                        foreground-selected: Palette.accent-foreground,
-                        font-size: 12pt * 1rem / 16pt,
-                        font-weight: FontWeight.normal
-                    }
-                },
-                input-style: {
-                    background: Palette.alternate-background,
-                    background-selected: Palette.accent-background,
-                    foreground: Palette.foreground,
-                    foreground-selected: Palette.foreground,
-                    border-radius: 8px,
-                    font-size: 57pt * 1rem / 16pt,
-                    font-weight: FontWeight.normal
-                },
-                period-selector-style: {
-                    border-radius: 8px,
-                    border-width: 1px,
-                    border-brush: Palette.border,
-                    item-style: {
-                        font-size: 14pt * 1rem / 16pt,
-                        font-weight: FontWeight.normal,
-                        foreground: Palette.foreground,
-                        background-selected: Palette.accent-background,
-                        foreground-selected: Palette.accent-foreground
-                    }
-                },
-                title-style: {
-                    font-size: 12pt * 1rem / 16pt,
-                    font-weight: FontWeight.light,
-                    foreground: Palette.foreground,
-                },
-            };
         }
 
         Button {
