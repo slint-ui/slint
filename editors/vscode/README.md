@@ -88,7 +88,7 @@ code --install-extension slint-*.vsix
 4. Reload your VS code windows
 
 To try the bundled Slint tools, open a Slint project in desktop VS Code with Copilot Chat enabled.
-Run `MCP: List Servers` and look for `slint-docs` and `slint-preview`.
+Run `MCP: List Servers` and look for `slint-docs`, `slint-account`, and `slint-preview`.
 In an agent chat, ask “Use the Slint tools to check this file and show its interactive preview.”
 The checker runs locally and returns a PNG.
 The interactive view downloads the browser interpreter on first use.
