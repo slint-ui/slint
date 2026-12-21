@@ -260,6 +260,12 @@ export function activate(context: vscode.ExtensionContext) {
                         undefined,
                         version,
                     ),
+                    new McpHttpServerDefinition(
+                        "slint-account",
+                        vscode.Uri.parse("https://account.slint.dev/mcp"),
+                        undefined,
+                        version,
+                    ),
                     new McpStdioServerDefinition(
                         "slint-preview",
                         process.execPath,
