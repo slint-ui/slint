@@ -139,6 +139,7 @@ jobs:
                   version: "6.2.2"
                   setup-python: false
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             - name: Setup headless display
               if: runner.os != 'macOS'
               uses: pyvista/setup-headless-display-action@v5
