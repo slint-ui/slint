@@ -13,6 +13,13 @@
   "mcpServers": {
     "slint-docs": {
       "url": "https://docs.slint.dev/mcp"
+    },
+    "slint-account": {
+      "url": "https://account.slint.dev/mcp",
+      "auth": {
+        "CLIENT_ID": "slint-cursor",
+        "scopes": ["billing:read", "seats:read", "purchases:prepare", "offline_access"]
+      }
     }
   }
 }

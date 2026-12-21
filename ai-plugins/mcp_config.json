@@ -2,6 +2,9 @@
   "mcpServers": {
     "slint-docs": {
       "serverUrl": "https://docs.slint.dev/mcp"
+    },
+    "slint-account": {
+      "serverUrl": "https://account.slint.dev/mcp"
     }
   }
 }

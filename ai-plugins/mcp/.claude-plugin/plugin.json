@@ -26,6 +26,10 @@
       "type": "http",
       "url": "https://docs.slint.dev/mcp"
     },
+    "slint-account": {
+      "type": "http",
+      "url": "https://account.slint.dev/mcp"
+    },
     "slint-preview": {
       "command": "node",
       "args": [
