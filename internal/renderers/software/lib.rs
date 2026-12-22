@@ -573,27 +573,38 @@ impl SoftwareRenderer {
     fn render_buffer_impl(
         &self,
         buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+        scrollable: bool,
     ) -> PhysicalRegion {
         let pixels_per_line = buffer.line_slice(0).len();
         let num_lines = buffer.num_lines();
-        self.render_frame(pixels_per_line, num_lines, |scale_factor| BufferRasterizer {
-            buffer,
-            dirty_range_cache: Vec::new(),
-            dirty_region: Default::default(),
-            scale_factor,
-            clips: Vec::new(),
-        })
+        self.render_frame(
+            pixels_per_line,
+            num_lines,
+            |scale_factor| BufferRasterizer {
+                buffer,
+                dirty_range_cache: Vec::new(),
+                dirty_region: Default::default(),
+                scale_factor,
+                clips: Vec::new(),
+            },
+            scrollable,
+        )
         .map(|(r, _)| r)
         .unwrap_or_default()
     }
 
     /// Walks the window's items into the sink that `sink` creates for the scale factor.
     /// Returns the dirty region and the sink, or `None` when there's nothing to draw.
+    ///
+    /// With `scrollable`, the frame may scroll the target buffer instead of drawing a large
+    /// `Flickable` that moved again, by a [`RasterCommand::ScrollTargetBuffer`].
+    /// That needs [`RepaintBufferType::ReusedBuffer`].
     fn render_frame<S: RasterCommandSink>(
         &self,
         pixels_per_line: usize,
         num_lines: usize,
         sink: impl FnOnce(ScaleFactor) -> S,
+        #[cfg_attr(not(feature = "experimental"), allow(unused_variables))] scrollable: bool,
     ) -> Option<(PhysicalRegion, S)> {
         let buffer_pixel_count = num_lines * pixels_per_line;
 
@@ -648,6 +659,15 @@ impl SoftwareRenderer {
             &self.item_image_cache,
         );
         let mut renderer = self.partial_rendering_state.create_partial_renderer(buffer_renderer);
+        #[cfg(feature = "experimental")]
+        if scrollable && self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer {
+            // The buffer scrolls along its lines, which a rotation by 90° makes the window's columns.
+            renderer.scroll_axis = Some(if rotation.is_transpose() {
+                i_slint_core::items::Orientation::Horizontal
+            } else {
+                i_slint_core::items::Orientation::Vertical
+            });
+        }
         let window_adapter = renderer.window_adapter.clone();
 
         let dirty_region = window_inner
@@ -662,6 +682,10 @@ impl SoftwareRenderer {
                     size,
                 );
 
+                #[cfg(feature = "experimental")]
+                if let Some(delta) = renderer.scroll.take() {
+                    renderer.actual_renderer.scroll_target_buffer(delta);
+                }
                 renderer.actual_renderer.push_background(&background, &dirty_region);
 
                 let partial = self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer;
@@ -1653,6 +1677,13 @@ enum RasterCommand {
         paint: Paint,
         style: path::StrokeStyle,
     },
+    /// Scrolls the pixels in the target buffer, which the commands after it draw on.
+    /// It comes before all the other commands of a frame.
+    #[cfg_attr(not(feature = "experimental"), allow(dead_code))]
+    ScrollTargetBuffer {
+        axis: i_slint_core::items::Orientation,
+        physical_px: i32,
+    },
 }
 
 /// Receives the commands of a frame, to rasterize them now or later.
@@ -2159,6 +2190,10 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                     self.buffer,
                 );
             }
+            #[cfg(feature = "experimental")]
+            ScrollTargetBuffer { axis, physical_px } => self.buffer.scroll(*axis, *physical_px),
+            #[cfg(not(feature = "experimental"))]
+            ScrollTargetBuffer { .. } => {}
         }
     }
 
@@ -2535,6 +2570,8 @@ impl RasterCommandSink for ScanlineRasterCommands {
                 );
                 return;
             }
+            // A frame rendered by line doesn't scroll.
+            ScrollTargetBuffer { .. } => return,
         };
         if !geometry.is_empty() {
             self.push_item(geometry, scanline_command, rounded_clips, own_clip);
@@ -2607,6 +2644,27 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             }
             _ => image.render_to_buffer(Some(target_size)),
         }
+    }
+
+    /// Scrolls the target buffer by `delta` window pixels along the axis that the buffer scrolls
+    /// along: its lines, in the window's rows, or in its columns if it's rotated by 90°.
+    #[cfg(feature = "experimental")]
+    fn scroll_target_buffer(&mut self, delta: euclid::default::Vector2D<i32>) {
+        let rotation = self.rotation.orientation;
+        let physical_px = if rotation.is_transpose() {
+            if rotation.mirror_width() { -delta.x } else { delta.x }
+        } else if rotation.mirror_height() {
+            -delta.y
+        } else {
+            delta.y
+        };
+        self.raster_commands.push(
+            RasterCommand::ScrollTargetBuffer {
+                axis: i_slint_core::items::Orientation::Vertical,
+                physical_px,
+            },
+            &[],
+        );
     }
 
     fn push_background(&mut self, background: &Brush, dirty_region: &PhysicalRegion) {

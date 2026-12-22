@@ -315,7 +315,7 @@ impl SoftwareRenderer {
     /// Returns the physical dirty region for this frame, excluding the extra_draw_region,
     /// in the window frame of reference. It is affected by the screen rotation.
     pub fn render(&self, buffer: &mut [impl TargetPixel], pixel_stride: usize) -> PhysicalRegion {
-        self.render_buffer_impl(&mut TargetPixelSlice { data: buffer, pixel_stride })
+        self.render_buffer_impl(&mut TargetPixelSlice { data: buffer, pixel_stride }, false)
     }
 
     /// Render the window to the given frame buffer.
@@ -328,30 +328,49 @@ impl SoftwareRenderer {
     /// The buffer's line slices need to be wide enough to if the `width` of the screen and the line count the `height`,
     /// or the `height` and `width` swapped if the screen is rotated by 90°.
     ///
+    /// With `scrollable`, the buffer scrolls instead of the renderer drawing a large `Flickable`
+    /// again when it moves, see [`TargetPixelBuffer::scroll`].
+    /// That needs [`RepaintBufferType::ReusedBuffer`] or [`RepaintBufferType::SwappedBuffers`],
+    /// and a buffer that implements it.
+    ///
     /// Returns the physical dirty region for this frame, excluding the extra_draw_region,
     /// in the window frame of reference. It is affected by the screen rotation.
     #[cfg(feature = "experimental")]
-    pub fn render_into_buffer(&self, buffer: &mut impl TargetPixelBuffer) -> PhysicalRegion {
-        self.render_buffer_impl(buffer)
+    pub fn render_into_buffer(
+        &self,
+        buffer: &mut impl TargetPixelBuffer,
+        scrollable: bool,
+    ) -> PhysicalRegion {
+        self.render_buffer_impl(buffer, scrollable)
     }
 
     /// Records the window's next frame, like [`Self::render`] renders it,
     /// to rasterize later with [`RecordedRasterCommands::rasterize`],
     /// into a buffer of `num_lines` lines of `pixels_per_line` pixels.
     ///
+    /// With `scrollable`, the frame scrolls the buffer instead of drawing a large `Flickable`
+    /// again when it moves, see [`SoftwareRenderer::render_into_buffer`].
+    ///
     /// Rasterize every recording: recording marks the changed areas as clean,
     /// so a recording dropped without rasterizing loses that frame's changes.
     ///
     /// Only available on targets with atomic pointers.
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
-    pub fn record_frame(&self, pixels_per_line: usize, num_lines: usize) -> RecordedRasterCommands {
+    pub fn record_frame(
+        &self,
+        pixels_per_line: usize,
+        num_lines: usize,
+        scrollable: bool,
+    ) -> RecordedRasterCommands {
         let recorder = |scale_factor| RecordedRasterCommands {
             scale_factor,
             pixels_per_line,
             num_lines,
             ..Default::default()
         };
-        self.render_frame(pixels_per_line, num_lines, recorder).map(|(_, r)| r).unwrap_or_default()
+        self.render_frame(pixels_per_line, num_lines, recorder, scrollable)
+            .map(|(_, r)| r)
+            .unwrap_or_default()
     }
 
     /// Render the window, line by line, into the line buffer provided by the [`LineBufferProvider`].

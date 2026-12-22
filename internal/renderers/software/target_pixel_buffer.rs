@@ -255,4 +255,21 @@ pub trait TargetPixelBuffer {
     fn draw_texture(&mut self, _: &DrawTextureArgs, _clip: &PhysicalRegion) -> bool {
         false
     }
+
+    /// Scrolls the pixels in the buffer, which the renderer then doesn't draw again.
+    /// The renderer calls it only for a frame that was rendered with `scrollable`.
+    ///
+    /// A buffer that scrolls holds exactly the lines of the window.
+    /// A scroll moves the line that the window starts at, and the lines wrap around:
+    /// the lines that scroll out at one end are the lines that the renderer draws at the other.
+    /// [`Self::line_slice`] takes the window's line numbers.
+    /// With [`RepaintBufferType::SwappedBuffers`](crate::RepaintBufferType::SwappedBuffers),
+    /// each buffer starts a frame at the line that the other buffer's previous frame ended at.
+    ///
+    /// Moves the pixels by `physical_px` lines along `axis`, which is always
+    /// [`Orientation::Vertical`](i_slint_core::items::Orientation::Vertical), the lines of the
+    /// buffer. A negative value moves them towards the first line, and the distance is less than
+    /// the number of lines.
+    #[cfg(feature = "experimental")]
+    fn scroll(&mut self, _axis: i_slint_core::items::Orientation, _physical_px: i32) {}
 }
