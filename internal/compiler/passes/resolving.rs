@@ -875,49 +875,13 @@ impl Expression {
             return Self::Invalid;
         };
 
-        if s.is_empty() {
-            return Expression::ImageReference {
-                resource_ref: ImageReference::None,
-                source_location: Some(node.to_source_location()),
-                nine_slice: None,
-            };
-        }
-
-        let resource_ref = if s.starts_with("data:") {
-            ImageReference::DataUri(s)
-        } else {
-            let is_absolute = crate::source_path::is_absolute(&s);
-            if let Some(error) = ctx
-                .type_loader
-                .and_then(|loader| loader.library_import_error(Some(node.source_file.path()), &s))
-            {
-                ctx.diag.push_error(error, &node);
-                return Self::Invalid;
-            }
-            let resolved = ctx
-                .type_loader
-                .filter(|_| !is_absolute)
-                .and_then(|loader| loader.resolve_import_path(Some(&(*node).clone().into()), &s));
-            let path = match resolved {
-                Some(path) => path,
-                None => {
-                    node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
-                }
-            };
-            ImageReference::Source { path, header: None }
+        let is_empty = s.is_empty();
+        let mut image = Self::resolve_image_url(s, &node, ctx);
+        let Expression::ImageReference { nine_slice: image_nine_slice, .. } = &mut image else {
+            return image;
         };
-
-        // Slint SC decodes the image at compile time, so only a file on disk
-        // can be referenced.
-        #[cfg(feature = "slint-sc")]
-        match &resource_ref {
-            ImageReference::DataUri(_) => {
-                ctx.diag.slint_sc_error("Data URIs in @image-url() are", &node)
-            }
-            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
-                ctx.diag.slint_sc_error("URLs in @image-url() are", &node)
-            }
-            _ => {}
+        if is_empty {
+            return image;
         }
 
         let nine_slice = node
@@ -957,10 +921,62 @@ impl Expression {
             ctx.diag.slint_sc_error("Nine-slice borders in @image-url() are", &node);
         }
 
+        *image_nine_slice = nine_slice;
+        image
+    }
+
+    /// Resolves an image source, without a nine-slice.
+    /// Returns `Expression::Invalid` after reporting an error on `node`.
+    fn resolve_image_url(s: SmolStr, node: &SyntaxNode, ctx: &mut LookupCtx) -> Self {
+        if s.is_empty() {
+            return Expression::ImageReference {
+                resource_ref: ImageReference::None,
+                source_location: Some(node.to_source_location()),
+                nine_slice: None,
+            };
+        }
+
+        let resource_ref = if s.starts_with("data:") {
+            ImageReference::DataUri(s)
+        } else {
+            let is_absolute = crate::source_path::is_absolute(&s);
+            if let Some(error) = ctx
+                .type_loader
+                .and_then(|loader| loader.library_import_error(Some(node.source_file.path()), &s))
+            {
+                ctx.diag.push_error(error, node);
+                return Self::Invalid;
+            }
+            let resolved = ctx
+                .type_loader
+                .filter(|_| !is_absolute)
+                .and_then(|loader| loader.resolve_import_path(Some(&node.clone().into()), &s));
+            let path = match resolved {
+                Some(path) => path,
+                None => {
+                    node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
+                }
+            };
+            ImageReference::Source { path, header: None }
+        };
+
+        // Slint SC decodes the image at compile time, so only a file on disk
+        // can be referenced.
+        #[cfg(feature = "slint-sc")]
+        match &resource_ref {
+            ImageReference::DataUri(_) => {
+                ctx.diag.slint_sc_error("Data URIs in @image-url() are", node)
+            }
+            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
+                ctx.diag.slint_sc_error("URLs in @image-url() are", node)
+            }
+            _ => {}
+        }
+
         Expression::ImageReference {
             resource_ref,
             source_location: Some(node.to_source_location()),
-            nine_slice,
+            nine_slice: None,
         }
     }
 
