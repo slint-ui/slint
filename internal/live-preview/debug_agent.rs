@@ -345,6 +345,7 @@ mod inspect_mode_tests {
                 Rectangle { background: green; }
             }
             public function open-popup() { popup.show(); }
+            public function close-popup() { popup.close(); }
             in property <bool> shown: true;
             if root.shown: Rectangle { x: 85px; y: 0; width: 10px; height: 10px; }
             init => { scope.focus(); }
@@ -353,6 +354,7 @@ mod inspect_mode_tests {
 
     const BELOW: [f32; 4] = [0., 0., 60., 60.];
     const ABOVE: [f32; 4] = [20., 20., 60., 60.];
+    const POPUP: [f32; 4] = [0., 0., 30., 30.];
 
     impl CaptureToEditor {
         fn modes_left(&self) -> usize {
@@ -476,6 +478,10 @@ mod inspect_mode_tests {
             self.agent.inspector.as_ref().unwrap().drawn()
         }
 
+        fn drawn_in_popups(&self) -> Vec<Vec<[f32; 4]>> {
+            self.agent.inspector.as_ref().unwrap().drawn_in_popups()
+        }
+
         /// Returns the rectangle of the element that `handle` refers to.
         fn rect_of(&self, handle: SystemTestHandle) -> [f32; 4] {
             let item = crate::system_testing::item(handle).unwrap();
@@ -575,7 +581,7 @@ mod inspect_mode_tests {
         assert_eq!(preview.recorder.selections().len(), 1);
     }
 
-    /// A click in a native popup selects its element, but the overlay can't draw there.
+    /// A click in a native popup highlights and selects its element there.
     /// A press in the popup doesn't select on a release in the main window.
     #[test]
     fn clicks_select_in_native_popups() {
@@ -592,12 +598,67 @@ mod inspect_mode_tests {
         assert_eq!(selections[0], handle_at(&popup, 10., 10.));
         assert_ne!(selections[0], preview.handle_at(10., 10.));
         assert!(preview.drawn().is_empty());
+        assert_eq!(preview.drawn_in_popups(), [[POPUP]]);
 
         popup.window().dispatch_event(WindowEvent::PointerPressed { position, button });
         preview.release(40., 40.);
         assert_eq!(preview.recorder.selections().len(), 1);
         preview.click(40., 40.);
         assert_eq!(preview.recorder.selections().len(), 2);
+    }
+
+    /// The debugger highlights an element of a native popup in the popup's own window.
+    #[test]
+    fn the_debugger_highlights_in_native_popups() {
+        let mut preview = Preview::new();
+        preview.show();
+        let popup = preview.open_native_popup();
+        let handle = Some(handle_at(&popup, 10., 10.));
+        preview.notify(DebuggerToPreviewNotification::HighlightItem { handle });
+        assert!(preview.drawn().is_empty());
+        assert_eq!(preview.drawn_in_popups(), [[POPUP]]);
+        preview.notify(DebuggerToPreviewNotification::HighlightItem { handle: None });
+        assert_eq!(preview.drawn_in_popups(), [[[0.; 4]; 0]]);
+    }
+
+    /// The pointer can enter a native popup before the main window sees it leave.
+    /// Only leaving the popup clears the highlight there.
+    #[test]
+    fn leaving_the_main_window_keeps_the_hover_in_a_native_popup() {
+        let mut preview = Preview::new();
+        preview.show();
+        let popup = preview.open_native_popup();
+        preview.inspect(true);
+        preview.move_to(40., 40.);
+        let position = LogicalPosition::new(10., 10.);
+        popup.window().dispatch_event(WindowEvent::PointerMoved { position });
+        preview.dispatch(WindowEvent::PointerExited);
+        assert_eq!(preview.drawn_in_popups(), [[POPUP]]);
+        popup.window().dispatch_event(WindowEvent::PointerExited);
+        assert_eq!(preview.drawn_in_popups(), [[[0.; 4]; 0]]);
+    }
+
+    /// Closing a native popup frees its window and brings back the debugger's highlight,
+    /// though the popup never sees the pointer leave.
+    #[test]
+    fn closing_a_hovered_native_popup_shows_the_debugger_highlight() {
+        let mut preview = Preview::new();
+        preview.show();
+        let below = preview.handle_at(10., 10.);
+        preview.notify(DebuggerToPreviewNotification::HighlightItem { handle: Some(below) });
+        let popup = preview.open_native_popup();
+        preview.inspect(true);
+        let position = LogicalPosition::new(10., 10.);
+        popup.window().dispatch_event(WindowEvent::PointerMoved { position });
+        assert!(preview.drawn().is_empty());
+        assert_eq!(preview.drawn_in_popups(), [[POPUP]]);
+        let popup_window = Rc::downgrade(&popup);
+        drop(popup);
+
+        preview.instance().invoke("close-popup", &[]).unwrap();
+        assert_eq!(preview.drawn(), [BELOW]);
+        assert!(preview.drawn_in_popups().is_empty());
+        assert!(popup_window.upgrade().is_none());
     }
 
     /// The app gets no pointer or key input while the mode is on.

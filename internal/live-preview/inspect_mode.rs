@@ -101,7 +101,12 @@ impl InputCapture for InspectMode {
 
     fn pointer_event(&self, window: &WindowAdapterRc, event: &MouseEvent) {
         let position = match event {
-            MouseEvent::Exit => return self.set_hover(None),
+            MouseEvent::Exit => {
+                if let Some(overlay) = self.overlay.borrow().upgrade() {
+                    overlay.clear_hover_in(window);
+                }
+                return;
+            }
             MouseEvent::Moved { position, .. }
             | MouseEvent::Pressed { position, .. }
             | MouseEvent::Released { position, .. } => *position,
