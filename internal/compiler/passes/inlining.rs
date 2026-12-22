@@ -1026,13 +1026,7 @@ fn component_requires_inlining(component: &Rc<Component>) -> bool {
         let binding = binding.borrow();
         // The passes that dp the drop shadow or the opacity currently won't allow this property
         // on the top level of a component. This could be changed in the future.
-        if prop.starts_with("drop-shadow-")
-            || prop.starts_with("inner-shadow-")
-            || prop == "backdrop-blur"
-            || prop == "opacity"
-            || prop == "cache-rendering-hint"
-            || prop == "visible"
-        {
+        if is_lowered_to_parent(prop) {
             return true;
         }
         if (prop == "height" || prop == "width") && binding.expression.ty() == Type::Percent {
@@ -1056,7 +1050,25 @@ fn component_requires_inlining(component: &Rc<Component>) -> bool {
         }
     }
 
-    false
+    is_any_assigned(&root_element.borrow(), is_lowered_to_parent)
+}
+
+fn is_lowered_to_parent(prop: &str) -> bool {
+    prop.starts_with("drop-shadow-")
+        || prop.starts_with("inner-shadow-")
+        || matches!(prop, "backdrop-blur" | "opacity" | "cache-rendering-hint" | "visible")
+}
+
+/// Whether `prop` is lowered to a child of its element, which sub-components don't support
+fn is_lowered_to_child(prop: &str) -> bool {
+    prop == "clip" || prop.starts_with("inner-shadow-")
+}
+
+fn is_any_assigned(elem: &Element, predicate: impl Fn(&str) -> bool) -> bool {
+    elem.property_analysis
+        .borrow()
+        .iter()
+        .any(|(prop, analysis)| (analysis.is_set || analysis.is_linked) && predicate(prop))
 }
 
 fn element_require_inlining(elem: &ElementRc) -> bool {
@@ -1081,8 +1093,7 @@ fn element_require_inlining(elem: &ElementRc) -> bool {
     }
 
     for (prop, binding) in elem.borrow().real_bindings() {
-        if prop == "clip" || prop.starts_with("inner-shadow-") {
-            // These are lowered to a child of this element, which sub-components don't support
+        if is_lowered_to_child(prop) {
             return true;
         }
 
@@ -1106,5 +1117,5 @@ fn element_require_inlining(elem: &ElementRc) -> bool {
         }
     }
 
-    false
+    is_any_assigned(&elem.borrow(), is_lowered_to_child)
 }
