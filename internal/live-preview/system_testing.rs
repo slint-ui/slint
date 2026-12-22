@@ -70,6 +70,16 @@ pub fn item(
     i_slint_backend_testing::systest::item(handle.into())
 }
 
+/// Returns the topmost element at `position` in the window of `window_adapter`,
+/// or `None` when no element is there.
+#[cfg(feature = "system-testing")]
+pub fn element_at(
+    window_adapter: &i_slint_core::window::WindowAdapterRc,
+    position: i_slint_core::api::LogicalPosition,
+) -> Result<Option<crate::protocol::SystemTestHandle>, String> {
+    Ok(i_slint_backend_testing::systest::element_at(window_adapter, position)?.map(Into::into))
+}
+
 #[cfg(all(feature = "preview-session", not(feature = "system-testing")))]
 pub fn item(
     _handle: crate::protocol::SystemTestHandle,

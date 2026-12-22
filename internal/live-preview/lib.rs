@@ -36,6 +36,9 @@ pub mod inspector;
 #[cfg(feature = "preview-session")]
 pub mod debug_agent;
 
+#[cfg(feature = "system-testing")]
+mod inspect_mode;
+
 #[cfg(feature = "remote")]
 pub mod remote;
 

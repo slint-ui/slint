@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 
 use i_slint_compiler::object_tree::ElementLocation;
@@ -30,6 +31,9 @@ pub struct InspectorOverlay {
     component: slint_interpreter::ComponentInstance,
     item_tree: ItemTreeRc,
     window_adapter: WindowAdapterRc,
+    user_instance: RefCell<Option<slint_interpreter::Weak<slint_interpreter::ComponentInstance>>>,
+    highlight: RefCell<Option<Highlight>>,
+    hover: RefCell<Option<ItemWeak>>,
 }
 
 impl InspectorOverlay {
@@ -53,7 +57,14 @@ impl InspectorOverlay {
             .map_err(|error| anyhow::anyhow!("Cannot create inspector overlay: {error}"))?;
         let item_tree = component.as_item_tree(InternalToken);
         let window_adapter = WindowInner::from_pub(window).window_adapter();
-        Ok(Self { component, item_tree, window_adapter })
+        Ok(Self {
+            component,
+            item_tree,
+            window_adapter,
+            user_instance: RefCell::default(),
+            highlight: RefCell::default(),
+            hover: RefCell::default(),
+        })
     }
 
     pub fn attach(&self) -> anyhow::Result<()> {
@@ -66,14 +77,34 @@ impl InspectorOverlay {
         WindowInner::from_pub(self.window_adapter.window()).clear_overlays();
     }
 
+    /// Highlights `highlight` over `user_instance`, unless a hover is set.
     pub fn update(
         &self,
         user_instance: Option<&slint_interpreter::ComponentInstance>,
         highlight: Option<&Highlight>,
     ) {
-        let highlight = user_instance
-            .zip(highlight)
-            .map(|(instance, highlight)| (instance.as_weak(), highlight.clone()));
+        *self.user_instance.borrow_mut() = user_instance.map(|instance| instance.as_weak());
+        *self.highlight.borrow_mut() = highlight.cloned();
+        self.redraw();
+    }
+
+    /// Highlights only `item` while it is `Some`, in place of the highlight given to [`Self::update`].
+    pub fn set_hover(&self, item: Option<ItemWeak>) {
+        if *self.hover.borrow() == item {
+            return;
+        }
+        *self.hover.borrow_mut() = item;
+        self.redraw();
+    }
+
+    fn redraw(&self) {
+        let highlight = self
+            .hover
+            .borrow()
+            .clone()
+            .map(Highlight::Item)
+            .or_else(|| self.highlight.borrow().clone());
+        let highlight = self.user_instance.borrow().clone().zip(highlight);
         self.component
             .set_callback("highlight-positions", move |_| {
                 let Some((instance, highlight)) = highlight

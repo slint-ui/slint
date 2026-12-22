@@ -653,14 +653,14 @@ pub(crate) async fn show_definition(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::protocol::VersionedUrl;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     #[derive(Default)]
-    struct CaptureToEditor(RefCell<Vec<PreviewToLspMessage>>);
+    pub(crate) struct CaptureToEditor(pub(crate) RefCell<Vec<PreviewToLspMessage>>);
 
     impl PreviewToLsp for CaptureToEditor {
         fn send(&self, message: &PreviewToLspMessage) -> crate::protocol::Result<()> {
