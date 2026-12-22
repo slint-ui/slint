@@ -11,6 +11,8 @@
 
 use super::images::InlineImages;
 use super::*;
+use crate::graphics::IntSize;
+use crate::styled_text::inline_image_box;
 use alloc::borrow::Cow;
 
 /// Font size of inline `code` runs, as a fraction of the surrounding body
@@ -295,6 +297,10 @@ pub(super) struct TextSource {
     ranges: Vec<Range<usize>>,
     builder: LayoutWithoutLineBreaksBuilder,
     link_color: Color,
+    /// The box of each image of each paragraph, or `None` for an image that shows its alt text.
+    /// Empty when the text has no image.
+    /// A browser image gets its box once loaded, while the text still compares equal.
+    pub(super) image_boxes: Vec<Vec<Option<IntSize>>>,
 }
 
 impl TextSource {
@@ -307,7 +313,21 @@ impl TextSource {
             PlainOrStyledText::Plain(text) => paragraph_ranges(text).collect(),
             PlainOrStyledText::Styled(text) => crate::styled_text::raw_text_ranges(text).collect(),
         };
-        Self { text, ranges, builder, link_color }
+        // Reading the load state here makes the cache entry depend on it, also for the
+        // paragraphs that are taken over.
+        let image_boxes = match &text {
+            PlainOrStyledText::Styled(text)
+                if text.paragraphs.iter().any(|paragraph| !paragraph.images.is_empty()) =>
+            {
+                let size = |image| inline_image_box(image).map(|(_, size)| size);
+                text.paragraphs
+                    .iter()
+                    .map(|paragraph| paragraph.images.iter().map(size).collect())
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        Self { text, ranges, builder, link_color, image_boxes }
     }
 
     pub(super) fn line_height_factor(&self) -> Option<f32> {
@@ -322,12 +342,17 @@ impl TextSource {
         }
         match (&previous.text, &self.text) {
             (PlainOrStyledText::Plain(old), PlainOrStyledText::Plain(new)) => {
-                common_ends(&previous.ranges, &self.ranges, |old_range, new_range| {
-                    old[old_range.clone()] == new[new_range.clone()]
+                common_ends(previous.ranges.len(), self.ranges.len(), |i, j| {
+                    old[previous.ranges[i].clone()] == new[self.ranges[j].clone()]
                 })
             }
             (PlainOrStyledText::Styled(old), PlainOrStyledText::Styled(new)) => {
-                common_ends(&old.paragraphs, &new.paragraphs, |old, new| old == new)
+                fn boxes(source: &TextSource, index: usize) -> &[Option<IntSize>] {
+                    source.image_boxes.get(index).map_or(&[], Vec::as_slice)
+                }
+                common_ends(old.paragraphs.len(), new.paragraphs.len(), |i, j| {
+                    old.paragraphs[i] == new.paragraphs[j] && boxes(previous, i) == boxes(self, j)
+                })
             }
             _ => (0, 0),
         }
@@ -400,12 +425,16 @@ impl<'a> ParagraphSource<'a> {
     }
 }
 
-/// The lengths of the longest prefix and then suffix that `old` and `new` have in common.
-fn common_ends<T>(old: &[T], new: &[T], same: impl Fn(&T, &T) -> bool) -> (usize, usize) {
-    let same = |(old, new): &(&T, &T)| same(old, new);
-    let prefix = old.iter().zip(new).take_while(same).count();
-    let suffix =
-        old[prefix..].iter().rev().zip(new[prefix..].iter().rev()).take_while(same).count();
+/// The lengths of the longest prefix and then suffix that two lists have in common,
+/// where `same` compares an item of the old one with one of the new one by their indices.
+fn common_ends(
+    old_len: usize,
+    new_len: usize,
+    same: impl Fn(usize, usize) -> bool,
+) -> (usize, usize) {
+    let len = old_len.min(new_len);
+    let prefix = (0..len).take_while(|i| same(*i, *i)).count();
+    let suffix = (1..=len - prefix).take_while(|back| same(old_len - back, new_len - back)).count();
     (prefix, suffix)
 }
 

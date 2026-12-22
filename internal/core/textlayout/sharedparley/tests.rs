@@ -1103,6 +1103,41 @@ mod images {
         assert_eq!(tint(50), Color::from_argb_u8(50, 1, 2, 3));
     }
 
+    /// A browser image that finishes loading leaves the text equal, so the paragraphs around it
+    /// are reused and its own isn't.
+    #[test]
+    fn a_changed_image_box_shapes_its_paragraph_again() {
+        let builder = wrap_builder_for_tests();
+        let mut font_ctx = test_font_context();
+        let text = styled("one\n\n![a](40x60)\n\nthree");
+        let source = || {
+            let text = PlainOrStyledText::Styled(text.clone());
+            TextSource::new(text, builder.clone(), Color::default())
+        };
+        let loading = || {
+            let mut source = source();
+            assert!(source.image_boxes[1][0].is_some());
+            source.image_boxes[1][0] = None;
+            source
+        };
+
+        let paragraphs = create_text_paragraphs(&source(), &mut font_ctx, None);
+        let (paragraphs, _) =
+            layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), width(400.), None)
+                .dismantle();
+        let paragraphs =
+            create_text_paragraphs(&source(), &mut font_ctx, Some((paragraphs, loading())));
+        let reused: Vec<bool> = paragraphs.iter().map(|p| p.broken_for.is_some()).collect();
+        assert_eq!(reused, [true, false, true]);
+
+        // Widths that measuring can't yield tell the reused paragraphs.
+        let stale = parley::ContentWidths { min: -1., max: -1. };
+        let previous = Some((std::vec![stale; 3], loading()));
+        let widths = paragraph_content_widths(&source(), &mut font_ctx, previous);
+        let reused: Vec<bool> = widths.iter().map(|w| w.max == -1.).collect();
+        assert_eq!(reused, [true, false, true]);
+    }
+
     /// In right-to-left text, the start of the alt text is on the right of the image.
     #[test]
     fn right_to_left_text() {
