@@ -369,6 +369,9 @@ pub enum InputMethodRequest {
     Update(InputMethodProperties),
     /// Disables the input method.
     Disable,
+    /// Shows the selection of a focused text item that can't be edited, after a `Disable`.
+    /// Platforms that draw selection handles and a Copy menu show them, without a keyboard.
+    ShowSelection(InputMethodProperties),
 }
 
 /// This struct holds properties related to an input method.
@@ -2019,6 +2022,11 @@ impl WindowInner {
         }
     }
 
+    /// The item that holds the last pointer press, also after the release.
+    pub fn pressed_item(&self) -> Option<ItemRc> {
+        self.click_state.target()
+    }
+
     /// Sets the focus to the item pointed to by item_ptr. This will remove the focus from any
     /// currently focused item. If set_focus is false, the focus is cleared.
     pub fn set_focus_item(&self, new_focus_item: &ItemRc, set_focus: bool, reason: FocusReason) {
@@ -2060,7 +2068,8 @@ impl WindowInner {
     /// `move_focus` gives the focus to another item and returns the start and new focus items.
     /// It isn't called if a FocusOut handler has already set the focus, so the latest request wins.
     ///
-    /// The input method is only disabled afterwards if the new focus item doesn't take text input.
+    /// The input method is only disabled afterwards if the new focus item isn't a `TextInput`,
+    /// which sends its own request.
     /// Disabling and then enabling it would hide the virtual keyboard and show it again (#14968).
     fn change_focus(
         &self,
@@ -2075,14 +2084,13 @@ impl WindowInner {
         let change = (!focus_set_during_focus_out).then(|| move_focus(old));
         if outermost {
             self.focus_changing.set(false);
-            let takes_text_input = || {
-                self.focus_item.borrow().upgrade().is_some_and(|item| {
-                    item.downcast::<crate::items::TextInput>().is_some_and(|text_input| {
-                        text_input.as_pin_ref().user_edit_access().is_some()
-                    })
-                })
+            let is_text_input = || {
+                self.focus_item
+                    .borrow()
+                    .upgrade()
+                    .is_some_and(|item| item.downcast::<crate::items::TextInput>().is_some())
             };
-            if was_text_input_focused && !takes_text_input() {
+            if was_text_input_focused && !is_text_input() {
                 self.disable_input_method();
             }
         }

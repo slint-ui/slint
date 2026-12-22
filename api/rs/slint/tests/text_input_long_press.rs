@@ -37,9 +37,9 @@ fn setup(text: &str) -> TestCase {
 /// What the Android backend calls when its long-press timer fires.
 fn long_press(instance: &TestCase) {
     let window = i_slint_core::window::WindowInner::from_pub(instance.window());
-    let focus_item = window.focus_item.borrow().upgrade().unwrap();
-    let text_input = focus_item.downcast::<i_slint_core::items::TextInput>().unwrap();
-    text_input.as_pin_ref().select_word_on_long_press(&window.window_adapter(), &focus_item);
+    let item = window.pressed_item().unwrap();
+    let text_input = item.downcast::<i_slint_core::items::TextInput>().unwrap();
+    text_input.as_pin_ref().select_word_on_long_press(&window.window_adapter(), &item);
 }
 
 fn press(instance: &TestCase, x: f32) {

@@ -245,6 +245,11 @@ bind_java_type! {
     AndroidInputType => "android.text.InputType",
     fields {
         #[allow(non_snake_case)]
+        static TYPE_NULL {
+            sig = jint,
+            get = TYPE_NULL,
+        },
+        #[allow(non_snake_case)]
         static TYPE_CLASS_NUMBER {
             sig = jint,
             get = TYPE_CLASS_NUMBER,
@@ -498,6 +503,7 @@ impl JavaHelper {
         show_cursor_handles: bool,
         new_client: bool,
         end_composition: bool,
+        read_only: bool,
     ) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| {
             let mut text = data.text.to_string();
@@ -544,6 +550,12 @@ impl JavaHelper {
             let text = JString::new(env, text.as_str())?;
 
             let input_type = match data.input_type {
+                // No keyboard, and no Cut or Paste in the menu.
+                // The password variation still hides Copy.
+                InputType::Password if read_only => {
+                    AndroidInputType::TYPE_TEXT_VARIATION_PASSWORD(env)?
+                }
+                _ if read_only => AndroidInputType::TYPE_NULL(env)?,
                 InputType::Text | InputType::Search => {
                     let hints = &data.input_method_hints;
                     let capitalization_flag = match hints.capitalization {

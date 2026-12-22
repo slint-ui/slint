@@ -1646,16 +1646,14 @@ impl Item for TextInput {
                     }
                 });
                 // FIXME: This should be tracked by a PropertyTracker in window and toggled when read_only() toggles.
-                if !self.read_only() {
-                    self.enable_input_method(window_adapter, self_rc);
-
-                    // Like line edits on Windows and Linux.
-                    if cfg!(not(target_vendor = "apple"))
-                        && *_reason == FocusReason::TabNavigation
-                        && self.single_line()
-                    {
-                        self.select_all(window_adapter, self_rc);
-                    }
+                self.enable_input_method(window_adapter, self_rc);
+                // Like line edits on Windows and Linux.
+                if !self.read_only()
+                    && cfg!(not(target_vendor = "apple"))
+                    && *_reason == FocusReason::TabNavigation
+                    && self.single_line()
+                {
+                    self.select_all(window_adapter, self_rc);
                 }
             }
             FocusEvent::FocusOut(reason) => {
@@ -1681,12 +1679,7 @@ impl Item for TextInput {
     ) -> RenderingResult {
         crate::properties::evaluate_no_tracking(|| {
             if self.has_focus() && self.text() != *backend.window().last_ime_text.borrow() {
-                let window_adapter = &backend.window().window_adapter();
-                if let Some(w) = window_adapter.internal(crate::InternalToken) {
-                    w.input_method_request(InputMethodRequest::Update(
-                        self.ime_properties(window_adapter, self_rc),
-                    ));
-                }
+                self.update_ime(&backend.window().window_adapter(), self_rc);
             }
         });
         (*backend).draw_text_input(self, self_rc, size);
@@ -2247,13 +2240,16 @@ impl TextInput {
     }
 
     fn update_ime(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
-        if self.read_only() || !self.has_focus() {
+        if !self.has_focus() {
             return;
         }
         if let Some(w) = window_adapter.internal(crate::InternalToken) {
-            w.input_method_request(InputMethodRequest::Update(
-                self.ime_properties(window_adapter, self_rc),
-            ));
+            let props = self.ime_properties(window_adapter, self_rc);
+            w.input_method_request(if self.read_only() {
+                InputMethodRequest::ShowSelection(props)
+            } else {
+                InputMethodRequest::Update(props)
+            });
         }
     }
 
@@ -2606,34 +2602,41 @@ impl TextInput {
         );
     }
 
-    /// Selects the word where a long press started; while the press is held, dragging then
-    /// extends the selection by words. A held double or triple press keeps its selection, and
-    /// nothing is selected at a line break or at the end of the text.
+    /// Takes the focus and selects the word where a long press started.
+    /// While the press is held, dragging then extends the selection by words.
+    /// A held double or triple press keeps its selection,
+    /// and nothing is selected at a line break or at the end of the text.
     pub fn select_word_on_long_press(
         self: Pin<&Self>,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
         let pressed = self.pressed.get();
-        if pressed > 1 {
-            return;
-        }
         // The anchor is where the press started; moves may have shifted the cursor.
         let text = self.text();
-        if matches!(text.as_bytes().get(self.anchor_position(&text)), None | Some(b'\n')) {
-            return;
+        let at_word =
+            !matches!(text.as_bytes().get(self.anchor_position(&text)), None | Some(b'\n'));
+        if pressed <= 1 && at_word {
+            if pressed == 1 {
+                // Drag by words, as after a double click.
+                self.pressed.set(2);
+            }
+            self.select_word(
+                self.cursor_position_byte_offset(),
+                self.cursor_affinity.get(),
+                false,
+                window_adapter,
+                self_rc,
+            );
         }
-        if pressed == 1 {
-            // Drag by words, as after a double click.
-            self.pressed.set(2);
+        // Last, so that the input method gets the selection with the focus.
+        if !self.has_focus() {
+            WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                self_rc,
+                true,
+                FocusReason::PointerClick,
+            );
         }
-        self.select_word(
-            self.cursor_position_byte_offset(),
-            self.cursor_affinity.get(),
-            false,
-            window_adapter,
-            self_rc,
-        );
     }
 
     /// Selects whole paragraphs, from the one at the anchor to the one at `cursor`.
@@ -2861,9 +2864,14 @@ impl TextInput {
         self_rc: &ItemRc,
     ) {
         if let Some(w) = window_adapter.internal(crate::InternalToken) {
-            w.input_method_request(InputMethodRequest::Enable(
-                self.ime_properties(window_adapter, self_rc),
-            ));
+            let props = self.ime_properties(window_adapter, self_rc);
+            if self.read_only() {
+                // Ends the text input of the item that had the focus.
+                w.input_method_request(InputMethodRequest::Disable);
+                w.input_method_request(InputMethodRequest::ShowSelection(props));
+            } else {
+                w.input_method_request(InputMethodRequest::Enable(props));
+            }
         }
     }
 
