@@ -1,0 +1,56 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { ComboBox } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    in property <[string]> items;
+    in-out property <int> index <=> box.current-index;
+    out property <string> value: box.current-value;
+
+    box := ComboBox {
+        model: root.items;
+    }
+}
+
+/*
+
+```rust
+use std::rc::Rc;
+use slint::{Model, ModelRc, SharedString, VecModel};
+use i_slint_backend_testing::mock_elapsed_time;
+
+fn strings(items: &[&str]) -> Vec<SharedString> {
+    items.iter().map(|item| SharedString::from(*item)).collect()
+}
+
+// Rows pushed into a model that was empty when the change handlers last ran.
+let instance = TestCase::new().unwrap();
+let items = Rc::new(VecModel::<SharedString>::default());
+instance.set_items(ModelRc::from(items.clone()));
+mock_elapsed_time(16);
+items.set_vec(strings(&["A", "B"]));
+mock_elapsed_time(16);
+assert_eq!(instance.get_index(), 0);
+assert_eq!(instance.get_value(), "A");
+
+// The text of the current row changed in place.
+let instance = TestCase::new().unwrap();
+let items = Rc::new(VecModel::from(strings(&["A", "B"])));
+instance.set_items(ModelRc::from(items.clone()));
+instance.set_index(1);
+mock_elapsed_time(16);
+assert_eq!(instance.get_value(), "B");
+items.set_row_data(1, "Bee".into());
+mock_elapsed_time(16);
+assert_eq!(instance.get_index(), 1);
+assert_eq!(instance.get_value(), "Bee");
+
+// A row other than the current one changed in place.
+items.set_row_data(0, "Ay".into());
+mock_elapsed_time(16);
+assert_eq!(instance.get_index(), 1);
+assert_eq!(instance.get_value(), "Bee");
+```
+
+*/

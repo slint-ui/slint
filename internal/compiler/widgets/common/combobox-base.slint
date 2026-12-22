@@ -76,8 +76,16 @@ export component ComboBoxBase {
         root.current-value = root.model[root.current-index];
     }
 
+    // The text of the row `current-index` points at.
+    // Unlike `changed model`, its change handler also runs when the rows of `model` change in place.
+    property <string> current-row: root.model[root.current-index];
+
     changed model => {
         root.reset-current();
+    }
+
+    changed current-row => {
+        root.update-current-value();
     }
 
     changed current-index => {
