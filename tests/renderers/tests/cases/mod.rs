@@ -4,6 +4,7 @@
 //! Checks that every renderer must pass, run by each renderer's test binary after its `init()`.
 //! A case returns early when `init()` returns false, as the renderer can't run on this machine.
 
+mod assigned_properties;
 mod shadow;
 mod svg;
 mod text_alignment;
