@@ -1213,13 +1213,10 @@ pub fn is_layout(base_type: &ElementType) -> bool {
     match base_type {
         ElementType::Component(c) => {
             let root = c.root_element.borrow();
-            // `lower_layouts` replaces a layout's base with `Empty`,
-            // or a `DialogLayout`'s with `BackgroundRectangle`.
+            // `lower_layouts` replaces a layout's base with `Empty`.
             // A lowered `Dialog` keeps its base and isn't a layout here.
-            let is_lowered_layout = matches!(
-                &root.base_type,
-                ElementType::Builtin(b) if matches!(b.name.as_str(), "Empty" | "BackgroundRectangle")
-            ) && root.debug.iter().any(|d| d.layout.is_some());
+            let is_lowered_layout = matches!(&root.base_type, ElementType::Builtin(b) if b.name == "Empty")
+                && root.debug.iter().any(|d| d.layout.is_some());
             is_lowered_layout || is_layout(&root.base_type)
         }
         ElementType::Builtin(be) => {
