@@ -89,3 +89,16 @@ fn clip_follows_assigned_border() {
         ("clip: true; border-color: #00ff0080;", "border-width", "6px"),
     ]);
 }
+
+/// An assignment creates a missing shadow, and replaces the value of a binding.
+#[test]
+fn shadows_follow_assigned_properties() {
+    check_all(&[
+        ("drop-shadow-offset-x: 9px;", "drop-shadow-color", "green"),
+        ("drop-shadow-color: black; drop-shadow-offset-x: 9px;", "drop-shadow-color", "green"),
+        ("drop-shadow-color: green;", "drop-shadow-offset-x", "9px"),
+        ("drop-shadow-color: green;", "drop-shadow-blur", "9px"),
+        ("inner-shadow-offset-x: 9px;", "inner-shadow-color", "green"),
+        ("inner-shadow-color: green;", "inner-shadow-blur", "9px"),
+    ]);
+}
