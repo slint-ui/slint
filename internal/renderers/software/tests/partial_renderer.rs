@@ -1502,7 +1502,6 @@ fn row_added_after_hidden_full_walk() {
     assert_eq!(draw_and_read(&window, &mut buffer, 75, 5), RED, "the added row isn't drawn");
 }
 
-
 #[test]
 /// Resizing a parent doesn't move its children, so a child outside the parent
 /// isn't repainted.
