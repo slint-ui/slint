@@ -1213,13 +1213,18 @@ pub fn is_layout(base_type: &ElementType) -> bool {
     match base_type {
         ElementType::Component(c) => {
             let root = c.root_element.borrow();
-            // `lower_layouts` replaces a layout's base with `Empty`.
+            // `lower_layouts` replaces a layout's base with `Empty`,
+            // or a `DialogLayout`'s with `BackgroundRectangle`.
             // A lowered `Dialog` keeps its base and isn't a layout here.
-            let is_lowered_layout = matches!(&root.base_type, ElementType::Builtin(b) if b.name == "Empty")
-                && root.debug.iter().any(|d| d.layout.is_some());
+            let is_lowered_layout = matches!(
+                &root.base_type,
+                ElementType::Builtin(b) if matches!(b.name.as_str(), "Empty" | "BackgroundRectangle")
+            ) && root.debug.iter().any(|d| d.layout.is_some());
             is_lowered_layout || is_layout(&root.base_type)
         }
-        ElementType::Builtin(be) => LayoutKind::from_builtin_name(&be.name).is_some(),
+        ElementType::Builtin(be) => {
+            LayoutKind::from_builtin_name(&be.name).is_some() || be.name == "DialogLayout"
+        }
         _ => false,
     }
 }
@@ -1261,7 +1266,7 @@ pub enum MergedFixedSize {
 /// here, at the point of use, rather than in a later pass over the whole tree:
 /// `flickable.rs` runs *before* `default_geometry` visits this same
 /// element's own root and gives it a default-fill `height`/`width` binding
-/// (every lowered layout has `default_fill_parent = (true, true)`) — computed
+/// (every lowered layout but `DialogLayout` has `default_fill_parent = (true, true)`) — computed
 /// any later, that synthesized binding would look like an explicit `height`
 /// conflicting with the user's `min-height`, a false positive.
 ///

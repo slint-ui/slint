@@ -142,6 +142,16 @@ pub fn apply_default_properties_from_style(
 
                     bind_style_property_if_exists("default-font-family", Type::String);
                 }
+                "DialogLayout" => {
+                    elem.set_binding_if_not_set("background".into(), || Expression::Cast {
+                        from: Expression::PropertyReference(NamedReference::new(
+                            &palette.root_element,
+                            SmolStr::new_static("background"),
+                        ))
+                        .into(),
+                        to: Type::Brush,
+                    });
+                }
 
                 _ => {}
             }

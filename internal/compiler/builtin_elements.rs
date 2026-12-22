@@ -548,6 +548,11 @@ fn build(l: &mut Loader) {
         @deprecated in property <brush> color <=> background;
     } }
 
+    element! {
+        @is_internal @constant_layout_info(1.)
+        BackgroundRectangle: Rectangle
+    }
+
     item! { BasicBorderRectangle: Rectangle {
         /// ```slint imageAlt="rectangle border-color" width="200" height="200"
         /// Rectangle {
@@ -2789,6 +2794,75 @@ fn build(l: &mut Loader) {
     }
 
     element! {
+        /// `DialogLayout` places one main element above a row of buttons,
+        /// in the order of the target platform, like the content of a <Link type="Dialog"/>.
+        ///
+        /// Use it to lay out dialog content in place, for example within a <Link type="PopupWindow"/>.
+        /// Unlike the other layouts, a `DialogLayout` doesn't fill its parent; it takes its preferred size.
+        ///
+        /// ```slint
+        /// import { StandardButton } from "std-widgets.slint";
+        /// export component Example inherits Window {
+        ///     DialogLayout {
+        ///         Text { text: "Save changes?"; }
+        ///         StandardButton { kind: ok; }
+        ///         StandardButton { kind: cancel; }
+        ///     }
+        /// }
+        /// ```
+        ///
+        /// A `DialogLayout` has one child element that isn't a button,
+        /// and any number of `StandardButton` widgets or other buttons with the `dialog-button-role` property.
+        /// The `kind` of a `StandardButton` and the `dialog-button-role` must be constant,
+        /// and two `StandardButton`s can't have the same `kind`.
+        /// \group:layouts
+        @since("1.20")
+        DialogLayout {
+            /// The brush that fills the area of the `DialogLayout`, behind the content and the buttons.
+            /// \default the palette's background
+            in property <brush> background: computed; // Palette.background set in apply_default_properties_from_style
+            //! ## Spacing Properties
+            /// The distance between the elements in the layout. This single value is applied to both horizontal and vertical spacing.
+            /// \default the style's layout spacing
+            in property <length> spacing;
+            /// Defaults to the value of `spacing`.
+            /// \default spacing
+            in property <length> spacing-horizontal;
+            /// Defaults to the value of `spacing`.
+            /// \default spacing
+            in property <length> spacing-vertical;
+            //! ## Padding Properties
+            //!
+            //! ### padding
+            //! <SlintProperty propName="padding" typeName="length" defaultValue="the style's layout padding">
+            //! The padding around the content and the buttons. This single value is applied to all sides.
+            //! </SlintProperty>
+            //!
+            //! To target specific sides with different values use the following properties:
+            //!
+            //! ### padding-left
+            //! <SlintProperty propName="padding-left" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-right
+            //! <SlintProperty propName="padding-right" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-top
+            //! <SlintProperty propName="padding-top" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-bottom
+            //! <SlintProperty propName="padding-bottom" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+        }
+    }
+
+    element! {
         /// ```slint
         /// export component Foo inherits Window {
         ///     width: 200px;
@@ -3819,6 +3893,8 @@ fn build(l: &mut Loader) {
         /// callback handler, so it can be handled from the native code: For example if there is a button of kind `cancel`,
         /// a `cancel_clicked` callback will be added.
         /// Each of these automatically-generated callbacks is an alias for the `clicked` callback of the associated `StandardButton`.
+        ///
+        /// To lay out content and buttons within another element, such as a <Link type="PopupWindow"/>, use <Link type="DialogLayout"/>.
         ///
         /// ## Properties
         ///

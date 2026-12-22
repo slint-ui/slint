@@ -45,4 +45,19 @@ let button = result.pop().unwrap();
 button.invoke_accessible_default_action();
 assert_eq!(instance.get_datepicker_created(), true);
 ```
+
+```rust
+// The popup's buttons are laid out and can be clicked
+let instance = TestCase::new().unwrap();
+instance.set_date(Date{ day: 17, month: 5, year: 2024});
+
+let button = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::b").next().unwrap();
+button.invoke_accessible_default_action();
+
+let ok = slint_testing::ElementHandle::find_by_accessible_label(&instance, "OK").collect::<Vec<_>>();
+assert_eq!(ok.len(), 1);
+assert!(ok[0].size().width > 0.);
+ok[0].invoke_accessible_default_action();
+assert_eq!(instance.get_result_date(), Date{ day: 17, month: 5, year: 2024});
+```
 */
