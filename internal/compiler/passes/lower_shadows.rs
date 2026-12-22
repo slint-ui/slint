@@ -68,7 +68,7 @@ fn create_box_shadow_element(
     if matches!(kind, ShadowKind::Drop)
         && !DROP_SHADOW_SHAPE_PROPERTIES
             .iter()
-            .any(|name| sibling_element.borrow().is_binding_set(name, true))
+            .any(|name| sibling_element.borrow().is_property_set(name))
     {
         let binding = kind
             .property_list()
@@ -114,7 +114,7 @@ fn create_box_shadow_element(
         for property_name in DROP_SHADOW_SHAPE_PROPERTIES {
             // A property the rectangle leaves unset has the same default on the shadow, and
             // referencing it would widen the rectangle's native class to BasicBorderRectangle.
-            if !sibling_element.borrow().is_binding_set(property_name, true) {
+            if !sibling_element.borrow().is_property_set(property_name) {
                 continue;
             }
             element.set_binding(

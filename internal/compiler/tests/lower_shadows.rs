@@ -237,6 +237,38 @@ export component TestCase inherits Window {
     assert!(box_shadow.is_binding_set("background", false));
 }
 
+/// The shadow follows a paint that no binding sets, and still omits the paint that's never set.
+#[test]
+fn box_shadow_tracks_an_assigned_paint() {
+    let paints = ["background", "border-color", "border-width"];
+    for (assigned, alias, expected) in [
+        ("rect.background = green;", "", &paints[..1]),
+        ("rect.border-color = green; rect.border-width = 1px;", "", &paints[1..]),
+        ("", "in-out property <brush> fill <=> rect.background;", &paints[..1]),
+    ] {
+        let root = compile(&format!(
+            r#"
+export component TestCase inherits Window {{
+    {alias}
+    public function assign() {{ {assigned} }}
+
+    rect := Rectangle {{
+        drop-shadow-blur: 8px;
+        drop-shadow-color: red;
+    }}
+}}
+"#
+        ));
+
+        let box_shadow = find_by_base_type(&root, "BoxShadow");
+        let bound = paints
+            .into_iter()
+            .filter(|name| box_shadow.borrow().is_binding_set(name, false))
+            .collect::<Vec<_>>();
+        assert_eq!(bound, expected, "{assigned}{alias}");
+    }
+}
+
 /// The shadow follows a radius that no binding sets, but that changes at run time.
 #[test]
 fn box_shadow_tracks_an_assigned_border_radius() {

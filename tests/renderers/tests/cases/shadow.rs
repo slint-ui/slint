@@ -83,6 +83,11 @@ fn shadow_tracks_assigned_properties() {
             "rect := Box { background: red; } Box { x: 200px; border-top-left-radius: 4px; }",
             "rect.border-radius = 16px;",
         ),
+        ("rect := Box { border-radius: 16px; }", "rect.background = red;"),
+        (
+            "rect := Box { border-radius: 16px; }",
+            "rect.border-color = red; rect.border-width = 6px;",
+        ),
     ] {
         let component = compile(&format!(
             r#"
