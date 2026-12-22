@@ -6,12 +6,12 @@
 use super::{
     PREVIEW_STATE, PreviewState, SourceCodeCache, document_cache, project_file, undo_redo,
 };
-use i_slint_compiler::diagnostics::BuildDiagnostics;
+use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_editor_preview::editing::text_edit;
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, btree_map::Entry};
 use std::rc::Rc;
 
 pub(super) const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
@@ -27,7 +27,7 @@ pub(super) fn source_file(
     document_cache: &i_slint_editor_preview::DocumentCache,
     source_code: &SourceCodeCache,
     url: &lsp_types::Url,
-) -> Option<i_slint_compiler::diagnostics::SourceFile> {
+) -> Option<SourceFile> {
     let path = SourcePath::from_url(url);
     if path.as_native_path().is_some_and(i_slint_compiler::project_file::is_project_file) {
         let source = source_code.get(url)?;
@@ -71,9 +71,25 @@ pub(super) fn send_with_post_edit(
         return false;
     };
     let previewed = PREVIEW_STATE.with_borrow(PreviewState::previewed_document);
-    let Some(PreparedEdit { fingerprints, edited_text }) =
-        PREVIEW_STATE.with_borrow(|state| prepare(&document_cache, &state.source_code, &edit))
+    let Some(sources) =
+        PREVIEW_STATE.with_borrow(|state| edit_sources(&document_cache, &state.source_code, &edit))
     else {
+        return false;
+    };
+
+    // Even without a trial compilation, history needs the expected text and we
+    // must only wait for documents whose contents actually change.
+    let Ok(edited_text) =
+        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
+            sources.get(url).cloned()
+        })
+    else {
+        return false;
+    };
+    if edited_text.is_empty() {
+        return false;
+    }
+    let Some(fingerprints) = fingerprints(sources) else {
         return false;
     };
 
@@ -121,36 +137,26 @@ pub(super) fn send_with_post_edit(
     })
 }
 
-struct PreparedEdit {
-    fingerprints: BTreeMap<Url, u64>,
-    edited_text: Vec<text_edit::EditedText>,
-}
-
-fn prepare(
+fn edit_sources(
     document_cache: &i_slint_editor_preview::DocumentCache,
     source_code: &SourceCodeCache,
     edit: &lsp_types::WorkspaceEdit,
-) -> Option<PreparedEdit> {
-    let mut fingerprints = BTreeMap::new();
-    let sources = text_edit::EditIterator::new(edit)
-        .map(|(document, _)| document.uri)
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .map(|url| {
-            let source = source_file(document_cache, source_code, &url)?;
-            fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
-            Some((url, source))
-        })
-        .collect::<Option<HashMap<_, _>>>()?;
-    let edited_text =
-        text_edit::apply_workspace_edit_with_source(edit, document_cache.format, |url| {
-            sources.get(url).cloned()
-        })
-        .ok()?;
-    if edited_text.is_empty() {
-        return None;
+) -> Option<BTreeMap<Url, SourceFile>> {
+    let mut sources = BTreeMap::new();
+    for (document, _) in text_edit::EditIterator::new(edit) {
+        if let Entry::Vacant(entry) = sources.entry(document.uri) {
+            let source = source_file(document_cache, source_code, entry.key())?;
+            entry.insert(source);
+        }
     }
-    Some(PreparedEdit { fingerprints, edited_text })
+    Some(sources)
+}
+
+fn fingerprints(sources: BTreeMap<Url, SourceFile>) -> Option<BTreeMap<Url, u64>> {
+    sources
+        .into_iter()
+        .map(|(url, source)| Some((url, crate::fingerprint(source.source()?.as_bytes()))))
+        .collect()
 }
 
 pub(super) fn compiles(
