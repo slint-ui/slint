@@ -66,7 +66,8 @@ pub(super) struct SelectionRendering<'a, R: GlyphRenderer> {
     /// Forced fill for selected glyphs. It wins over `Brush::override_fill_color` and
     /// `Brush::link_color`, so a colored span or a link inside the selection still reads as
     /// selected.
-    pub(super) foreground: <R as GlyphRenderer>::PlatformBrush,
+    pub(super) foreground: Option<<R as GlyphRenderer>::PlatformBrush>,
+    pub(super) image_tint: Color,
 }
 
 /// How much of one glyph run a selection covers.

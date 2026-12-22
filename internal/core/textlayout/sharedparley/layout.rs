@@ -569,6 +569,22 @@ impl Layout {
         (paragraph.range.start + paragraph.images.to_raw(cursor.index()), cursor.affinity().into())
     }
 
+    pub(super) fn is_on_image_without_alt(&self, pos: PhysicalPoint) -> bool {
+        let Some(paragraph) = self.paragraph_by_y(pos.y_length()) else {
+            return false;
+        };
+        let x = pos.x - paragraph.x(self.quote_step).get();
+        let y = (pos.y_length() - self.y_offset - paragraph.y).get();
+        paragraph.layout.lines().flat_map(|line| line.items()).any(|item| match item {
+            parley::PositionedLayoutItem::InlineBox(inline_box) => {
+                paragraph.images.has_empty_alt(inline_box.id)
+                    && (inline_box.x..inline_box.x + inline_box.width).contains(&x)
+                    && (inline_box.y..inline_box.y + inline_box.height).contains(&y)
+            }
+            _ => false,
+        })
+    }
+
     pub(super) fn cursor_rect_for_byte_offset(
         &self,
         byte_offset: usize,

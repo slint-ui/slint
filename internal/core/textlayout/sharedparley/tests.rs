@@ -1083,6 +1083,26 @@ mod images {
         assert_eq!(cursor_x(8), rect.max_x());
     }
 
+    /// Only the box of an image with an empty alt text counts as such an image.
+    #[test]
+    fn hit_test_of_an_image_without_alt_text() {
+        let layout = lay_out("ab ![](40x60) ![x](40x60)");
+        let boxes = boxes(&layout);
+        let on = |point| layout.is_on_image_without_alt(point);
+        assert!(on(boxes[0].1.center()));
+        assert!(!on(boxes[1].1.center()));
+        assert!(!on(PhysicalPoint::new(boxes[0].1.min_x() - 2., boxes[0].1.center().y)));
+        assert!(!on(PhysicalPoint::new(boxes[0].1.center().x, boxes[0].1.max_y() + 2.)));
+    }
+
+    /// The layer over a selected image lets the image through, also for an opaque color.
+    #[test]
+    fn selection_tint_is_see_through() {
+        let tint = |alpha| image_selection_tint(Color::from_argb_u8(alpha, 1, 2, 3));
+        assert_eq!(tint(255), Color::from_argb_u8(102, 1, 2, 3));
+        assert_eq!(tint(50), Color::from_argb_u8(50, 1, 2, 3));
+    }
+
     /// In right-to-left text, the start of the alt text is on the right of the image.
     #[test]
     fn right_to_left_text() {

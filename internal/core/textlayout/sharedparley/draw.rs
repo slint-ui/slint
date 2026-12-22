@@ -348,7 +348,7 @@ impl TextParagraph {
                                 origin,
                                 glyph_x_range,
                                 &mut elision.glyphs(&glyph_run).filter(&mut is_printable),
-                                selection.map(|selection| &selection.foreground),
+                                selection.and_then(|selection| selection.foreground.as_ref()),
                                 line_spans.unwrap_or_default(),
                             );
                             elision.ellipsis_for_run(this_run)
@@ -361,7 +361,7 @@ impl TextParagraph {
                                 origin,
                                 glyph_x_range,
                                 &mut glyph_run.positioned_glyphs().filter(&mut is_printable),
-                                selection.map(|selection| &selection.foreground),
+                                selection.and_then(|selection| selection.foreground.as_ref()),
                                 line_spans.unwrap_or_default(),
                             );
                             None
@@ -395,6 +395,15 @@ impl TextParagraph {
                         );
                         if !rect.is_empty() {
                             item_renderer.draw_inline_image(self.images.image(inline_box.id), rect);
+                            let center = rect.center().x;
+                            if let Some(selection) = selection
+                                && line_spans
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .any(|span| span.x().contains(&center))
+                            {
+                                item_renderer.fill_rectangle_with_color(rect, selection.image_tint);
+                            }
                         }
                     }
                 };

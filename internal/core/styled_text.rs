@@ -36,6 +36,39 @@ pub(crate) fn inline_image_box(
     (!size.is_empty()).then_some((image, size))
 }
 
+/// The alt texts, in the paragraph's text, of the images that are laid out as boxes.
+#[cfg(feature = "shared-parley")]
+pub(crate) fn boxed_alt_ranges(
+    paragraph: &Paragraph,
+) -> impl Iterator<Item = core::ops::Range<usize>> {
+    paragraph
+        .images
+        .iter()
+        .filter(|image| inline_image_box(image).is_some())
+        .map(|image| image.range.clone())
+}
+
+/// `range` of the raw text, widened so that it takes each image whole or not at all.
+#[cfg(feature = "shared-parley")]
+pub(crate) fn widen_to_images(
+    styled_text: &StyledText,
+    mut range: core::ops::Range<usize>,
+) -> core::ops::Range<usize> {
+    let around = |offset| {
+        let (paragraph, in_text) = paragraph_at(styled_text, offset)?;
+        let local = offset.checked_sub(in_text.start)?;
+        let alt = boxed_alt_ranges(paragraph).find(|alt| alt.start < local && local < alt.end)?;
+        Some(in_text.start + alt.start..in_text.start + alt.end)
+    };
+    if let Some(alt) = around(range.start) {
+        range.start = alt.start;
+    }
+    if let Some(alt) = around(range.end) {
+        range.end = alt.end;
+    }
+    range
+}
+
 /// Error returned when [`StyledText::from_markdown`] cannot parse the provided markdown input.
 #[cfg(feature = "std")]
 #[derive(Debug, Clone, PartialEq, Eq)]

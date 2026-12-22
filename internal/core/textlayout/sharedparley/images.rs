@@ -98,6 +98,10 @@ impl InlineImages {
         })
     }
 
+    pub(super) fn has_empty_alt(&self, id: u64) -> bool {
+        self.images[id as usize].raw.is_empty()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.images.is_empty()
     }
