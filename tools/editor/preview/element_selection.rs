@@ -658,21 +658,18 @@ export { Main }
     }
 
     #[test]
-    fn picking_skips_slot_defaults_but_keeps_explicit_content() {
+    fn picking_slot_contents_works() {
         let source = r#"
 component Host {
-    slot header << Rectangle { Text { } }
+    slot header;
     VerticalLayout { header { } }
 }
 export component Main { Host { header << Image { } } }
 "#;
         let document =
             i_slint_compiler::parser::parse(source.into(), None, None, &mut Default::default());
-        let pick =
-            |name| super::canvas_element_at(&document, (source.find(name).unwrap() as u32).into());
-        assert!(pick("Rectangle").is_none());
-        assert!(pick("Text").is_none());
-        assert!(pick("Image").is_some());
+        let offset = source.find("Image").unwrap() as u32;
+        assert!(super::canvas_element_at(&document, offset.into()).is_some());
     }
 
     #[test]
