@@ -629,7 +629,15 @@ async fn show_component(
         return Ok(());
     };
     let Some(component_definition) = compiled.component_definition() else { return Ok(()) };
+    show_definition(&component_definition, component_instance, debug_agent, prepare_window).await
+}
 
+pub(crate) async fn show_definition(
+    component_definition: &slint_interpreter::ComponentDefinition,
+    component_instance: &mut Option<slint_interpreter::ComponentInstance>,
+    debug_agent: &mut DebugAgent,
+    prepare_window: &mut Option<impl AsyncFnOnce(&i_slint_core::api::Window)>,
+) -> anyhow::Result<()> {
     let new_instance = if let Some(component_instance) = component_instance.as_ref() {
         component_definition.create_with_existing_window(component_instance.window())?
     } else {
