@@ -1532,8 +1532,8 @@ fn visit_child_at_index(
 ) -> VisitChildrenResult {
     match &item_tree_array[idx as usize] {
         ItemTreeNode::Item { .. } => {
-            let item = crate::items::ItemRc::new(item_tree.clone(), idx);
-            visitor.visit_item(item_tree, idx, item.borrow())
+            let item_tree_ref = VRc::borrow_pin(item_tree);
+            visitor.visit_item(item_tree, idx, item_tree_ref.as_ref().get_item_ref(idx))
         }
         ItemTreeNode::DynamicTree { index, .. } => {
             if let Some(sub_idx) =
