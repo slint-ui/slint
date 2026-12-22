@@ -57,40 +57,48 @@ pub(super) fn draw_texture_line(
         let mut delta = dx;
         let row = off_y + dy * y;
         // The position where to start in the image array for a this row
-        let row_offset = (row.truncate() % source_size.height) as usize * pixel_stride as usize;
+        let row_offset = wrap(row.truncate(), source_size.height) as usize * pixel_stride as usize;
         let mut tile_start = 0;
 
+        let width = Fixed::from_integer(source_size.width);
         // the size of the tile in physical pixels in the target
-        let tile_len = (Fixed::from_integer(source_size.width) / delta) as usize;
+        let mut tile_len = 0;
         // the amount of missing image pixel on one tile
-        let mut remainder = Fixed::from_integer(source_size.width) % delta;
+        let mut remainder = Fixed::default();
         // The position in image pixel where to get the image
         let mut pos;
         // the end index in the target buffer
-        let mut end;
+        let mut end = len;
         // the accumulated error in image pixels
-        let mut acc_err;
+        let mut acc_err = Fixed::default();
         if rotation.mirror_height() {
-            let o = (off_x + (delta * (extra_clip_end as i32 + len as i32 - 1)))
-                % Fixed::from_integer(source_size.width);
+            let o = (off_x + (delta * (extra_clip_end as i32 + len as i32 - 1))) % width;
             pos = o;
             tile_start = source_size.width;
             end = (o / delta) as usize + 1;
             acc_err = -delta + o % delta;
-            delta = -delta;
-            remainder = -remainder;
         } else {
-            let o =
-                (off_x + delta * extra_clip_begin as i32) % Fixed::from_integer(source_size.width);
+            let o = wrap(off_x + delta * extra_clip_begin as i32, width);
             pos = o;
-            end = ((Fixed::from_integer(source_size.width) - o) / delta) as usize;
-            acc_err = (Fixed::from_integer(source_size.width) - o) % delta;
-            if acc_err != Fixed::default() {
-                acc_err = delta - acc_err;
-                end += 1;
+            // Avoid the slow divisions for spans that end within their first tile.
+            if width - o <= delta * (len as i32 - 1) {
+                end = ((width - o) / delta) as usize;
+                acc_err = (width - o) % delta;
+                if acc_err != Fixed::default() {
+                    acc_err = delta - acc_err;
+                    end += 1;
+                }
             }
         }
         end = end.min(len);
+        if end < len {
+            tile_len = (width / delta) as usize;
+            remainder = width % delta;
+        }
+        if rotation.mirror_height() {
+            delta = -delta;
+            remainder = -remainder;
+        }
         let mut begin = 0;
         let row_fract = row.fract();
         let contiguous =
@@ -214,6 +222,12 @@ pub(super) fn draw_texture_line(
             end = end.min(len);
         }
     };
+
+    /// `value % size` for a `value` that isn't negative.
+    /// Skips the division if `value` is below `size`, which it usually is.
+    fn wrap<T: PartialOrd + core::ops::Rem<Output = T>>(value: T, size: T) -> T {
+        if value < size { value } else { value % size }
+    }
 
     fn has_contiguous_path(format: TexturePixelFormat) -> bool {
         match format {
@@ -2258,6 +2272,47 @@ fn unscaled_texture_line_wraps_into_next_tile() {
             Rgb8Pixel::new(p[0], p[1], p[2])
         })
     );
+}
+
+#[test]
+fn texture_line_ends_on_tile_edge() {
+    use super::{Texture, TextureExtra};
+
+    // A span can end exactly on the tile's edge.
+    // One more pixel comes from the start of the next tile.
+    let source = [10, 20, 30, 40].map(|v| Rgb8Pixel::new(v, v, v));
+    for pixels_per_texel in [1, 2] {
+        let tile_len = source.len() * pixels_per_texel;
+        for len in [tile_len, tile_len + 1] {
+            let texture = Texture {
+                data: bytemuck::cast_slice(&source),
+                format: TexturePixelFormat::Rgb,
+                pixel_stride: 4,
+                extra: TextureExtra {
+                    dx: Fixed(256 / pixels_per_texel as u16),
+                    dy: Fixed::from_integer(1),
+                    off_x: Fixed(0),
+                    off_y: Fixed(0),
+                    colorize: Color::default(),
+                    alpha: 0xff,
+                    rotation: Default::default(),
+                },
+            };
+            let mut line = alloc::vec![Rgb8Pixel::default(); len];
+            draw_texture_line(
+                &PhysicalRect::from_size(euclid::size2(len as i16, 1)),
+                PhysicalLength::new(0),
+                &texture,
+                &mut line,
+                0,
+                0,
+            );
+            for (x, pixel) in line.iter().enumerate() {
+                let expected = source[x / pixels_per_texel % source.len()];
+                assert_eq!(*pixel, expected, "x {x}, len {len}, scale {pixels_per_texel}");
+            }
+        }
+    }
 }
 
 #[test]
