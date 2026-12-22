@@ -12,7 +12,7 @@
 //! 2. The Renderer calls [`PartialRenderer::filter_item`] For most items.
 //!    This assume that the cached geometry was requested in the previous step. So it will not register new dependencies.
 //! 3. Then the renderer calls the rendering function for each item that needs to be rendered.
-//!    This register dependencies only on the rendering tracker.
+//!    This register dependencies only on the painting tracker.
 //!
 
 use crate::Coord;
@@ -32,6 +32,7 @@ use crate::lengths::{
     LogicalVector, ScaleFactor,
 };
 use crate::properties::{PropertyDirtyHandler, PropertyTracker};
+use crate::split_precision_number_pair::SplitPrecisionNumberPair;
 use crate::window::WindowAdapter;
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
@@ -196,10 +197,13 @@ impl CachedItemBoundingBoxAndTransform {
     }
 }
 
-/// Items whose trackers got dirty since the last frame.
+/// What a partial renderer shares with the trackers of its items.
 #[derive(Default)]
-struct ChangedItems {
-    items: RefCell<alloc::vec::Vec<ItemWeak>>,
+struct TrackedWindow {
+    /// The cache entry indexes of the items whose trackers got dirty since the last frame.
+    // TODO: Maybe use range-based indexing, such as the `range-set-blaze` crate,
+    // because the indexes of items that change together are often consecutive.
+    changed: RefCell<alloc::vec::Vec<u32>>,
     /// Set when the item trees changed, so the next frame must walk all items.
     needs_full_walk: Cell<bool>,
     window_adapter: RefCell<Option<Weak<dyn WindowAdapter>>>,
@@ -208,73 +212,137 @@ struct ChangedItems {
     in_frame: Cell<bool>,
 }
 
+crate::thread_local! {
+    /// The state of all partial renderers on this thread, by window id.
+    static WINDOWS: RefCell<slab::Slab<TrackedWindow>>
+        = const { RefCell::new(slab::Slab::new()) }
+}
+
+/// The key of a [`TrackedWindow`] in [`WINDOWS`].
+type WindowId = u32;
+
+/// Runs `f` on the [`TrackedWindow`] with the id `window`, or returns `None` when it is gone.
+fn with_window<R>(window: WindowId, f: impl FnOnce(&TrackedWindow) -> R) -> Option<R> {
+    WINDOWS.with(|windows| windows.borrow().get(window as usize).map(f))
+}
+
+/// Applies `change` to the window, then asks for a redraw unless a frame is being built.
+/// The redraw is requested after the lookup, because it may create or drop windows.
+fn notify_window(window: WindowId, change: impl FnOnce(&TrackedWindow)) {
+    let adapter = with_window(window, |window| {
+        change(window);
+        if window.in_frame.get() {
+            None
+        } else {
+            window.window_adapter.borrow().as_ref().and_then(Weak::upgrade)
+        }
+    });
+    if let Some(Some(adapter)) = adapter {
+        adapter.request_redraw();
+    }
+}
+
 /// Marks the frame of a [`PartialRenderer`] as built while it lives.
-struct FrameGuard(Rc<ChangedItems>);
+struct FrameGuard(WindowId);
 
 impl FrameGuard {
-    fn new(changed: Rc<ChangedItems>) -> Self {
-        changed.in_frame.set(true);
-        Self(changed)
+    fn new(window: WindowId) -> Self {
+        with_window(window, |window| window.in_frame.set(true));
+        Self(window)
     }
 }
 
 impl Drop for FrameGuard {
     fn drop(&mut self) {
-        self.0.in_frame.set(false);
+        with_window(self.0, |window| window.in_frame.set(false));
     }
 }
 
-/// What a [`ChangeHandler`] reports when its tracker goes dirty.
-enum Change {
-    /// A property that the item's geometry or rendering depends on changed.
-    /// The item goes on the changed list, and only it is re-evaluated.
-    Item(ItemWeak),
-    /// Something that decides which items exist changed, such as a `for` model or an `if`.
-    /// The next frame walks all items.
-    Structural,
-}
+/// Which window, and which cache entry of it, a tracker reports.
+/// It takes 3 bytes, which fit in the padding of a tracker.
+/// The window id is the key of its [`TrackedWindow`] in [`WINDOWS`].
+type CacheKey = SplitPrecisionNumberPair<3>;
 
-/// Records a [`Change`] in `changed`.
-struct ChangeHandler {
-    changed: Rc<ChangedItems>,
-    change: Change,
-}
+/// Puts the item of a cache entry on the changed list when its tracker goes dirty.
+/// The largest entry index of a window stands for all entries that don't fit,
+/// and makes the next frame walk all items.
+struct ChangeHandler(CacheKey);
 
 impl PropertyDirtyHandler for ChangeHandler {
     fn notify(self: Pin<&Self>) {
-        match &self.change {
-            Change::Item(item) => self.changed.items.borrow_mut().push(item.clone()),
-            Change::Structural => self.changed.needs_full_walk.set(true),
-        }
-        if !self.changed.in_frame.get()
-            && let Some(window_adapter) =
-                self.changed.window_adapter.borrow().as_ref().and_then(Weak::upgrade)
-        {
-            window_adapter.request_redraw();
-        }
+        let (window, index) = self.0.split();
+        notify_window(window, |window_state| {
+            if Some(index) == CacheKey::max_right(window) {
+                window_state.needs_full_walk.set(true);
+            } else {
+                window_state.changed.borrow_mut().push(index);
+            }
+        });
+    }
+}
+
+/// Something that decides which items exist changed, such as a `for` model or an `if`.
+/// The next frame walks all items.
+/// Only the window of the key is used.
+struct StructureHandler(CacheKey);
+
+impl PropertyDirtyHandler for StructureHandler {
+    fn notify(self: Pin<&Self>) {
+        notify_window(self.0.left(), |window| window.needs_full_walk.set(true));
     }
 }
 
 type ChangeTracker = PropertyTracker<false, ChangeHandler>;
+type StructureTracker = PropertyTracker<false, StructureHandler>;
 
-fn new_change_tracker(changed: &Rc<ChangedItems>, change: Change) -> Pin<Box<ChangeTracker>> {
-    Box::pin(ChangeTracker::new_with_dirty_handler(ChangeHandler {
-        changed: changed.clone(),
-        change,
-    }))
+// The key fits in the padding of a tracker, so that the handlers don't make it any bigger.
+const _: () = assert!(
+    core::mem::size_of::<ChangeTracker>() == core::mem::size_of::<PropertyTracker<false, ()>>()
+        && core::mem::size_of::<StructureTracker>()
+            == core::mem::size_of::<PropertyTracker<false, ()>>()
+);
+
+/// A tracker that reports the cache entry `index` of `window`.
+fn new_change_tracker(window: WindowId, index: usize) -> Pin<Box<ChangeTracker>> {
+    let max_index = CacheKey::max_right(window).expect("checked when the window is created");
+    let index = match u32::try_from(index) {
+        Ok(index) if index < max_index => index,
+        _ => {
+            crate::thread_local! { static WARNED: Cell<bool> = const { Cell::new(false) } }
+            if !WARNED.with(|warned| warned.replace(true)) {
+                const MESSAGE: &str = "Slint: more items than the partial renderer can track \
+                    one by one, a change to one of them makes the next frame walk all items";
+                // Core has no warning level without the `log` crate.
+                #[cfg(feature = "log")]
+                log::warn!("{MESSAGE}");
+                #[cfg(not(feature = "log"))]
+                crate::debug_log!("{MESSAGE}");
+            }
+            max_index
+        }
+    };
+    let key = CacheKey::new(window, index).expect("the index is at most the maximum");
+    Box::pin(ChangeTracker::new_with_dirty_handler(ChangeHandler(key)))
+}
+
+fn new_structure_tracker(window: WindowId) -> Pin<Box<StructureTracker>> {
+    let key = CacheKey::new(window, 0).expect("every window has an entry index 0");
+    Box::pin(StructureTracker::new_with_dirty_handler(StructureHandler(key)))
 }
 
 struct PartialRenderingCachedData {
+    /// The item that this entry caches.
+    item: ItemWeak,
     /// The geometry of the item as it was previously rendered.
     pub data: CachedItemBoundingBoxAndTransform,
-    /// The property tracker that should be used to evaluate whether the item needs to be re-rendered
-    pub tracker: Option<Pin<Box<ChangeTracker>>>,
+    /// Tracks the properties that painting the item reads, to evaluate whether the item needs to be re-rendered
+    pub painting_tracker: Option<Pin<Box<ChangeTracker>>>,
     /// Tracks the properties that `data` was computed from.
     pub geometry_tracker: Option<Pin<Box<ChangeTracker>>>,
 }
 impl PartialRenderingCachedData {
-    fn new(data: CachedItemBoundingBoxAndTransform) -> Self {
-        Self { data, tracker: None, geometry_tracker: None }
+    fn new(data: CachedItemBoundingBoxAndTransform, item: ItemWeak) -> Self {
+        Self { item, data, painting_tracker: None, geometry_tracker: None }
     }
 }
 
@@ -282,7 +350,8 @@ impl PartialRenderingCachedData {
 struct PartialRendererCache {
     slab: slab::Slab<PartialRenderingCachedData>,
     generation: usize,
-    changed: Rc<ChangedItems>,
+    /// The [`TrackedWindow`] of this cache.
+    window: WindowId,
     /// Per ItemTree (keyed by its instance pointer), the union of the clipped screen-space
     /// regions of the tree's own items, as of the tree's last visit by
     /// [`PartialRenderer::compute_dirty_regions`]. Nested trees have their own entry.
@@ -296,9 +365,23 @@ impl Default for PartialRendererCache {
         Self {
             slab: Default::default(),
             generation: 1,
-            changed: Default::default(),
+            window: WINDOWS.with(|windows| {
+                let mut windows = windows.borrow_mut();
+                let window = WindowId::try_from(windows.vacant_key())
+                    .ok()
+                    .filter(|&window| CacheKey::max_right(window).is_some())
+                    .expect("too many partial renderers");
+                windows.insert(TrackedWindow::default());
+                window
+            }),
             tree_screen_rects: Default::default(),
         }
+    }
+}
+
+impl Drop for PartialRendererCache {
+    fn drop(&mut self) {
+        let _ = WINDOWS.try_with(|windows| windows.borrow_mut().try_remove(self.window as usize));
     }
 }
 
@@ -317,6 +400,16 @@ impl PartialRendererCache {
     /// Inserts data into the cache and returns the index for retrieval later.
     pub fn insert(&mut self, data: PartialRenderingCachedData) -> usize {
         self.slab.insert(data)
+    }
+
+    /// The item of the entry at `index`, if it is still alive.
+    fn item_at(&self, index: usize) -> Option<ItemRc> {
+        self.slab.get(index).and_then(|entry| entry.item.upgrade())
+    }
+
+    /// The index that the next [`Self::insert`] returns.
+    pub fn next_index(&self) -> usize {
+        self.slab.vacant_key()
     }
 
     /// Removes the cached graphics data at the given index.
@@ -338,8 +431,10 @@ impl PartialRendererCache {
         self.slab.clear();
         self.generation += 1;
         self.tree_screen_rects.clear();
-        self.changed.items.borrow_mut().clear();
-        self.changed.needs_full_walk.set(true);
+        with_window(self.window, |window| {
+            window.changed.take();
+            window.needs_full_walk.set(true);
+        });
     }
 }
 
@@ -558,15 +653,17 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         actual_renderer: T,
     ) -> Self {
         let window_adapter = actual_renderer.window().window_adapter();
-        let changed = cache.borrow().changed.clone();
-        changed.window_adapter.replace(Some(Rc::downgrade(&window_adapter)));
+        let window = cache.borrow().window;
+        with_window(window, |window| {
+            window.window_adapter.replace(Some(Rc::downgrade(&window_adapter)))
+        });
         Self {
             cache,
             dirty_region: initial_dirty_region,
             actual_renderer,
             window_adapter,
             backdrop_blurs: Default::default(),
-            _frame: FrameGuard::new(changed),
+            _frame: FrameGuard::new(window),
         }
     }
 
@@ -611,7 +708,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             }
         }
 
-        let changed = self.cache.borrow().changed.clone();
+        let window = self.cache.borrow().window;
         crate::item_tree::visit_items(
             component,
             crate::item_tree::TraversalOrder::BackToFront,
@@ -632,8 +729,18 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 };
                 new_state.depth = state.depth + 1;
 
+                // The index that the entry of this item has, or gets below.
+                let entry_index = {
+                    let mut cache = self.cache.borrow_mut();
+                    let rendering_data = item.cached_rendering_data_offset();
+                    if rendering_data.get_entry(&mut cache).is_some() {
+                        rendering_data.cache_index.get()
+                    } else {
+                        cache.next_index()
+                    }
+                };
                 let (geometry_tracker, new_geom) =
-                    self.evaluate_geometry(&changed, &item_rc, my_sibling_index);
+                    self.evaluate_geometry(window, &item_rc, entry_index, my_sibling_index);
 
                 // The region the item covers on screen. It is merged into the owning
                 // tree's entry in `tree_screen_rects` so that destroying the tree can
@@ -671,11 +778,13 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 match rendering_data.get_entry(&mut cache) {
                     Some(PartialRenderingCachedData {
                         data: cached_geom,
-                        tracker,
+                        painting_tracker,
                         geometry_tracker: cached_geometry_tracker,
+                        ..
                     }) => {
                         *cached_geometry_tracker = Some(geometry_tracker);
-                        let rendering_dirty = tracker.as_ref().is_some_and(|tr| tr.is_dirty());
+                        let rendering_dirty =
+                            painting_tracker.as_ref().is_some_and(|tr| tr.is_dirty());
 
                         // Repaint when the rank among the previously known siblings changed,
                         // in either direction: two items cannot trade places in the stacking
@@ -706,7 +815,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
 
                             if rendering_dirty {
                                 // Destroy the tracker as we we might not re-render this clipped item but it would stay dirty
-                                *tracker = None;
+                                *painting_tracker = None;
                             }
                         }
 
@@ -773,9 +882,12 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         }
                     }
                     None => {
-                        let mut cache_entry = PartialRenderingCachedData::new(new_geom.clone());
+                        let mut cache_entry =
+                            PartialRenderingCachedData::new(new_geom.clone(), item_rc.downgrade());
                         cache_entry.geometry_tracker = Some(geometry_tracker);
-                        rendering_data.cache_index.set(cache.insert(cache_entry));
+                        let index = cache.insert(cache_entry);
+                        debug_assert_eq!(index, entry_index);
+                        rendering_data.cache_index.set(index);
                         rendering_data.cache_generation.set(cache.generation());
 
                         new_state.adjust_transforms_for_child(
@@ -821,14 +933,17 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     /// When one of them changes later, the tracker puts the item on the changed list.
     /// The caller must keep the tracker, usually in the item's cache entry,
     /// because dropping it ends the notifications.
+    /// `predicted_cache_entry_index` is the index of the item's cache entry, which doesn't exist yet
+    /// for a new item: the tracker needs the index before the entry is inserted.
     /// `sibling_index` is the item's rank among its siblings, and is stored with the geometry.
     fn evaluate_geometry(
         &self,
-        changed: &Rc<ChangedItems>,
+        window: WindowId,
         item_rc: &ItemRc,
+        predicted_cache_entry_index: usize,
         sibling_index: u16,
     ) -> (Pin<Box<ChangeTracker>>, CachedItemBoundingBoxAndTransform) {
-        let tracker = new_change_tracker(changed, Change::Item(item_rc.downgrade()));
+        let tracker = new_change_tracker(window, predicted_cache_entry_index);
         let geometry = tracker.as_ref().evaluate_as_dependency_root(|| {
             CachedItemBoundingBoxAndTransform::new::<T>(
                 item_rc,
@@ -848,10 +963,11 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         components: &[(ItemTreeWeak, LogicalPoint)],
         size: LogicalSize,
     ) -> bool {
-        let changed = self.cache.borrow().changed.clone();
-        let items = changed.items.take();
+        let window = self.cache.borrow().window;
+        let items = with_window(window, |window| window.changed.take()).unwrap_or_default();
         let screen = LogicalRect::from_size(size);
-        for item_rc in items.iter().filter_map(ItemWeak::upgrade) {
+        for index in items {
+            let Some(item_rc) = self.cache.borrow().item_at(index as usize) else { continue };
             let Some((transform, clip)) =
                 self.parent_transform_and_clip(&item_rc, components, screen)
             else {
@@ -862,9 +978,14 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             let (old_geom, geometry_tracker, new_geom, rendering_dirty) = {
                 let mut cache = self.cache.borrow_mut();
                 let Some(entry) = rendering_data.get_entry(&mut cache) else { return false };
-                let rendering_dirty = entry.tracker.as_ref().is_some_and(|tr| tr.is_dirty());
-                let (geometry_tracker, new_geom) =
-                    self.evaluate_geometry(&changed, &item_rc, *entry.data.sibling_index());
+                let rendering_dirty =
+                    entry.painting_tracker.as_ref().is_some_and(|tr| tr.is_dirty());
+                let (geometry_tracker, new_geom) = self.evaluate_geometry(
+                    window,
+                    &item_rc,
+                    index as usize,
+                    *entry.data.sibling_index(),
+                );
                 (entry.data.clone(), geometry_tracker, new_geom, rendering_dirty)
             };
             let geometry_changed = !old_geom.same_geometry(&new_geom);
@@ -893,7 +1014,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             if let Some(entry) = rendering_data.get_entry(&mut cache) {
                 if rendering_dirty {
                     // A dirty tracker doesn't notify again; drawing the item creates a new one.
-                    entry.tracker = None;
+                    entry.painting_tracker = None;
                 }
                 entry.geometry_tracker = Some(geometry_tracker);
                 entry.data = new_geom;
@@ -907,17 +1028,22 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     /// A tracker that went dirty doesn't notify again until it is evaluated, and the walk
     /// evaluates only the items it visits, so a skipped item would keep an old geometry.
     /// Nothing is painted for a skipped item, so this adds nothing to the dirty region.
-    fn rearm_dirty_changed_items(&self, changed: &Rc<ChangedItems>, items: &[ItemWeak]) {
-        for item_rc in items.iter().filter_map(ItemWeak::upgrade) {
-            let item = item_rc.borrow();
+    fn rearm_dirty_changed_items(&self, window: WindowId, items: &[u32]) {
+        for &index in items {
             let mut cache = self.cache.borrow_mut();
-            if let Some(entry) =
-                item.cached_rendering_data_offset().get_entry(&mut cache).filter(|entry| {
-                    entry.geometry_tracker.as_ref().is_some_and(|tracker| tracker.is_dirty())
-                })
+            let is_dirty = cache.get_mut(index as usize).is_some_and(|entry| {
+                entry.geometry_tracker.as_ref().is_some_and(|tracker| tracker.is_dirty())
+            });
+            let item_rc = if is_dirty { cache.item_at(index as usize) } else { None };
+            if let Some(item_rc) = item_rc
+                && let Some(entry) = cache.get_mut(index as usize)
             {
-                let (tracker, geometry) =
-                    self.evaluate_geometry(changed, &item_rc, *entry.data.sibling_index());
+                let (tracker, geometry) = self.evaluate_geometry(
+                    window,
+                    &item_rc,
+                    index as usize,
+                    *entry.data.sibling_index(),
+                );
                 entry.geometry_tracker = Some(tracker);
                 entry.data = geometry;
             }
@@ -1045,13 +1171,11 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         render_fn: impl FnOnce(),
     ) {
         let mut cache = cache.borrow_mut();
-        let changed = cache.changed.clone();
+        let window = cache.window;
         if let Some(entry) = rendering_data.get_entry(&mut cache) {
             entry
-                .tracker
-                .get_or_insert_with(|| {
-                    new_change_tracker(&changed, Change::Item(item_rc.downgrade()))
-                })
+                .painting_tracker
+                .get_or_insert_with(|| new_change_tracker(window, rendering_data.cache_index.get()))
                 .as_ref()
                 .evaluate(render_fn);
         } else {
@@ -1232,7 +1356,7 @@ pub struct PartialRenderingState {
     /// Force a redraw in the next frame, no matter what's dirty. Use only as a last resort.
     force_screen_refresh: Cell<bool>,
     /// Tracks the item trees' structure during the last walk over all items.
-    structure_tracker: RefCell<Option<Pin<Box<ChangeTracker>>>>,
+    structure_tracker: RefCell<Option<Pin<Box<StructureTracker>>>>,
     /// What the last walk over all items depends on, besides `structure_tracker`.
     last_full_walk: RefCell<Option<FullWalkKey>>,
 }
@@ -1281,8 +1405,10 @@ impl PartialRenderingState {
                 .collect(),
             has_backdrop_blur: false,
         };
-        let changed = self.partial_cache.borrow().changed.clone();
-        if !(!changed.needs_full_walk.get()
+        let window = self.partial_cache.borrow().window;
+        let needs_full_walk =
+            with_window(window, |window| window.needs_full_walk.get()).unwrap_or(true);
+        if !(!needs_full_walk
             && self.last_full_walk.borrow().as_ref().is_some_and(|last| {
                 !last.has_backdrop_blur
                     && last.generation == key.generation
@@ -1296,9 +1422,12 @@ impl PartialRenderingState {
             // TODO: Once the greedy path covers all cases, rename this to `legacy_fallback`
             // and remove it.
             // Changes made while walking stay for the next frame.
-            let changed_before_walk = changed.items.take();
-            changed.needs_full_walk.set(false);
-            let structure_tracker = new_change_tracker(&changed, Change::Structural);
+            let changed_before_walk = with_window(window, |window| {
+                window.needs_full_walk.set(false);
+                window.changed.take()
+            })
+            .unwrap_or_default();
+            let structure_tracker = new_structure_tracker(window);
             structure_tracker.as_ref().evaluate_as_dependency_root(|| {
                 for (component, origin) in components {
                     if let Some(component) = crate::item_tree::ItemTreeWeak::upgrade(component) {
@@ -1310,7 +1439,7 @@ impl PartialRenderingState {
                     }
                 }
             });
-            partial_renderer.rearm_dirty_changed_items(&changed, &changed_before_walk);
+            partial_renderer.rearm_dirty_changed_items(window, &changed_before_walk);
             self.structure_tracker.replace(Some(structure_tracker));
             self.last_full_walk.replace(Some(FullWalkKey {
                 has_backdrop_blur: !partial_renderer.backdrop_blurs.is_empty(),
@@ -1403,4 +1532,44 @@ fn dirty_region_no_intersection() {
     let i = region
         .intersection(LogicalRect::new(LogicalPoint::new(50., 50.), LogicalSize::new(10., 10.)));
     assert_eq!(i.iter().count(), 0);
+}
+
+#[cfg(test)]
+fn changed_by_tracker_for_entry(entry: usize) -> (alloc::vec::Vec<u32>, bool) {
+    use crate::properties::Property;
+    let cache = PartialRendererCache::default();
+    let property = Box::pin(Property::new(0));
+    let tracker = new_change_tracker(cache.window, entry);
+    tracker.as_ref().evaluate_as_dependency_root(|| property.as_ref().get());
+    property.as_ref().set(1);
+    with_window(cache.window, |window| {
+        (window.changed.borrow().clone(), window.needs_full_walk.get())
+    })
+    .unwrap()
+}
+
+#[test]
+fn tracker_reports_its_entry() {
+    assert_eq!(changed_by_tracker_for_entry(42), (alloc::vec![42], false));
+}
+
+#[test]
+fn tracker_of_an_entry_that_does_not_fit_requests_a_full_walk() {
+    let max_index = CacheKey::max_right(0).unwrap() as usize;
+    assert_eq!(
+        changed_by_tracker_for_entry(max_index - 1),
+        (alloc::vec![max_index as u32 - 1], false)
+    );
+    assert_eq!(changed_by_tracker_for_entry(max_index), (alloc::vec![], true));
+    assert_eq!(changed_by_tracker_for_entry(usize::MAX), (alloc::vec![], true));
+}
+
+#[test]
+fn windows_get_distinct_ids_that_are_reused() {
+    let first = PartialRendererCache::default();
+    let second = PartialRendererCache::default();
+    assert_ne!(first.window, second.window);
+    let freed = second.window;
+    drop(second);
+    assert_eq!(PartialRendererCache::default().window, freed);
 }
