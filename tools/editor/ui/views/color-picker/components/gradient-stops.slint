@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Icons } from "../../../icons/index.slint";
 import { Properties, FillData, BrushKind, GradientStop, GradientStopOrder } from "../../../properties.slint";
@@ -186,7 +186,7 @@ export component InspectorGradientStops inherits Rectangle {
                             horizontal-stretch: 1;
                             accessible-name: @tr("Stop {} color", index + 1);
                             swatch-accessible-name: @tr("Edit stop {} color", index + 1);
-                            value: stop.color; enabled: FillSession.editable;
+                            value: stop.color; enabled: FillSession.open;
                             commit-key: root.session-key + ":" + index;
                             changed input-focused => { if self.input-focused { root.selected-index = index; } }
                             private property <int> focus-generation: root.focus-generation;

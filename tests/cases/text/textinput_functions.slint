@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 export component TestCase {
     width: 100phx;
@@ -90,6 +90,24 @@ assert_eq!(instance.get_test_text(), "");
 instance.invoke_do_paste();
 assert_eq!(instance.get_test_text(), "Hello World");
 
+// A single-line input inserts each pasted line break as one space, whatever its UTF-8 length.
+instance.set_test_text("A\u{2028}B\u{85}C\rD".into());
+instance.invoke_do_select();
+instance.invoke_do_cut();
+instance.invoke_do_paste();
+assert_eq!(instance.get_test_text(), "A B C D");
+assert_eq!(instance.get_test_cursor_pos(), 7);
+
+// The input method knows that the selection is gone
+instance.set_test_read_only(false);
+slint_testing::send_mouse_click(&instance, 50., 50.);
+instance.invoke_do_select();
+instance.invoke_do_deselect();
+let requests = slint_testing::access_testing_window(instance.window(), |w| w.ime_requests());
+let Some(i_slint_core::window::InputMethodRequest::Update(properties)) = requests.last() else {
+    panic!("{requests:?}");
+};
+assert_eq!(properties.anchor_position, None);
 ```
 */
 
@@ -139,6 +157,13 @@ assert_eq(instance.get_test_text(), "");
 instance.invoke_do_paste();
 assert_eq(instance.get_test_text(), "Hello World");
 
+// A single-line input inserts each pasted line break as one space, whatever its UTF-8 length.
+instance.set_test_text(u8"A\u2028B\u0085C\rD");
+instance.invoke_do_select();
+instance.invoke_do_cut();
+instance.invoke_do_paste();
+assert_eq(instance.get_test_text(), "A B C D");
+assert_eq(instance.get_test_cursor_pos(), 7);
 ```
 */
 
@@ -187,5 +212,12 @@ assert.equal(instance.test_text, "");
 instance.do_paste();
 assert.equal(instance.test_text, "Hello World");
 
+// A single-line input inserts each pasted line break as one space, whatever its UTF-8 length.
+instance.test_text = "A\u2028B\u0085C\rD";
+instance.do_select();
+instance.do_cut();
+instance.do_paste();
+assert.equal(instance.test_text, "A B C D");
+assert.equal(instance.test_cursor_pos, 7);
 ```
 */

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This is the live-preview part of the program.
 //!
@@ -1185,7 +1185,11 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             .borrow()
             .as_ref()
             .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit { label: Some(label), edit })
+            .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints: Default::default(),
+                label: Some(label),
+                edit,
+            })
             .unwrap();
         true
     })
@@ -2240,6 +2244,7 @@ mod tests {
     use super::*;
     use crate::editor_preview::PreviewToLsp;
     use i_slint_live_preview::protocol::PreviewToLspMessage;
+    use std::assert_matches;
     use std::{cell::RefCell, rc::Rc};
 
     #[derive(Default)]
@@ -2553,11 +2558,11 @@ mod tests {
 
         let messages = messages.borrow();
         assert_eq!(messages.len(), 1);
-        assert!(matches!(
+        assert_matches!(
             &messages[0],
             PreviewToLspMessage::UpdateUserSettings { name, contents }
-                if name == PREVIEW_SETTINGS_FILE && contents == &settings.serialize()
-        ));
+                if name == PREVIEW_SETTINGS_FILE && contents == &settings.serialize(),
+        );
     }
 
     #[test]
@@ -2586,10 +2591,10 @@ mod tests {
         update_user_settings_from_ui(changed.clone());
         let messages = messages.borrow();
         assert_eq!(messages.len(), 1);
-        assert!(matches!(
+        assert_matches!(
             &messages[0],
             PreviewToLspMessage::UpdateUserSettings { name, contents }
-                if name == PREVIEW_SETTINGS_FILE && contents == &changed.serialize()
-        ));
+                if name == PREVIEW_SETTINGS_FILE && contents == &changed.serialize(),
+        );
     }
 }

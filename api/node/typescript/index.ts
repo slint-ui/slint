@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { dirname } from "node:path";
 import * as napi from "../binding.cjs";
@@ -83,6 +83,25 @@ export interface Size {
 }
 
 /**
+ * Options for {@link Window.showWithOptions}.
+ */
+export interface WindowOptions {
+    /**
+     * Shows the window with `parent` as parent window.
+     *
+     * Use it for a window that belongs to another window, such as a tool palette, an inspector, or a non-modal dialog.
+     * Apple's Human Interface Guidelines call this kind of window a [panel](https://developer.apple.com/design/human-interface-guidelines/panels).
+     *
+     * The window always stays above its parent, even while the parent has focus.
+     * Unlike a window with `always-on-top`, it doesn't stay above other windows.
+     * Hiding the parent hides the window.
+     * The window doesn't block input to its parent.
+     * If the platform doesn't support parent windows, Slint shows it as a normal window.
+     */
+    parent?: Window;
+}
+
+/**
  * This type represents a window towards the windowing system, that's used to render the
  * scene of a component. It provides API to control windowing system specific aspects such
  * as the position on the screen.
@@ -120,6 +139,18 @@ export interface Window {
      * associated component is maintained while the window is visible.
      */
     show(): void;
+
+    /**
+     * Shows the window on the screen, like {@link Window.show}, with the given options.
+     *
+     * ```js
+     * window.showWithOptions({ parent: mainWindow });
+     * ```
+     *
+     * Throws an error if the options set a parent and the window is already shown,
+     * or if the component of either window no longer exists.
+     */
+    showWithOptions(options?: WindowOptions): void;
 
     /** Hides the window, so that it is not visible anymore. */
     hide(): void;
@@ -197,20 +228,20 @@ export const ImageData = {
     /**
      * Loads the image from the file at `path`.
      *
-     * @throws {Error} if the file can't be read or decoded.
+     * @throws {Error} if the file can't be read or isn't a supported image.
      */
     loadFromPath(path: string): ImageData {
         return napi.SlintImageData.loadFromPath(path);
     },
 
     /**
-     * Decodes the image from `data`, the content of an image file.
+     * Loads the image from `data`, the content of an image file.
      *
      * `format` is the lowercase file extension of the data, such as `"png"` or `"svg"`.
      * Without it, the format is guessed from the data.
      * Only SVG data that starts with `<?xml` or `<svg` is recognized.
      *
-     * @throws {Error} if the data can't be decoded.
+     * @throws {Error} if the data isn't a supported image.
      */
     loadFromData(data: Uint8Array, format?: string): ImageData {
         return napi.SlintImageData.loadFromData(data, format);

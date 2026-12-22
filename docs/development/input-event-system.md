@@ -39,8 +39,13 @@ Slint's input system handles mouse, touch, keyboard events and focus management.
   with a position, a delta and a `TouchPhase`
 - `Exit`, when the pointer leaves the item
 
+`Pressed`, `Released`, `Moved` and `Wheel` also carry the time the input device sampled them, when the backend knows it.
+`Flickable` measures fling speed with these times, since events can queue up before the runtime processes them.
+
 A backend dispatches a `BackendMouseEvent`: the same variants without `DragMove` and `Drop`,
 so that `WindowEvent` stays `Send` and `Sync`.
+The sample time travels beside it in `InternalEvent::Mouse`,
+because C++ passes `BackendMouseEvent` across the FFI, and `Option<Instant>` has no C layout.
 
 ### Click Counting
 
@@ -290,14 +295,16 @@ WindowInner::process_key_input()
 
 `InternalKeyEvent::shortcut()` recognizes the standard application shortcuts and
 `text_shortcut()` the text-editing ones. Both are in `internal/core/input.rs`, and both are
-platform-aware: Redo is Ctrl+Y on Windows and Ctrl+Shift+Z elsewhere, and the clipboard
-shortcuts are left to the browser on wasm.
+platform-aware.
+For example, Ctrl+Shift+Z is Redo everywhere, and Ctrl+Y is too except on Apple platforms.
+On wasm, the clipboard shortcuts are left to the browser.
 
-`StandardShortcut` is `Copy`, `Cut`, `Paste`, `SelectAll`, `Find`, `Save`, `Print`, `Undo`,
+`StandardShortcut` is `Copy`, `Cut`, `Paste`, `SelectAll`, `Deselect`, `Find`, `Save`, `Print`, `Undo`,
 `Redo` and `Refresh`.
 
 `TextShortcut` is `Move(TextCursorDirection)` plus the deletions: `DeleteForward`,
-`DeleteBackward`, `DeleteWordForward`, `DeleteWordBackward` and `DeleteToStartOfLine`.
+`DeleteBackward`, `DeleteWordForward`, `DeleteWordBackward`, `DeleteToStartOfLine` and
+`DeleteToEndOfParagraph`, and the macOS commands `OpenLine` and `Transpose`.
 
 ## Focus Management
 

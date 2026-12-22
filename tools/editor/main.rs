@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Keep Windows from opening a console behind the editor. Debug builds keep
 // theirs, so that printing something still reaches somewhere visible.
@@ -476,7 +476,9 @@ fn new_editor_session() -> editor_preview::EditorSession {
     let compiler_config =
         CompilerConfiguration { format: editor_preview::ByteFormat::Utf8, ..Default::default() };
 
-    editor_preview::EditorSession::new(compiler_config)
+    let mut session = editor_preview::EditorSession::new(compiler_config);
+    session.fallback_to_last_exported = true;
+    session
 }
 
 async fn trigger_editor_file_watcher(
@@ -575,6 +577,9 @@ async fn handle_preview_message(
                 tracing::warn!("Ignoring preview request with an invalid path: {}", component.url);
                 return;
             };
+            if session.select_component_in_current_file(preview_index, &component) {
+                return;
+            }
             let root =
                 session.preview(preview_index).and_then(|preview| preview.project_root().cloned());
             open_preview(session, preview_index, component, root).await;
@@ -597,36 +602,6 @@ async fn handle_preview_message(
         DebugMessage { location, message } => {
             eprintln!("{}", editor_preview::preview_log_message_to_string(location, message));
         }
-        // If the editor preview requests to "showDocument" that should translate to a highlight in
-        // the run preview.
-        ShowDocument { file, selection, .. } if preview_index == PRIMARY_PREVIEW_INDEX => {
-            let Some(document) = session
-                .document_cache
-                .get_document(file)
-                .and_then(|document| document.node.as_ref())
-            else {
-                tracing::warn!("Cannot highlight a position in an unknown document: {file}");
-                return;
-            };
-            let offset = editor_preview::util::lsp_position_to_text_size(
-                &document.source_file,
-                selection.start,
-                session.document_cache.format,
-            );
-            session.send_to_preview(
-                RUN_PREVIEW_INDEX,
-                &LspToPreviewMessage::HighlightFromEditor {
-                    url: Some(file.clone()),
-                    offset: offset.into(),
-                },
-            );
-        }
-        ClearHighlight if preview_index == PRIMARY_PREVIEW_INDEX => {
-            session.send_to_preview(
-                RUN_PREVIEW_INDEX,
-                &LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 },
-            );
-        }
         HighlightInRunPreview { url, offset } if preview_index == PRIMARY_PREVIEW_INDEX => {
             session.send_to_preview(
                 RUN_PREVIEW_INDEX,
@@ -634,6 +609,38 @@ async fn handle_preview_message(
             );
         }
 
+        RestoreFiles { files } if preview_index == PRIMARY_PREVIEW_INDEX => {
+            if let Err(error) = restore_files(files) {
+                tracing::error!(%error, "Could not restore files");
+            } else {
+                for url in files.keys() {
+                    let Ok(contents) = SourcePath::from_url(url).read() else { continue };
+                    session.send_to_preview(
+                        preview_index,
+                        &LspToPreviewMessage::SetContents {
+                            url: i_slint_live_preview::protocol::VersionedUrl::new(
+                                url.clone(),
+                                None,
+                            ),
+                            contents: contents.into_owned(),
+                        },
+                    );
+                }
+            }
+        }
+        SendWorkspaceEdit { label, edit, fingerprints }
+            if preview_index == PRIMARY_PREVIEW_INDEX =>
+        {
+            #[cfg(feature = "system-testing")]
+            if preview::test_sync::drop_requested_workspace_edit() {
+                return;
+            }
+            handle_workspace_edit(session, preview_index, label.as_deref(), edit, fingerprints)
+                .await;
+        }
+        SendWorkspaceEdit { .. } | RestoreFiles { .. } => {
+            tracing::warn!("Ignoring a file write outside the Visual Editor");
+        }
         Diagnostics { .. }
         | ShowDocument { .. }
         | ClearHighlight
@@ -658,9 +665,6 @@ async fn handle_preview_message(
         | DebuggerNotification(_) => {
             tracing::debug!("Ignoring message from preview: {message:?}");
         }
-        SendWorkspaceEdit { label, edit } => {
-            handle_workspace_edit(session, preview_index, label.as_deref(), edit).await;
-        }
     }
 }
 
@@ -677,13 +681,15 @@ async fn activate_project(
     let root = SourcePath::new(&*project_root);
     session.set_workspace_roots(vec![root.clone()]);
     let component = project.preview;
-    if let Err(error) =
-        watcher.update_watched_paths(SourcePath::from_url(&component.url).into_native_path())
-    {
+    if let Err(error) = watcher.update_watched_paths(
+        component.as_ref().and_then(|c| SourcePath::from_url(&c.url).into_native_path()),
+    ) {
         tracing::warn!("Failed to watch project: {error}");
     }
     while watcher_events.try_recv().is_ok() {}
-    if let Err(error) = session.reload_document(component.url.clone()).await {
+    if let Some(component) = &component
+        && let Err(error) = session.reload_document(component.url.clone()).await
+    {
         tracing::warn!("Failed to load {}: {error}", component.url);
     }
 
@@ -696,7 +702,7 @@ async fn activate_project(
     // this function returns.
     // This happens either via the initial RequestState from the preview itself.
     // Or manually in switch_project.
-    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), Some(component), Some(root));
+    session.attach_preview(to_previews[PRIMARY_PREVIEW_INDEX].clone(), component, Some(root));
     session.attach_preview(to_previews[RUN_PREVIEW_INDEX].clone(), None, None);
     if let Err(error) = sync_file_watcher_if_needed(watcher, &session, project_root, &mut None) {
         tracing::warn!("Failed to watch project: {error}");
@@ -758,18 +764,49 @@ fn canonical_preview_component(
     Some((PreviewComponent { url, component: component.component.clone() }, path))
 }
 
+fn fingerprint(contents: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::hash::DefaultHasher::new();
+    hasher.write(contents);
+    hasher.finish()
+}
+
+fn restore_files(
+    files: &std::collections::BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>,
+) -> std::io::Result<()> {
+    for (url, file) in files {
+        let path = url.to_file_path().map_err(|_| std::io::Error::other("Expected a file path"))?;
+        if let Some(expected) = file.expected
+            && fingerprint(&std::fs::read(path)?) != expected
+        {
+            return Err(std::io::Error::other(format!("{url} changed before Restore")));
+        }
+    }
+    for (url, file) in files {
+        let path = url.to_file_path().unwrap();
+        if file.expected.is_none() {
+            std::fs::create_dir_all(
+                path.parent().ok_or_else(|| std::io::Error::other("Missing parent directory"))?,
+            )?;
+        }
+        std::fs::write(path, &file.contents)?;
+    }
+    Ok(())
+}
+
 async fn handle_workspace_edit(
     session: &mut editor_preview::EditorSession,
     preview_index: usize,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
+    fingerprints: &std::collections::BTreeMap<Url, u64>,
 ) {
     if let Some(lsp_types::DocumentChanges::Operations(operations)) = &edit.document_changes {
         if let Err(error) = apply_file_operations(session, preview_index, operations).await {
             tracing::error!("Failed to apply workspace edit: {error}");
         }
     } else {
-        apply_text_edits(session, label, edit).await;
+        apply_text_edits(session, label, edit, fingerprints).await;
     }
 }
 
@@ -778,7 +815,10 @@ async fn apply_file_operations(
     preview_index: usize,
     operations: &[lsp_types::DocumentChangeOperation],
 ) -> std::result::Result<(), String> {
-    use lsp_types::{DocumentChangeOperation::Op, ResourceOp};
+    use lsp_types::{
+        DocumentChangeOperation::{Edit, Op},
+        ResourceOp,
+    };
 
     let root = session
         .primary_preview()
@@ -798,7 +838,36 @@ async fn apply_file_operations(
         }
         Ok(path)
     };
-    for operation in operations {
+    // Write the initial contents in one step so the watcher never sees a separate empty edit.
+    let mut remaining = operations;
+    while let Some((operation, rest)) = remaining.split_first() {
+        remaining = rest;
+        if let Op(ResourceOp::Create(create)) = operation {
+            let Some((Edit(document), rest)) = remaining.split_first() else {
+                return Err("Missing initial file contents".into());
+            };
+            let [lsp_types::OneOf::Left(insert)] = document.edits.as_slice() else {
+                return Err("Expected one initial insertion".into());
+            };
+            let options = create.options.as_ref();
+            if create.uri != document.text_document.uri
+                || insert.range != lsp_types::Range::default()
+                || options.and_then(|o| o.overwrite) == Some(true)
+            {
+                return Err("Unsupported file creation edit".into());
+            }
+            let path = project_path(&create.uri)?;
+            if let Err(error) = write_new_file(&path, &insert.new_text)
+                && !(error.kind() == std::io::ErrorKind::AlreadyExists
+                    && options.and_then(|o| o.ignore_if_exists) == Some(true)
+                    && path.is_file()
+                    && path.canonicalize().is_ok_and(|target| target.starts_with(&root)))
+            {
+                return Err(error.to_string());
+            }
+            remaining = rest;
+            continue;
+        }
         let (source, target) = match operation {
             Op(ResourceOp::Rename(rename)) => (&rename.old_uri, Some(&rename.new_uri)),
             Op(ResourceOp::Delete(delete)) => (&delete.uri, None),
@@ -829,6 +898,17 @@ async fn apply_file_operations(
     Ok(())
 }
 
+fn write_new_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create_new(path)?;
+    if let Err(error) = file.write_all(contents.as_bytes()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn apply_file_operation(path: &Path, target: Option<&Path>) -> std::result::Result<(), String> {
     if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) {
         return Err(tr::tr!("Expected a regular file"));
@@ -852,47 +932,25 @@ async fn apply_text_edits(
     session: &mut editor_preview::EditorSession,
     label: Option<&str>,
     edit: &lsp_types::WorkspaceEdit,
+    fingerprints: &std::collections::BTreeMap<Url, u64>,
 ) -> bool {
-    let urls = editor_preview::editing::text_edit::EditIterator::new(edit)
+    let mut sources = std::collections::HashMap::new();
+    let documents = editor_preview::editing::text_edit::EditIterator::new(edit)
         .map(|(document, _)| document.uri)
         .collect::<std::collections::HashSet<_>>();
-    let mut sources = std::collections::HashMap::new();
-    for url in &urls {
-        let path = SourcePath::from_url(url);
-        let source_file =
-            if path.as_native_path().is_some_and(i_slint_compiler::project_file::is_project_file) {
-                match path.read_to_string() {
-                    Ok(contents) => std::sync::Arc::new(
-                        i_slint_compiler::diagnostics::SourceFileInner::new(path, contents),
-                    ),
-                    Err(error) => {
-                        tracing::error!(%url, %error, "Failed to load a workspace edit document");
-                        return false;
-                    }
-                }
-            } else {
-                if session
-                    .document_cache
-                    .get_document(url)
-                    .and_then(|document| document.node.as_ref())
-                    .is_none()
-                    && let Err(error) = session.reload_document(url.clone()).await
-                {
-                    tracing::error!(%url, %error, "Failed to load a workspace edit document");
-                    return false;
-                }
-                let Some(source_file) = session
-                    .document_cache
-                    .get_document(url)
-                    .and_then(|document| document.node.as_ref())
-                    .map(|node| node.source_file.clone())
-                else {
-                    tracing::warn!(%url, "Cannot apply a workspace edit with an unloaded document");
-                    return false;
-                };
-                source_file
-            };
-        sources.insert(url.clone(), source_file);
+    for url in documents {
+        let path = SourcePath::from_url(&url);
+        let Ok(contents) = path.read_to_string() else { return false };
+        if fingerprints.get(&url) != Some(&fingerprint(contents.as_bytes())) {
+            tracing::warn!(%url, "Workspace edit source changed");
+            return false;
+        }
+        sources.insert(
+            url,
+            std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
+                path, contents,
+            )),
+        );
     }
     match editor_preview::editing::text_edit::apply_workspace_edit_with_source(
         edit,
@@ -935,6 +993,7 @@ async fn apply_text_edits(
 mod tests {
     use super::*;
     use i_slint_compiler::poll_ready;
+    use std::assert_matches;
     use std::collections::{HashMap, HashSet};
 
     use std::fs;
@@ -1093,7 +1152,7 @@ mod tests {
         let manifest = project_directory.join("slint-project.json");
         std::fs::write(&manifest, r#"{"edition":"1.20","main":"main.slint"}"#).unwrap();
         let project = Project::from_input(&project_directory, None, None).unwrap();
-        let component = project.preview.clone();
+        let component = project.preview.clone().unwrap();
         let (to_previews, messages) = recording_previews();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         let mut root = PathBuf::new();
@@ -1123,8 +1182,9 @@ mod tests {
             LspToPreviewMessage::SetContents { url, .. }
                 if url.url() == &Url::from_file_path(&manifest).unwrap()
         )));
-        assert!(
-            matches!(messages.last(), Some(LspToPreviewMessage::ShowPreview(target)) if target == &component)
+        assert_matches!(
+            messages.last(),
+            Some(LspToPreviewMessage::ShowPreview(target)) if target == &component,
         );
     }
 
@@ -1231,7 +1291,11 @@ mod tests {
                     .is_none()
             );
             poll_ready(handle_preview_message(
-                PreviewToLspMessage::SendWorkspaceEdit { label: Some("Resize".into()), edit },
+                PreviewToLspMessage::SendWorkspaceEdit {
+                    label: Some("Resize".into()),
+                    edit,
+                    fingerprints: [(url.clone(), fingerprint(original.as_bytes()))].into(),
+                },
                 PRIMARY_PREVIEW_INDEX,
                 &mut session,
             ));
@@ -1357,7 +1421,12 @@ mod tests {
                     new_text: width.to_string(),
                 }],
             );
-            assert!(poll_ready(apply_text_edits(&mut session, None, &edit)));
+            assert!(poll_ready(apply_text_edits(
+                &mut session,
+                None,
+                &edit,
+                &[(url.clone(), fingerprint(source.as_bytes()))].into()
+            )));
             assert!(session.document_cache.get_document(&url).is_none());
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
@@ -1370,34 +1439,81 @@ mod tests {
             None,
             vec![lsp_types::TextEdit { range: lsp_types::Range::default(), new_text: "{}".into() }],
         );
-        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit)));
+        assert!(!poll_ready(apply_text_edits(&mut session, None, &edit, &Default::default())));
         assert!(!path.exists());
     }
 
-    #[test]
-    fn missing_workspace_edit_document_prevents_partial_writes() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().canonicalize().unwrap();
-        let path = root.join("Main.slint");
-        let original = "export component Main inherits Window { width: 100px; }";
-        std::fs::write(&path, original).unwrap();
-        let url = Url::from_file_path(&path).unwrap();
-        let missing = Url::from_file_path(root.join("Missing.slint")).unwrap();
-        let (mut session, _) = session_with_recording_previews();
-        poll_ready(session.load_document_impl(original.into(), url.clone(), None));
-        let edit = lsp_types::TextEdit {
+    fn replace_sources(paths: &[&Path], original: &str, changed: &str) -> lsp_types::WorkspaceEdit {
+        let replacement = lsp_types::TextEdit {
             range: lsp_types::Range::new(
                 lsp_types::Position::new(0, 0),
                 lsp_types::Position::new(0, original.len() as u32),
             ),
-            new_text: original.replace("100px", "120px"),
+            new_text: changed.into(),
         };
-        let edit = editor_preview::editing::create_workspace_edit_from_text_document_edits(vec![
-            editor_preview::editing::create_text_document_edit(url, None, vec![edit.clone()]),
-            editor_preview::editing::create_text_document_edit(missing, None, vec![edit]),
-        ]);
-        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit)));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        let edits = paths
+            .iter()
+            .map(|path| {
+                editor_preview::editing::create_text_document_edit(
+                    Url::from_file_path(path).unwrap(),
+                    None,
+                    vec![replacement.clone()],
+                )
+            })
+            .collect();
+        editor_preview::editing::create_workspace_edit_from_text_document_edits(edits)
+    }
+
+    fn load_editable_source(
+        session: &mut editor_preview::EditorSession,
+        path: &Path,
+        contents: &str,
+    ) {
+        std::fs::write(path, contents).unwrap();
+        poll_ready(session.load_document_impl(
+            contents.into(),
+            Url::from_file_path(path).unwrap(),
+            None,
+        ));
+    }
+
+    fn check_conflict_before_writing(second_on_disk: Option<&str>) {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("Main.slint");
+        let second = directory.path().join("Other.slint");
+        let (mut session, _) = session_with_recording_previews();
+        let original = "export component Main inherits Window {}";
+        load_editable_source(&mut session, &first, original);
+        if second_on_disk.is_some() {
+            load_editable_source(&mut session, &second, original);
+        }
+        let changed = "export component Main inherits Window { width: 120px; }";
+        let edit = replace_sources(&[&first, &second], original, changed);
+        let fingerprints = [&first, &second]
+            .map(|path| (Url::from_file_path(path).unwrap(), fingerprint(original.as_bytes())))
+            .into();
+        if let Some(external) = second_on_disk {
+            std::fs::write(&second, external).unwrap();
+        }
+        assert!(!poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit, &fingerprints)));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), original);
+        assert_eq!(std::fs::read_to_string(&second).ok().as_deref(), second_on_disk);
+
+        load_editable_source(&mut session, &second, original);
+        assert!(poll_ready(apply_text_edits(&mut session, Some("Resize"), &edit, &fingerprints)));
+        for path in [&first, &second] {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+        }
+    }
+
+    #[test]
+    fn missing_workspace_edit_document_prevents_partial_writes() {
+        check_conflict_before_writing(None);
+    }
+
+    #[test]
+    fn changed_workspace_edit_document_prevents_partial_writes() {
+        check_conflict_before_writing(Some("export component Other inherits Window {}"));
     }
 
     #[test]
@@ -1411,7 +1527,7 @@ mod tests {
         let (preview_index, message) = runtime.block_on(receive_preview_message(&mut receivers));
 
         assert_eq!(preview_index, 1);
-        assert!(matches!(message, Some(PreviewToLspMessage::Pong)));
+        assert_matches!(message, Some(PreviewToLspMessage::Pong));
         drop(primary_sender);
     }
 
@@ -1444,7 +1560,7 @@ mod tests {
         std::fs::write(&new_path, "export component New {}").unwrap();
         let project = Project::from_input(&new_path, Some("New".into()), None).unwrap();
         let expected_root = project.root.clone();
-        let expected_component = project.preview.clone();
+        let expected_component = project.preview.clone().unwrap();
         let mut project_root = old_project.path().to_path_buf();
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
@@ -1547,15 +1663,15 @@ mod tests {
         let project = Project {
             root: missing_root.clone(),
             selected_display_id: Default::default(),
-            preview: PreviewComponent {
+            preview: Some(PreviewComponent {
                 url: Url::from_file_path(missing_root.join("main.slint")).unwrap(),
                 component: Some("Missing".into()),
-            },
+            }),
         };
         let mut watcher = FileWatcher::start(|_| {}, |_| {}).unwrap();
         clear_messages(&messages);
 
-        let target = project.preview.clone();
+        let target = project.preview.clone().unwrap();
         poll_ready(switch_project(
             &mut session,
             &mut watcher,
@@ -1570,10 +1686,10 @@ mod tests {
         assert_eq!(session.primary_preview().component().cloned(), Some(target));
         assert!(session.previews()[RUN_PREVIEW_INDEX].component().cloned().is_none());
         assert!(Rc::ptr_eq(session.previews()[RUN_PREVIEW_INDEX].to_preview(), &old_run_preview));
-        assert!(matches!(
+        assert_matches!(
             messages[PRIMARY_PREVIEW_INDEX].borrow().first(),
             Some(LspToPreviewMessage::OpenProject { .. })
-        ));
+        );
     }
 
     #[test]
@@ -1644,8 +1760,24 @@ mod tests {
     #[test]
     fn run_preview_uses_the_primary_preview_target() {
         let (mut session, messages) = session_with_recording_previews();
-        let primary_component = component("primary.slint", "Primary");
-        session.show_preview(PRIMARY_PREVIEW_INDEX, primary_component.clone(), None);
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("primary.slint");
+        std::fs::write(&path, "export component Primary inherits Window {}").unwrap();
+        let url = Url::from_file_path(path.canonicalize().unwrap()).unwrap();
+        let initial = PreviewComponent { url: url.clone(), component: None };
+        poll_ready(open_preview(&mut session, PRIMARY_PREVIEW_INDEX, initial, None));
+        session.pending_recompile.clear();
+        clear_messages(&messages);
+
+        let primary_component = PreviewComponent { url, component: Some("Primary".into()) };
+        poll_ready(handle_preview_message(
+            PreviewToLspMessage::RequestPreview { component: primary_component.clone() },
+            PRIMARY_PREVIEW_INDEX,
+            &mut session,
+        ));
+        assert!(session.pending_recompile.is_empty());
+        assert_matches!(messages[PRIMARY_PREVIEW_INDEX].borrow().as_slice(),
+            [LspToPreviewMessage::ShowPreview(target)] if target == &primary_component);
         clear_messages(&messages);
 
         run_preview(&mut session);
@@ -1685,7 +1817,7 @@ mod tests {
     }
 
     #[test]
-    fn editor_forwards_highlight_without_replaying_it_in_state_response() {
+    fn selection_does_not_highlight_in_the_run_preview() {
         let (mut session, messages) = session_with_recording_previews();
         let project = tempfile::tempdir().unwrap();
         let path = project.path().join("main.slint");
@@ -1700,70 +1832,44 @@ mod tests {
         run_preview(&mut session);
         clear_messages(&messages);
 
-        let expected_offset = u32::try_from(source.find("Text").unwrap()).unwrap();
         let document = session.document_cache.get_document(&url).unwrap().node.as_ref().unwrap();
         let position = editor_preview::util::text_size_to_lsp_position(
             &document.source_file,
-            expected_offset.into(),
+            u32::try_from(source.find("Text").unwrap()).unwrap().into(),
             session.document_cache.format,
         );
-        poll_ready(handle_preview_message(
+        for message in [
             PreviewToLspMessage::ShowDocument {
                 file: url.clone(),
                 selection: lsp_types::Range::new(position, position),
                 take_focus: false,
             },
-            PRIMARY_PREVIEW_INDEX,
-            &mut session,
-        ));
+            PreviewToLspMessage::ClearHighlight,
+        ] {
+            poll_ready(handle_preview_message(message, PRIMARY_PREVIEW_INDEX, &mut session));
+        }
 
         assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
-        assert!(messages[RUN_PREVIEW_INDEX].borrow().iter().any(|message| {
-            matches!(message, LspToPreviewMessage::HighlightFromEditor { url: Some(current_url), offset }
-                if current_url == &url && *offset == expected_offset)
-        }));
-
-        clear_messages(&messages);
-        poll_ready(handle_preview_message(
-            PreviewToLspMessage::RequestState { files: Vec::new(), settings: Vec::new() },
-            RUN_PREVIEW_INDEX,
-            &mut session,
-        ));
-        let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-        assert!(
-            run_messages
-                .iter()
-                .any(|message| matches!(message, LspToPreviewMessage::ShowPreview(_)))
-        );
-        let highlight_position = run_messages.iter().position(|message| {
-            matches!(message, LspToPreviewMessage::HighlightFromEditor { url: Some(current_url), offset }
-                if current_url == &url && *offset == expected_offset)
-        });
-        assert!(highlight_position.is_none());
+        assert!(messages[RUN_PREVIEW_INDEX].borrow().is_empty());
     }
 
     #[test]
-    fn clear_highlight_only_clears_the_run_preview_from_the_primary_preview() {
-        for preview_index in [PRIMARY_PREVIEW_INDEX, RUN_PREVIEW_INDEX] {
-            let (mut session, messages) = session_with_recording_previews();
+    fn run_preview_cannot_restore_project_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("Image.png");
+        let (mut session, _) = session_with_recording_previews();
+        let files = [(
+            Url::from_file_path(&path).unwrap(),
+            i_slint_live_preview::protocol::RestoreFile { expected: None, contents: vec![1] },
+        )]
+        .into();
 
-            poll_ready(handle_preview_message(
-                PreviewToLspMessage::ClearHighlight,
-                preview_index,
-                &mut session,
-            ));
-
-            assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
-            let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-            if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert!(matches!(
-                    run_messages.as_slice(),
-                    [LspToPreviewMessage::HighlightFromEditor { url: None, offset: 0 }]
-                ));
-            } else {
-                assert!(run_messages.is_empty());
-            }
-        }
+        poll_ready(handle_preview_message(
+            PreviewToLspMessage::RestoreFiles { files },
+            RUN_PREVIEW_INDEX,
+            &mut session,
+        ));
+        assert!(!path.exists());
     }
 
     #[test]
@@ -1781,10 +1887,11 @@ mod tests {
             assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
             let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
             if preview_index == PRIMARY_PREVIEW_INDEX {
-                assert!(matches!(
+                assert_matches!(
                     run_messages.as_slice(),
-                    [LspToPreviewMessage::HighlightFromEditor { url: Some(u), offset: 42 }] if *u == url
-                ));
+                    [LspToPreviewMessage::HighlightFromEditor { url: Some(u), offset: 42 }]
+                        if *u == url,
+                );
             } else {
                 assert!(run_messages.is_empty());
             }
@@ -1843,18 +1950,16 @@ mod tests {
 
         assert!(messages[PRIMARY_PREVIEW_INDEX].borrow().is_empty());
         let run_messages = messages[RUN_PREVIEW_INDEX].borrow();
-        assert!(
-            matches!(
-                run_messages.as_slice(),
-                [
-                    LspToPreviewMessage::SetContents { url: served, .. },
-                    LspToPreviewMessage::ForgetFile { url: refused_in_project },
-                    LspToPreviewMessage::ForgetFile { url: refused_outside },
-                ] if served.url() == &inside
+        assert_matches!(
+            run_messages.as_slice(),
+            [
+                LspToPreviewMessage::SetContents { url: served, .. },
+                LspToPreviewMessage::ForgetFile { url: refused_in_project },
+                LspToPreviewMessage::ForgetFile { url: refused_outside },
+            ]
+                if served.url() == &inside
                     && refused_in_project == &unreferenced
-                    && refused_outside == &outside
-            ),
-            "{run_messages:?}"
+                    && refused_outside == &outside,
         );
     }
 }

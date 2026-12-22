@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell:ignore poedit nctx nplurals xgettext
+// cSpell:ignore mondeja nctx nplurals poedit tcomment wrapwidth xgettext
 
 use clap::Parser;
 use i_slint_compiler::diagnostics::{BuildDiagnostics, Spanned};
@@ -107,7 +107,7 @@ fn main() -> std::io::Result<()> {
         std::process::exit(-1);
     }
 
-    messages.save(&output.to_string_lossy());
+    messages.save(&*output)?;
     Ok(())
 }
 
@@ -283,6 +283,19 @@ fn get_comments_before_line(token: i_slint_compiler::parser::SyntaxToken) -> Opt
         }
         token = token.prev_token()?;
     }
+}
+
+#[test]
+fn long_comments_keep_their_prefix() {
+    let long = format!("{}https://example.com/{}", "word ".repeat(30), "x".repeat(100));
+    let mut messages = Messages::new(Default::default());
+    messages.entries.push(rspolib::POEntry {
+        comment: Some(long.clone()),
+        tcomment: Some(long),
+        ..Default::default()
+    });
+    let output = messages.to_string();
+    assert!(output.lines().all(|l| l.is_empty() || l.starts_with(['#', 'm'])), "{output}");
 }
 
 #[test]

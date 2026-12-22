@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // The Material TimePickerPopup hands back the time shown: AM/PM applied with the 12-hour
 // clock, on the dial and in keyboard mode; a time set while it is open replaces the shown
@@ -21,7 +21,7 @@ export component TestCase inherits Window {
     public function show() {
         portrait.show();
     }
-    public function hide() {
+    public function hide-popup() {
         portrait.close();
     }
     public function show-landscape() {
@@ -195,7 +195,7 @@ assert_eq!(ok(&open(true, 8, 45)), (8, 45));
 // Reopened with another time after the dial was used, the popup shows the new time.
 let instance = open(false, 8, 45);
 dial(&instance, 2);
-instance.invoke_hide();
+instance.invoke_hide_popup();
 instance.set_time(hm(15, 20));
 instance.invoke_show();
 assert_eq!(value(&instance, "hour"), "3");

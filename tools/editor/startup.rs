@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -15,7 +15,24 @@ use crate::preview::ui::{Api, EditorUi, Project as ProjectGlobal};
 #[cfg(not(target_arch = "wasm32"))]
 const NEW_PROJECT_NAME: &str = "Slint UI Project";
 const NEW_PROJECT_MAIN_FILE: &str = "main.slint";
-const NEW_PROJECT_MAIN_FILE_CONTENTS: &str = r#"export component MainWindow inherits Window {
+const STARTER_PROJECT_MANIFEST: &str =
+    include_str!("../../examples/smart-home/thermostat/slint-project.json");
+const STARTER_PROJECT_FILES: [(&str, &str); 7] = [
+    (NEW_PROJECT_MAIN_FILE, include_str!("../../examples/smart-home/thermostat/main.slint")),
+    (
+        "components/step-button.slint",
+        include_str!("../../examples/smart-home/thermostat/components/step-button.slint"),
+    ),
+    (
+        "components/temperature-dial.slint",
+        include_str!("../../examples/smart-home/thermostat/components/temperature-dial.slint"),
+    ),
+    ("icons/flame.svg", include_str!("../../examples/smart-home/thermostat/icons/flame.svg")),
+    ("icons/minus.svg", include_str!("../../examples/smart-home/thermostat/icons/minus.svg")),
+    ("icons/plus.svg", include_str!("../../examples/smart-home/thermostat/icons/plus.svg")),
+    ("README.md", include_str!("../../examples/smart-home/thermostat/README.md")),
+];
+pub(crate) const DEFAULT_MAIN_FILE_CONTENTS: &str = r#"export component MainWindow inherits Window {
     width: 390px;
     height: 720px;
 
@@ -47,7 +64,7 @@ pub fn setup(
     let start_existing_project = start_project.clone();
     project.on_open_existing_project(move || {
         let Some(editor_ui) = begin_startup_action(&editor_ui_weak) else { return false };
-        let Some(path) = choose_project_file(Some(editor_ui.window().window_handle())) else {
+        let Some(path) = choose_project_folder(Some(editor_ui.window().window_handle())) else {
             return false;
         };
         match Project::from_selected_file(path, None) {
@@ -151,61 +168,84 @@ fn project_file_conflict(path: &Path) -> io::Error {
 }
 
 fn create_project_files(root: &Path) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(root)?;
-    let main_path = root.join(NEW_PROJECT_MAIN_FILE);
-    if main_path.try_exists()? {
-        return Err(project_file_conflict(&main_path));
+    let manifest = starter_manifest();
+    let files: Vec<(PathBuf, &str)> = std::iter::once((project_file::FILE_NAME, manifest.as_str()))
+        .chain(
+            STARTER_PROJECT_FILES.map(|(path, contents)| (path, without_license_header(contents))),
+        )
+        .map(|(path, contents)| (root.join(path), contents))
+        .collect();
+    for (path, _) in &files {
+        if path.try_exists()? {
+            return Err(project_file_conflict(path));
+        }
     }
 
-    let manifest = serde_json::json!({
-        "edition": SlintEdition::current(),
-        "main": NEW_PROJECT_MAIN_FILE,
-    });
-    let manifest_path = root.join(project_file::FILE_NAME);
-    write_new_file(&manifest_path, &format!("{manifest:#}\n"))?;
-    if let Err(error) = write_new_file(&main_path, NEW_PROJECT_MAIN_FILE_CONTENTS) {
-        let _ = std::fs::remove_file(manifest_path);
-        return Err(error);
+    let mut written = Vec::new();
+    for (path, contents) in &files {
+        let result = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| write_new_file(path, contents));
+        if let Err(error) = result {
+            for path in written {
+                let _ = std::fs::remove_file(path);
+            }
+            return Err(error);
+        }
+        written.push(path);
     }
-    Ok(main_path)
+    Ok(root.join(NEW_PROJECT_MAIN_FILE))
+}
+
+fn starter_manifest() -> String {
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(STARTER_PROJECT_MANIFEST).expect("the starter manifest is valid JSON");
+    manifest["edition"] = serde_json::json!(SlintEdition::current());
+    format!("{manifest:#}\n")
+}
+
+fn without_license_header(contents: &str) -> &str {
+    if !contents.starts_with("// Copyright") {
+        return contents;
+    }
+    let mut rest = contents;
+    while rest.starts_with("//") {
+        rest = rest.split_once('\n').map_or("", |(_, next)| next);
+    }
+    rest.trim_start_matches(['\r', '\n'])
 }
 
 fn write_new_file(path: &Path, contents: &str) -> io::Result<()> {
-    let mut file = std::fs::File::create_new(path).map_err(|error| {
+    crate::write_new_file(path, contents).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
             project_file_conflict(path)
         } else {
             error
         }
-    })?;
-    if let Err(error) = file.write_all(contents.as_bytes()) {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(error);
-    }
-    Ok(())
+    })
 }
 
 fn show_startup_wizard(editor_ui: &EditorUi, settings: &VisualEditorSettings) {
     editor_ui.global::<Api>().set_startup_wizard_visible(true);
 
     let project = editor_ui.global::<ProjectGlobal>();
+    project.set_setup_visible(false);
     project.set_creation_error(Default::default());
+    project.set_root_path(Default::default());
     project.set_file_tree(Default::default());
+    project.set_asset_tree(Default::default());
     project.set_selected_project_file(Default::default());
     preview::apply_visible_recent_projects(editor_ui, settings);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn choose_project_file(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
-    crate::file_dialog::create(window)
-        .set_title(tr::tr!("Open Slint Project or File"))
-        .add_filter(tr::tr!("Slint projects and files"), &["slint", "json"])
-        .pick_file()
+fn choose_project_folder(window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+    crate::file_dialog::create(window).set_title(tr::tr!("Open Slint Project")).pick_folder()
 }
 
 #[cfg(target_arch = "wasm32")]
-fn choose_project_file(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
+fn choose_project_folder(_window: Option<slint::WindowHandle>) -> Option<PathBuf> {
     None
 }
 
@@ -304,16 +344,53 @@ mod tests {
         assert_eq!(fs::read_to_string(notes).unwrap(), "original notes");
     }
 
+    #[test]
+    fn create_project_refuses_folder_with_a_starter_file() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::write(directory.path().join("README.md"), "original readme").unwrap();
+
+        let error = create_project_files(directory.path()).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(
+            fs::read_to_string(directory.path().join("README.md")).unwrap(),
+            "original readme"
+        );
+        assert!(!directory.path().join(project_file::FILE_NAME).exists());
+        assert!(!directory.path().join(NEW_PROJECT_MAIN_FILE).exists());
+    }
+
     fn assert_project_creation_succeeds(root: &Path) {
-        create_project_files(root).unwrap();
-        let (main, _) = project_file::resolve_input(root).unwrap();
+        let main = create_project_files(root).unwrap();
+        assert_eq!(project_file::resolve_input(root).unwrap().0, main);
         assert_eq!(main, root.join(NEW_PROJECT_MAIN_FILE));
-        assert_eq!(fs::read_to_string(main).unwrap(), NEW_PROJECT_MAIN_FILE_CONTENTS);
+
+        for (path, _) in STARTER_PROJECT_FILES {
+            let contents = fs::read_to_string(root.join(path)).unwrap();
+            assert!(!contents.contains("SixtyFPS"), "{path} keeps the license header");
+        }
+        assert!(fs::read_to_string(main).unwrap().contains("inherits Window"));
+
+        let manifest: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(project_file::FILE_NAME)).unwrap())
+                .unwrap();
+        assert_eq!(manifest["edition"], serde_json::json!(SlintEdition::current()));
+        assert_eq!(manifest["main"], NEW_PROJECT_MAIN_FILE);
+        assert!(manifest["metadata"]["visual-editor"]["canvas-presets"].is_array());
     }
 
     #[test]
-    fn new_project_main_file_is_a_window_component() {
-        assert!(NEW_PROJECT_MAIN_FILE_CONTENTS.contains("export component MainWindow"));
-        assert!(NEW_PROJECT_MAIN_FILE_CONTENTS.contains("inherits Window"));
+    fn license_header_is_stripped_with_any_line_ending() {
+        let lf = "// Copyright © SixtyFPS GmbH <info@slint.dev>\n// SPDX-License-Identifier: MIT\n\nimport {}\n";
+        assert_eq!(without_license_header(lf), "import {}\n");
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(without_license_header(&crlf), "import {}\r\n");
+        assert_eq!(without_license_header("import {}\n"), "import {}\n");
+    }
+
+    #[test]
+    fn default_main_file_is_a_window_component() {
+        assert!(DEFAULT_MAIN_FILE_CONTENTS.contains("export component MainWindow"));
+        assert!(DEFAULT_MAIN_FILE_CONTENTS.contains("inherits Window"));
     }
 }

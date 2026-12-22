@@ -1,16 +1,29 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 from pathlib import Path
 
 import pytest
 import slint_testing
 from editor_sync import wait_for_source
+from slint_testing import keys
 from source_snapshot import SourceSnapshot
 from ui_assertions import expect
-from ui_driver import element, elements, first_window, launch_editor, query, screenshot
+from ui_driver import (
+    element,
+    elements,
+    first_window,
+    launch_editor,
+    press_key,
+    press_shortcut,
+    query,
+    screenshot,
+)
 
 pytestmark = pytest.mark.usefixtures("canvas_scene_directory")
+
+EDITOR_UI = Path(__file__).resolve().parents[2] / "ui"
+DIAGNOSTICS_GALLERY = EDITOR_UI / "gallery" / "diagnostics.slint"
 
 
 @pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
@@ -36,12 +49,9 @@ def test_diagnostics_gallery_uses_preview_only_mock_data(
     state: str | None,
     description: str,
 ) -> None:
-    gallery = (
-        Path(__file__).resolve().parents[2] / "ui" / "gallery" / "diagnostics.slint"
-    )
     source = tmp_path / "Mock.slint"
     source.write_text(
-        f'import {{ DiagnosticsGalleryWindow, DiagnosticMockScenario }} from "{gallery}";\n'
+        f'import {{ DiagnosticsGalleryWindow, DiagnosticMockScenario }} from "{DIAGNOSTICS_GALLERY}";\n'
         "export component Main inherits DiagnosticsGalleryWindow {\n"
         f"    scenario: DiagnosticMockScenario.{scenario};\n"
         f"    dark-theme: {'true' if dark else 'false'};\n"
@@ -54,7 +64,13 @@ def test_diagnostics_gallery_uses_preview_only_mock_data(
         pane = element(
             window, "Diagnostics mock gallery", role=slint_testing.AccessibleRole.Region
         )
-        row = element(pane, "/mock/project", role=slint_testing.AccessibleRole.ListItem)
+        row = element(
+            pane,
+            "/mock/project/components"
+            if scenario == "Imports"
+            else "/mock/project/Main.slint",
+            role=slint_testing.AccessibleRole.ListItem,
+        )
         expect.poll(
             lambda: (
                 description in row.accessible_description
@@ -167,3 +183,46 @@ def test_diagnostics_gallery_uses_preview_only_mock_data(
             tmp_path / f"diagnostics-{scenario}-{'dark' if dark else 'light'}.png"
         )
         snapshot.assert_unchanged()
+
+
+def test_diagnostics_gallery_file_tree_keyboard_navigation(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "GalleryNavigation.slint"
+    source.write_text(f"""import {{ DiagnosticsGalleryWindow }} from "{DIAGNOSTICS_GALLERY}";
+import {{ Api }} from "{EDITOR_UI / "api.slint"}";
+
+global NavigationTest {{
+    out property <string> toggled-folder;
+    callback toggle-folder <=> Api.file-tree-toggle;
+    toggle-folder(path) => {{ self.toggled-folder = path; }}
+}}
+
+export component GalleryNavigation inherits DiagnosticsGalleryWindow {{
+    Text {{ text: NavigationTest.toggled-folder; }}
+    FocusScope {{
+        width: 10px;
+        height: 10px;
+        accessible-role: button;
+        accessible-label: "Focus after gallery";
+        accessible-action-default => {{ self.focus(); }}
+    }}
+}}
+""")
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        element(window, "Focus after gallery").invoke_accessible_default_action()
+        press_shortcut(window, keys.Shift, keys.Tab)
+        press_key(window, keys.UpArrow)
+        press_key(window, keys.RightArrow)
+
+        expect(
+            query(
+                window,
+                "/mock/project/components",
+                role=slint_testing.AccessibleRole.Text,
+            )
+        ).to_be_visible()

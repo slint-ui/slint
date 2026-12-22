@@ -1,11 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { EditorCursors } from "../../../cursors/index.slint";
 import { CanvasPanTarget } from "canvas-pan-area.slint";
 import { Style, Colors, Metrics, SelectionFrameStyle } from "../../../style.slint";
 // cspell:ignore nesw
-import { Api, CanvasCorner, Geometry, ResizeHandle } from "../../../api.slint";
+import { CanvasCorner, Geometry, ResizeHandle } from "../../../api.slint";
 
 export component MoveResizeFrame inherits Rectangle {
     in property <SelectionFrameStyle> style: Style.selection-frame;
@@ -55,7 +55,7 @@ export component MoveResizeFrame inherits Rectangle {
     callback move-released(Point);
     callback moved-to(Point);
     callback resize-press-started();
-    callback resized-to(Geometry, ResizeHandle, bool);
+    callback resized-to(geometry: Geometry, handle: ResizeHandle, proportional: bool);
     callback rotated-to(angle);
     callback double-clicked();
 
@@ -221,7 +221,17 @@ export component MoveResizeFrame inherits Rectangle {
     }
 
     pure function proportional-resizing() -> bool {
-        return root.resize-pressed && (root.resizes-width() && root.resizes-height()) && root.resize-shift-pressed;
+        return root.resize-pressed && root.resize-shift-pressed
+            && root.resize-start-size.width > 0px && root.resize-start-size.height > 0px;
+    }
+
+    pure function proportional-resize-size() -> Size {
+        let width-scale = root.free-resize-size.width / root.resize-start-size.width;
+        let height-scale = root.free-resize-size.height / root.resize-start-size.height;
+        let scale = !root.resizes-height() ? width-scale
+            : !root.resizes-width() ? height-scale
+            : (width-scale - 1).abs() >= (height-scale - 1).abs() ? width-scale : height-scale;
+        return { width: root.resize-start-size.width * scale, height: root.resize-start-size.height * scale };
     }
 
     function store-free-resize-target(local-delta: Point) {
@@ -235,11 +245,10 @@ export component MoveResizeFrame inherits Rectangle {
     }
 
     function emit-resize-target() {
-        let square = root.proportional-resizing();
-        let side = max(max(root.free-resize-size.width, root.free-resize-size.height), Api.minimum-square-resize-size * root.geometry-scale);
-        let size = square ? { width: side, height: side } : root.free-resize-size;
+        let proportional = root.proportional-resizing();
+        let size = proportional ? root.proportional-resize-size() : root.free-resize-size;
         let position = root.position-for-fixed-anchor(root.resize-fixed-anchor, size, root.resize-start-rotation);
-        root.resized-to({ x: position.x, y: position.y, width: size.width, height: size.height }, root.resize-handle, square);
+        root.resized-to({ x: position.x, y: position.y, width: size.width, height: size.height }, root.resize-handle, proportional);
     }
 
     function start-resize(handle: ResizeHandle, pointer: Point, shift: bool) {
@@ -247,7 +256,7 @@ export component MoveResizeFrame inherits Rectangle {
         root.resize-pressed = true;
         root.resize-press-started();
         root.resize-dragging = false;
-        root.resize-shift-pressed = root.resizes-width() && root.resizes-height() && shift;
+        root.resize-shift-pressed = shift;
         root.resize-start-size = { width: root.width, height: root.height };
         root.resize-start-rotation = root.rotation;
         root.resize-start-pointer = pointer;
@@ -281,7 +290,7 @@ export component MoveResizeFrame inherits Rectangle {
                 ? local-delta.y.abs() >= root.drag-threshold
                 : delta.x.abs() >= root.drag-threshold || delta.y.abs() >= root.drag-threshold;
         if !root.resize-dragging && moved-far-enough {
-            root.resize-shift-pressed = (root.resizes-width() && root.resizes-height()) && shift;
+            root.resize-shift-pressed = shift;
             root.resize-dragging = true;
             root.interaction-started();
         }
@@ -292,7 +301,7 @@ export component MoveResizeFrame inherits Rectangle {
     }
 
     changed shift-pressed => {
-        if root.resize-pressed && root.resize-dragging && (root.resizes-width() && root.resizes-height()) {
+        if root.resize-pressed && root.resize-dragging {
             root.resize-shift-pressed = root.shift-pressed;
             root.emit-resize-target();
         }
@@ -377,7 +386,7 @@ export component MoveResizeFrame inherits Rectangle {
                 border-color: root.style.accent;
             }
 
-            if !root.move-dragging && root.proportional-resizing(): Path {
+            if !root.move-dragging && root.proportional-resizing() && root.resizes-width() && root.resizes-height(): Path {
                 stroke: Colors.focus;
                 stroke-width: 1phx;
                 viewbox-width: root.width / 1px;
@@ -491,6 +500,15 @@ export component MoveResizeFrame inherits Rectangle {
                     changed has-hover => {
                         if self.has-hover { root.control-hovered(); }
                     }
+                    private property <bool> event-shift-pressed;
+
+                    canvas-pointer-event(event) => {
+                        self.event-shift-pressed = event.modifiers.shift;
+                        if root.resize-pressed && root.resize-dragging {
+                            root.resize-shift-pressed = event.modifiers.shift;
+                            root.emit-resize-target();
+                        }
+                    }
 
                     changed pressed => {
                         if self.pressed {
@@ -498,7 +516,7 @@ export component MoveResizeFrame inherits Rectangle {
                                 { x: self.x, y: self.y },
                                 { x: self.mouse-x, y: self.mouse-y },
                             ));
-                            root.start-resize(edge, pointer, false);
+                            root.start-resize(edge, pointer, root.shift-pressed || self.event-shift-pressed);
                         } else {
                             root.finish-resize();
                         }
@@ -509,7 +527,7 @@ export component MoveResizeFrame inherits Rectangle {
                             { x: self.x, y: self.y },
                             { x: self.mouse-x, y: self.mouse-y },
                         ));
-                        root.move-resize(pointer, false);
+                        root.move-resize(pointer, root.shift-pressed || self.event-shift-pressed);
                     }
                 }
 
@@ -557,7 +575,7 @@ export component MoveResizeFrame inherits Rectangle {
 
                         canvas-pointer-event(event) => {
                             self.event-shift-pressed = event.modifiers.shift;
-                            if root.resize-pressed && root.resize-dragging && (root.resizes-width() && root.resizes-height()) {
+                            if root.resize-pressed && root.resize-dragging {
                                 root.resize-shift-pressed = event.modifiers.shift;
                                 root.emit-resize-target();
                             }

@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 [package]
 name = "slint-tr-extractor"
@@ -18,7 +18,7 @@ categories = ["gui", "command-line-utilities", "development-tools"]
 i-slint-compiler = { workspace = true, features = ["default", "display-diagnostics"] }
 chrono = { version = "0.4.24", default-features = false, features = ["clock"] }
 clap = { workspace = true }
-rspolib = "0.1.2"
+rspolib = "0.2.0"
 smol_str = { workspace = true }
 
 [dev-dependencies]

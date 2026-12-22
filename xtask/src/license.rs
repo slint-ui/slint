@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Generate a third-party license listing.
 //!
@@ -582,7 +582,7 @@ fn copyright_holders<T: AsRef<str>>(texts: impl IntoIterator<Item = T>) -> Optio
 
 /// The canonical SPDX string for a requirement's license, e.g. `MIT`,
 /// `LGPL-3.0-or-later` (spdx renders the `-or-later`/`+` modifier) or
-/// `LicenseRef-Slint-Software-3.0`. The `WITH <exception>` clause is
+/// `LicenseRef-Slint-Software-4.0`. The `WITH <exception>` clause is
 /// intentionally omitted, as licenses are keyed by id alone.
 fn license_string(req: &spdx::LicenseReq) -> String {
     req.license.to_string()

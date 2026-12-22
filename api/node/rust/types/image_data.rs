@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::vec;
 
@@ -32,7 +32,7 @@ impl SlintImageData {
 
     /// Loads the image from the file at `path`.
     ///
-    /// @throws {Error} if the file can't be read or decoded.
+    /// @throws {Error} if the file can't be read or isn't a supported image.
     #[napi(factory)]
     pub fn load_from_path(path: String) -> napi::Result<Self> {
         Image::load_from_path(std::path::Path::new(&path))
@@ -40,9 +40,9 @@ impl SlintImageData {
             .map_err(|e| napi::Error::from_reason(format!("{path}: {e}")))
     }
 
-    /// Decodes the image from `data`, the content of an image file.
+    /// Loads the image from `data`, the content of an image file.
     ///
-    /// @throws {Error} if the data can't be decoded.
+    /// @throws {Error} if the data isn't a supported image.
     #[napi(factory)]
     pub fn load_from_data(data: Uint8Array, format: Option<String>) -> napi::Result<Self> {
         Image::load_from_data(&data, format.as_deref())

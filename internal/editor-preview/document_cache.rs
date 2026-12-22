@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
 use i_slint_compiler::object_tree::{Component, Document, ElementLocation, ElementProperty};
@@ -198,6 +198,17 @@ impl DocumentCache {
 
     pub fn get_document<'a>(&'a self, url: &'_ Url) -> Option<&'a Document> {
         self.type_loader.get_document(&SourcePath::from_url(url))
+    }
+
+    /// The font files that the document at `url` registers: the configured fonts,
+    /// then the fonts it imports.
+    pub fn font_files(&self, url: &Url) -> Vec<SourcePath> {
+        let Some(document) = self.get_document(url) else { return Vec::new() };
+        self.type_loader
+            .font_files(std::iter::once(document), &mut BuildDiagnostics::discarded())
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
     }
 
     /// Iterator over every fully-loaded `object_tree::Document` in the cache.
@@ -685,6 +696,37 @@ export component Foo2 inherits 🔺Window  {
         ));
         assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
         assert_eq!(edition(&cache), Some((1, 19).into()));
+    }
+
+    #[test]
+    fn font_files_include_the_configured_fonts() {
+        let fonts_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../common/sharedfontique");
+        let directory = tempfile::tempdir().unwrap();
+        let project_file = directory.path().join(i_slint_compiler::project_file::FILE_NAME);
+        let fonts = [fonts_dir.join("Inter-VariableFont.ttf"), fonts_dir.join("Missing.ttf")];
+        std::fs::write(
+            &project_file,
+            serde_json::json!({ "edition": "1.20", "fonts": fonts }).to_string(),
+        )
+        .unwrap();
+        let mut config = CompilerConfiguration::default();
+        config.compiler_config.project_files = vec![SourcePath::new(&project_file)];
+        let mut cache = DocumentCache::new(config);
+        let url = crate::test::test_file_name("fonts.slint").to_url().unwrap();
+        let mut diag = BuildDiagnostics::default();
+        i_slint_compiler::poll_ready(cache.load_url(
+            &url,
+            None,
+            "export component Main {}".into(),
+            &mut diag,
+        ))
+        .unwrap();
+
+        assert_eq!(
+            cache.font_files(&url),
+            [SourcePath::new(fonts_dir.join("Inter-VariableFont.ttf"))]
+        );
     }
 
     #[test]

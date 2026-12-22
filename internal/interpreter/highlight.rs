@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Highlight support for running component instances.
 //!
@@ -229,7 +229,7 @@ pub(super) struct SourceElement {
     // Indices into `SourceOccurrences.items` for the runtime items representing this source element.
     item_indices: Vec<usize>,
     priority: SourcePriority,
-    // Maps an index in `SourceOccurrences.items` to its position in `component_positions()`, skipping empty geometry.
+    // Maps an index in `SourceOccurrences.items` to its position in `component_positions()`, skipping negative sizes.
     instance_indices: OnceCell<HashMap<usize, usize>>,
 }
 
@@ -545,10 +545,10 @@ fn collect_runtime_items_front_to_back(
 }
 
 /// Returns the geometry of `item_rc` in the coordinates of `root_vrc`, an ancestor item tree,
-/// or `None` if `item_rc` is empty.
+/// or `None` if `item_rc` has a negative size.
 pub(crate) fn item_geometry(item_rc: &ItemRc, root_vrc: &ItemTreeRc) -> Option<HighlightedRect> {
     let geometry = item_rc.geometry();
-    if geometry.size.is_empty() {
+    if geometry.size.width < 0. || geometry.size.height < 0. {
         return None;
     }
     // Injected geometry wrappers (opacity/transform/clip/... created by
@@ -1015,6 +1015,46 @@ export component Win inherits Window {
             assert_eq!(
                 [radii.top_left, radii.top_right, radii.bottom_left, radii.bottom_right],
                 [1.5, 2.5, 3.5, 4.5]
+            );
+        }
+    }
+
+    #[test]
+    fn zero_sized_elements_have_geometry_but_are_not_hit() {
+        let code = r#"
+export component Win inherits Window {
+    width: 300px;
+    height: 300px;
+    line := Rectangle {
+        x: 30px;
+        y: 40px;
+        width: 0px;
+        height: 20px;
+    }
+    point := Rectangle {
+        x: 70px;
+        y: 80px;
+        width: 0px;
+        height: 0px;
+    }
+}"#;
+        let instance = compile_with_debug_hooks(code);
+
+        for (id, expected) in [("line", (30., 40., 0., 20.)), ("point", (70., 80., 0., 0.))] {
+            let rect = geometry_of(&instance, code, id).rect;
+            assert_eq!(
+                (rect.origin.x, rect.origin.y, rect.width(), rect.height()),
+                expected,
+                "{id}"
+            );
+        }
+
+        for position in [super::LogicalPoint::new(30., 50.), super::LogicalPoint::new(70., 80.)] {
+            let candidates = instance.element_candidates_at(position);
+            assert!(!candidates.is_empty(), "{position:?}");
+            assert!(
+                candidates.iter().all(|candidate| !candidate.geometry.rect.is_empty()),
+                "{position:?}"
             );
         }
     }

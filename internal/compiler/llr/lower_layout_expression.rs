@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -307,6 +307,12 @@ pub(super) fn organize_grid_layout(
                         ty: Type::Array(Type::Int32.into()),
                     }
                 },
+                layout.column_count.as_ref().map_or(
+                    llr_Expression::NumberLiteral(0.),
+                    |column_count| {
+                        llr_Expression::PropertyReference(ctx.map_property_reference(column_count))
+                    },
+                ),
             ],
             return_ty: Type::Array(Type::Int32.into()),
         };

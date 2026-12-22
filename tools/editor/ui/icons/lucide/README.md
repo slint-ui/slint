@@ -1,5 +1,5 @@
 <!-- Copyright © SixtyFPS GmbH <info@slint.dev> -->
-<!-- SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0 -->
 
 # Lucide icons
 
@@ -28,10 +28,9 @@ The element palette also uses these icons from the same revision:
 - [square-dashed-mouse-pointer.svg](https://github.com/lucide-icons/lucide/blob/22e6094bb533ac2b0ae3b592d2184da461ec1f4b/icons/square-dashed-mouse-pointer.svg)
 - [text-cursor-input.svg](https://github.com/lucide-icons/lucide/blob/22e6094bb533ac2b0ae3b592d2184da461ec1f4b/icons/text-cursor-input.svg)
 
-The property inspector also uses [languages.svg](https://github.com/lucide-icons/lucide/blob/22e6094bb533ac2b0ae3b592d2184da461ec1f4b/icons/languages.svg) from that revision.
-
 The viewer controls also use `check`, `chevron-down`, `monitor`, `pencil`, `plus`, `smartphone`, `trash`, and `x` from that revision.
 `play-filled.svg` and `square-filled.svg` come from its `play.svg` and `square.svg`.
+The update status uses `circle-arrow-down`, `rotate-cw`, and `triangle-alert` from that revision.
 
 Each SVG changes `stroke-width` from `2` to `1.6` to match the editor's icon weight.
 The two filled transport icons also change `fill` from `none` to `currentColor`.
@@ -41,4 +40,5 @@ The [pinned upstream license](https://github.com/lucide-icons/lucide/blob/22e609
 uses ISC for Lucide and additionally MIT for Feather-derived icons.
 It lists `check`, `chevron-down`, `monitor`, `move`, `plus`, `smartphone`, `square`, `trash`, `type`, `x` as Feather-derived,
 with copyright `2013-present Cole Bemis`.
+It also lists `alert-triangle` and `arrow-down-circle`, the Feather names of `triangle-alert` and `circle-arrow-down`.
 The asset annotations in the repository's `REUSE.toml` follow those copyright notices and license terms.

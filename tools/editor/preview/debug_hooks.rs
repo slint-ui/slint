@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::ui;
 use i_slint_compiler::object_tree::ElementProperty;
@@ -11,7 +11,15 @@ type OverrideProperty = Pin<Rc<Property<Option<DebugHookOverride>>>>;
 
 #[derive(Default)]
 pub(super) struct DebugHookOverrides {
-    properties: RefCell<HashMap<ElementProperty, OverrideProperty>>,
+    properties: RefCell<HashMap<ElementProperty, HookEntry>>,
+}
+
+#[derive(Default)]
+struct HookEntry {
+    value: OverrideProperty,
+    /// The inspector can create this entry just by reading a property.
+    /// Only the interpreter sets this flag when it reads the hook.
+    used_by_interpreter: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -30,16 +38,22 @@ impl From<Value> for DebugHookOverride {
 impl DebugHookOverrides {
     /// Finds a hook without registering a new one.
     pub(super) fn lookup(&self, id: &ElementProperty) -> Option<OverrideProperty> {
-        self.properties.borrow().get(id).cloned()
+        self.properties.borrow().get(id).map(|entry| entry.value.clone())
+    }
+
+    pub(super) fn interpreter_hook(&self, id: &ElementProperty) -> Option<OverrideProperty> {
+        self.properties
+            .borrow()
+            .get(id)
+            .filter(|entry| entry.used_by_interpreter)
+            .map(|entry| entry.value.clone())
     }
 
     pub(super) fn get_or_create(&self, id: &ElementProperty) -> OverrideProperty {
         if let Some(property) = self.lookup(id) {
             return property;
         }
-        let property = Rc::pin(Property::default());
-        self.properties.borrow_mut().insert(id.clone(), property.clone());
-        property
+        self.properties.borrow_mut().entry(id.clone()).or_default().value.clone()
     }
 
     /// Tracks future changes even when the first read precedes the first override.
@@ -68,9 +82,9 @@ impl DebugHookOverrides {
     }
 
     pub(super) fn reset_except(&self, preserved: Option<&ElementProperty>) {
-        for (id, property) in self.properties.borrow().iter() {
+        for (id, entry) in self.properties.borrow().iter() {
             if Some(id) != preserved {
-                property.set(None);
+                entry.value.set(None);
             }
         }
     }
@@ -80,7 +94,7 @@ impl DebugHookOverrides {
         self.properties
             .borrow()
             .iter()
-            .filter(|(_, property)| property.as_ref().get().is_some())
+            .filter(|(_, entry)| entry.value.as_ref().get().is_some())
             .map(|(id, _)| id.clone())
             .collect()
     }
@@ -118,7 +132,13 @@ impl DebugHookOverrides {
     pub(super) fn install_debug_hook_callback(self: &Rc<Self>, instance: &ComponentInstance) {
         let overrides = Rc::clone(self);
         instance.set_debug_hook_callback(Some(Box::new(move |id| {
-            overrides.observe(id).map(|property| property.value)
+            let property = {
+                let mut properties = overrides.properties.borrow_mut();
+                let entry = properties.entry(id.clone()).or_default();
+                entry.used_by_interpreter = true;
+                entry.value.clone()
+            };
+            property.as_ref().get().map(|property| property.value)
         })));
     }
 }
