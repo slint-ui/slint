@@ -32,7 +32,7 @@ pub fn handle_border_radius(doc: &Document, _diag: &mut BuildDiagnostics) {
     doc.visit_all_used_components(|component| {
         recurse_elem_including_sub_components_no_borrow(component, &(), &mut |elem, _| {
             if is_rectangle(elem)
-                && elem.borrow().is_binding_set("border-radius", true)
+                && elem.borrow().is_property_set("border-radius")
                 && with_corner_radius.contains(&ByAddress(native_element(elem)))
             {
                 let border_radius = NamedReference::new(elem, SmolStr::new_static("border-radius"));
@@ -53,7 +53,7 @@ fn is_rectangle(elem: &ElementRc) -> bool {
 fn uses_corner_radius(elem: &ElementRc) -> bool {
     let elem = elem.borrow();
     BORDER_RADIUS_PROPERTIES.iter().any(|property_name| {
-        elem.is_binding_set(property_name, true)
+        elem.is_property_set(property_name)
             || elem.named_references.is_referenced(property_name)
             || elem
                 .binding_cell_including_synthetic(property_name)
