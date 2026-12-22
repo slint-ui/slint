@@ -286,21 +286,62 @@ fn debugger_only() -> String {
     "this request is only supported over the debugger transport".into()
 }
 
+fn screenshot_window(
+    request: &proto::RequestToAut,
+) -> Option<Rc<dyn i_slint_core::window::WindowAdapter>> {
+    let Some(proto::request_to_aut::Msg::RequestTakeSnapshot(snapshot)) = &request.msg else {
+        return None;
+    };
+    std::env::var_os("SLINT_TEST_FRAME_TIMINGS")?;
+    let index = handle_to_index(snapshot.window_handle?).ok()?;
+    introspection::shared_state().window_adapter(index).ok()
+}
+
+/// Exclude only the work done while polling a screenshot request. Other events can run
+/// between polls when the socket cannot accept the entire image immediately.
+async fn process_test_request<F: core::future::Future>(
+    window: Option<Rc<dyn i_slint_core::window::WindowAdapter>>,
+    work: F,
+) -> F::Output {
+    let Some(adapter) =
+        window.as_ref().and_then(|window| window.internal(i_slint_core::InternalToken))
+    else {
+        return work.await;
+    };
+    let mut work = core::pin::pin!(work);
+    core::future::poll_fn(|cx| {
+        let start = std::time::Instant::now();
+        let result = work.as_mut().poll(cx);
+        adapter.exclude_test_capture_time(start.elapsed());
+        result
+    })
+    .await
+}
+
 /// Handles a protobuf-encoded `RequestToAut` and returns the encoded `AutResponse`.
 /// Use it to serve system-testing requests that arrive over another transport than TCP.
 /// The subscriptions that the requests create push their changes to `sink`.
 pub async fn handle_encoded_request(request: &[u8], sink: NotificationSink) -> Vec<u8> {
-    let response = match proto::RequestToAut::decode(request) {
-        Ok(request) => {
-            TestingClient::handle_request(&introspection::shared_state(), request.msg, Some(&sink))
+    let request = proto::RequestToAut::decode(request);
+    let window = request.as_ref().ok().and_then(screenshot_window);
+    process_test_request(window, async {
+        let response = match request {
+            Ok(request) => {
+                TestingClient::handle_request(
+                    &introspection::shared_state(),
+                    request.msg,
+                    Some(&sink),
+                )
                 .await
-        }
-        Err(error) => Err(format!("Error de-serializing AUT request message: {error}")),
-    };
-    let response = response.unwrap_or_else(|message| {
-        proto::aut_response::Msg::Error(proto::ErrorResponse { message })
-    });
-    proto::AutResponse { msg: Some(response) }.encode_to_vec()
+            }
+            Err(error) => Err(format!("Error de-serializing AUT request message: {error}")),
+        };
+        let response = response.unwrap_or_else(|message| {
+            proto::aut_response::Msg::Error(proto::ErrorResponse { message })
+        });
+        proto::AutResponse { msg: Some(response) }.encode_to_vec()
+    })
+    .await
 }
 
 /// Returns the item of the element that `handle` refers to,
@@ -377,14 +418,19 @@ async fn message_loop(
                 break "Error de-serializing AUT request message";
             }
         };
-        let response = message_callback(message.msg).await.unwrap_or_else(|message| {
-            proto::aut_response::Msg::Error(proto::ErrorResponse { message })
-        });
-        let response = proto::AutResponse { msg: Some(response) };
-        let mut binary_message = Vec::new();
-        binary_message.write_u32::<BigEndian>(response.encoded_len() as u32).unwrap();
-        response.encode(&mut binary_message).unwrap();
-        if stream.write_all(&binary_message).await.is_err() {
+        let window = screenshot_window(&message);
+        let sent = process_test_request(window, async {
+            let response = message_callback(message.msg).await.unwrap_or_else(|message| {
+                proto::aut_response::Msg::Error(proto::ErrorResponse { message })
+            });
+            let response = proto::AutResponse { msg: Some(response) };
+            let mut binary_message = Vec::new();
+            binary_message.write_u32::<BigEndian>(response.encoded_len() as u32).unwrap();
+            response.encode(&mut binary_message).unwrap();
+            stream.write_all(&binary_message).await
+        })
+        .await;
+        if sent.is_err() {
             break "Unable to write AUT response body";
         }
         // `read_exact` doesn't yield when the next request is already buffered,
