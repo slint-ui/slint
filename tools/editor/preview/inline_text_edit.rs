@@ -30,21 +30,19 @@ pub(super) fn setup(editor: &ui::EditorUi) {
     global.on_commit(commit);
 }
 
-fn source_text_literal(node: &ElementRcNode) -> Option<SyntaxToken> {
-    node.with_element_node(|element| {
-        if element.QualifiedName()?.text().to_string().trim() != "Text" {
-            return None;
-        }
-        let binding = element.Binding().find(|binding| {
-            binding.child_text(SyntaxKind::Identifier).as_deref() == Some("text")
-        })?;
-        let expression = binding.BindingExpression().Expression()?;
-        if let Some(translation) = expression.AtTr() {
-            translation.child_token(SyntaxKind::StringLiteral)
-        } else {
-            expression.child_token(SyntaxKind::StringLiteral)
-        }
-    })
+fn source_text_literal(element: &syntax_nodes::Element) -> Option<SyntaxToken> {
+    if element.QualifiedName()?.text().to_string().trim() != "Text" {
+        return None;
+    }
+    let binding = element
+        .Binding()
+        .find(|binding| binding.child_text(SyntaxKind::Identifier).as_deref() == Some("text"))?;
+    let expression = binding.BindingExpression().Expression()?;
+    if let Some(translation) = expression.AtTr() {
+        translation.child_token(SyntaxKind::StringLiteral)
+    } else {
+        expression.child_token(SyntaxKind::StringLiteral)
+    }
 }
 
 /// The properties that hide the original text while editing it.
@@ -52,11 +50,11 @@ fn masked_properties(selection: &ElementSelection) -> [ElementProperty; 2] {
     ["color", "stroke"].map(|name| selection.location.property(name))
 }
 
-fn source_target(selection: &ElementSelection) -> Option<(ElementRcNode, SharedString)> {
-    let node = selection.as_element_node()?;
-    let literal = source_text_literal(&node)?;
+fn source_target(selection: &ElementSelection) -> Option<SharedString> {
+    let element = model()?.element_syntax(&selection.location)?;
+    let literal = source_text_literal(&element)?;
     let text = i_slint_compiler::literals::unescape_string(literal.text())?;
-    Some((node, text.as_str().into()))
+    Some(text.as_str().into())
 }
 
 pub(super) fn reseed_mask() {
@@ -83,7 +81,7 @@ fn set_override(id: &ElementProperty, value: Option<slint_interpreter::Value>) {
 fn target() -> Option<Target> {
     let selection = selected_element()?;
     let instance = component_instance()?;
-    let (_, text) = source_target(&selection)?;
+    let text = source_target(&selection)?;
     let item = instance.component_item(
         &selection.location,
         selection.instance_index,
@@ -265,38 +263,30 @@ fn commit(text: SharedString) -> bool {
     if PREVIEW_STATE.with_borrow(|state| state.loading_state != PreviewFutureState::Pending) {
         return false;
     }
-    let Some(document_cache) = document_cache() else { return false };
+    let Some(model) = model() else { return false };
     let Some(url) = selection.location.path.to_url() else { return false };
+    let Some(element) = model.element_syntax(&selection.location) else { return false };
     let current_source = PREVIEW_STATE.with_borrow(|state| {
-        state.source_code.get(&url).is_none_or(|source| {
-            document_cache
-                .get_document(&url)
-                .and_then(|document| document.node.as_ref())
-                .and_then(|node| node.source_file.source())
-                == Some(source.code.as_ref())
-        })
+        state
+            .source_code
+            .get(&url)
+            .is_none_or(|source| element.source_file.source() == Some(source.code.as_ref()))
     });
     if !current_source {
         return false;
     }
-    let Some(literal) = document_cache
-        .element_at_offset(&url, selection.location.offset)
-        .as_ref()
-        .and_then(source_text_literal)
-    else {
-        return false;
-    };
+    let Some(literal) = source_text_literal(&element) else { return false };
     if i_slint_compiler::literals::unescape_string(literal.text()).as_deref() == Some(text.as_str())
     {
         finish(true);
         return true;
     }
-    let version = document_cache.document_version(&url);
+    let version = model.document_version(&url);
     let edit = i_slint_editor_preview::editing::create_workspace_edit(
         url,
         version,
         vec![lsp_types::TextEdit::new(
-            util::token_to_lsp_range(&literal, document_cache.format),
+            util::token_to_lsp_range(&literal, model.format()),
             ui::convert_simple_string(text).to_string(),
         )],
     );
@@ -578,14 +568,7 @@ export component Win inherits Window {
         assert!(!editor.global::<ui::InlineTextEdit>().get_active());
         assert!(item.is_visible());
 
-        let cache = document_cache().unwrap();
-        let source_file = &cache
-            .get_document(&path.to_url().unwrap())
-            .unwrap()
-            .node
-            .as_ref()
-            .unwrap()
-            .source_file;
+        let source_file = &model().unwrap().document_syntax(&path).unwrap().source_file;
         let plain_offset = (source_file.source().unwrap().find("plain := Text").unwrap()
             + "plain := ".len()) as u32;
         PREVIEW_STATE.with_borrow_mut(|state| {
