@@ -10,7 +10,6 @@ export component TestCase inherits Window {
 
     layout := DialogLayout {
         padding: 8px;
-        spacing: 8px;
 
         mainwidget := Rectangle {
             preferred-width: 200px;
@@ -33,10 +32,11 @@ export component TestCase inherits Window {
         }
     }
 
-    property <length> buttons_y: mainwidget.y + mainwidget.height + 8px;
+    property <length> buttons_y: ok-button.y;
 
     // The button order depends on the platform at run time
-    property <bool> mainwidget_ok: mainwidget.x == 8px && mainwidget.y == 8px;
+    property <bool> mainwidget_ok: mainwidget.x == 8px && mainwidget.y == 8px
+        && buttons_y > mainwidget.y + mainwidget.height;
     property <bool> ok_ok: ok-button.y == buttons_y && ok-button.width > 0;
     property <bool> action_ok: action-button.y == buttons_y && action-button.width > 0;
     property <bool> cancel_ok: cancel-button.y == buttons_y && cancel-button.width > 0;

@@ -2818,16 +2818,6 @@ fn build(l: &mut Loader) {
         /// \group:layouts
         @since("1.20")
         DialogLayout {
-            //! ## Spacing Properties
-            /// The distance between the elements in the layout. This single value is applied to both horizontal and vertical spacing.
-            /// \default the style's layout spacing
-            in property <length> spacing;
-            /// Defaults to the value of `spacing`.
-            /// \default spacing
-            in property <length> spacing-horizontal;
-            /// Defaults to the value of `spacing`.
-            /// \default spacing
-            in property <length> spacing-vertical;
             //! ## Padding Properties
             //!
             //! ### padding
