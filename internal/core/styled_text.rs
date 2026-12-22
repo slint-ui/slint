@@ -246,7 +246,11 @@ pub mod ffi {
     }
 }
 
-pub fn parse_markdown(_format_string: &str, _args: &[StyledText]) -> StyledText {
+pub fn parse_markdown(
+    _format_string: &str,
+    _args: &[StyledText],
+    _images: &[crate::graphics::Image],
+) -> StyledText {
     #[cfg(feature = "std")]
     {
         let paragraph_slices = _args
@@ -257,7 +261,12 @@ pub fn parse_markdown(_format_string: &str, _args: &[StyledText]) -> StyledText 
         let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated(
             _format_string,
             &paragraph_slices,
-            &mut |_, _| None,
+            &mut |index, _| {
+                _images
+                    .get(index)
+                    .filter(|image| !matches!((*image).into(), &crate::graphics::ImageInner::None))
+                    .cloned()
+            },
         );
 
         for e in &errors {
@@ -326,11 +335,11 @@ mod tests {
         assert_eq!(get_raw_text(&text), "a alt text b");
         let text = StyledText::from_markdown("![alt]()").unwrap();
         assert_eq!(get_raw_text(&text), "alt");
-        let text = parse_markdown("![alt](x.png)", &[]);
+        let text = parse_markdown("![alt](x.png)", &[], &[]);
         assert_eq!(get_raw_text(&text), "alt");
     }
 
-    /// Parsing Markdown loads no image, so every image entry is empty.
+    /// `from_markdown` loads no image, so every image entry is empty.
     #[test]
     fn markdown_images_are_not_loaded() {
         let text = StyledText::from_markdown("![a](x.png) b ![](y.png)\n\n![c]()").unwrap();
@@ -339,5 +348,26 @@ mod tests {
         assert_eq!(images.len(), 3);
         assert!(images.iter().all(|image| image.image.is_none()));
         assert_eq!(text.paragraphs[0].images[0].range, 0..1);
+    }
+
+    /// Each Markdown image takes the image at its position in the array.
+    /// An image without one, or with one that failed to load, is left empty.
+    #[test]
+    fn parse_markdown_assigns_images_in_order() {
+        let image = |width| {
+            crate::graphics::Image::from_rgba8(crate::graphics::SharedPixelBuffer::new(width, 1))
+        };
+        let text = parse_markdown(
+            "![a](x) ![b](y)\n\n![c ![d](nested)](z) ![e](w)",
+            &[],
+            &[image(1), crate::graphics::Image::default(), image(3)],
+        );
+        let loaded = text
+            .paragraphs
+            .iter()
+            .flat_map(|p| p.images.iter())
+            .map(|i| i.image.as_ref().map(|image| image.size().width))
+            .collect::<alloc::vec::Vec<_>>();
+        assert_eq!(loaded, [Some(1), None, Some(3), None]);
     }
 }

@@ -347,9 +347,10 @@ pub extern "C" fn slint_select_backend(
 pub extern "C" fn slint_parse_markdown(
     format_string: &SharedString,
     args: Slice<StyledText>,
+    images: Slice<i_slint_core::graphics::Image>,
     out: &mut StyledText,
 ) {
-    *out = i_slint_core::styled_text::parse_markdown(format_string, &args);
+    *out = i_slint_core::styled_text::parse_markdown(format_string, &args, &images);
 }
 
 #[unsafe(no_mangle)]

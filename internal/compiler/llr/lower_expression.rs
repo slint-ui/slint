@@ -302,10 +302,12 @@ fn lower_function_call(
                     return translation_builder.lower_translate_call(arguments);
                 }
             }
-            if *f == BuiltinFunction::ParseMarkdown
-                && let Some(llr_Expression::Array { output, .. }) = &mut arguments.get_mut(1)
-            {
-                *output = llr_ArrayOutput::Slice;
+            if *f == BuiltinFunction::ParseMarkdown {
+                for argument in arguments.iter_mut().skip(1) {
+                    if let llr_Expression::Array { output, .. } = argument {
+                        *output = llr_ArrayOutput::Slice;
+                    }
+                }
             }
             llr_Expression::BuiltinFunctionCall {
                 function: f.clone(),

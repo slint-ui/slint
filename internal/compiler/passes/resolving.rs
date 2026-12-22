@@ -1605,6 +1605,7 @@ impl Expression {
             arguments: vec![
                 Expression::StringLiteral(source_map.into_string().into()),
                 Expression::Array { element_ty: Type::StyledText, values },
+                Expression::Array { element_ty: Type::Image, values: Vec::new() },
             ],
             source_location: Some(node.to_source_location()),
         }
