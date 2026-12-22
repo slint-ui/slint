@@ -1362,10 +1362,19 @@ impl Item for WindowItem {
         self_rc: &ItemRc,
         size: LogicalSize,
     ) -> RenderingResult {
-        if self_rc.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups).is_none() {
+        // A popup drawn inside its parent window is also a root item, but not the window's own.
+        let is_window_root =
+            self_rc.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups).is_none()
+                && self_rc
+                    .window_adapter()
+                    .and_then(|adapter| {
+                        crate::window::WindowInner::from_pub(adapter.window()).try_component()
+                    })
+                    .is_some_and(|component| self_rc.is_root_item_of(&component));
+        if is_window_root {
             backend.draw_window_background(self, self_rc, size, &self.cached_rendering_data);
         } else {
-            // Dialogs and other nested Window items
+            // Dialogs, other nested Window items, and popups drawn inside their parent window
             backend.draw_rectangle(self, self_rc, size, &self.cached_rendering_data);
         }
         RenderingResult::ContinueRenderingChildren
