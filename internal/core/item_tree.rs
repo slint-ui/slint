@@ -382,6 +382,29 @@ impl ItemRc {
         self.is_root() && VRc::ptr_eq(&self.item_tree, item_tree)
     }
 
+    /// Whether the `for`, `if`, or `ComponentContainer` that created the item tree still has it.
+    /// A removed item tree lives on while something holds a strong reference to it.
+    /// Always true for the item tree of a window or a popup.
+    #[cfg(feature = "occlusion-culling")]
+    pub(crate) fn is_instantiated(&self) -> bool {
+        let item_tree = vtable::VRc::borrow_pin(&self.item_tree);
+        let mut parent_node = ItemWeak::default();
+        item_tree.as_ref().parent_node(&mut parent_node);
+        let Some(parent_node) = parent_node.upgrade() else { return true };
+        let parent_tree = vtable::VRc::borrow_pin(&parent_node.item_tree);
+        let nodes = ItemTreeNodeArray::new(&parent_tree);
+        let Some(ItemTreeNode::DynamicTree { index, .. }) = nodes.get(parent_node.index) else {
+            return true;
+        };
+        let instance_index = match item_tree.as_ref().subtree_index() {
+            usize::MAX => 0,
+            index => index,
+        };
+        let mut instance = ItemTreeWeak::default();
+        parent_tree.as_ref().get_subtree(*index, instance_index, &mut instance);
+        instance.upgrade().is_some_and(|instance| VRc::ptr_eq(&instance, &self.item_tree))
+    }
+
     /// Return a `Pin<ItemRef<'a>>`
     pub fn borrow<'a>(&'a self) -> Pin<ItemRef<'a>> {
         #![allow(unsafe_code)]

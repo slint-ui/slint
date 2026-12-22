@@ -201,6 +201,8 @@
     "muda",
     "napi",
     "nostartfiles",
+    "occluder",
+    "occluders",
     "ogoffart",
     "oklab",
     "oneshot",

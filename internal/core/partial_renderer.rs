@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+// cSpell: ignore unscrollable
+
 //! Module for a renderer proxy that tries to render only the parts of the tree that have changed.
 //!
 //! This is the way the partial renderer work:
@@ -11,6 +13,7 @@
 //!    That pass also register dependencies on every geometry, and on the non-dirty property trackers.
 //! 2. The Renderer calls [`PartialRenderer::filter_item`] For most items.
 //!    This assume that the cached geometry was requested in the previous step. So it will not register new dependencies.
+//!    With the `occlusion-culling` feature, it skips the items behind an opaque item that an earlier frame collected.
 //! 3. Then the renderer calls the rendering function for each item that needs to be rendered.
 //!    This register dependencies only on the painting tracker.
 //!
@@ -27,6 +30,8 @@ use crate::items::Path;
 use crate::items::{
     BackdropBlur, BoxShadow, Clip, ItemRc, ItemRef, Layer, Opacity, RenderingResult, TextInput,
 };
+#[cfg(feature = "occlusion-culling")]
+use crate::items::{BasicBorderRectangle, BorderRectangle, Rectangle};
 #[cfg(feature = "experimental")]
 use crate::items::{Flickable, Orientation};
 use crate::lengths::{
@@ -364,6 +369,20 @@ fn is_flickable_content(item: &ItemRc) -> bool {
         .is_some_and(|parent| ItemRef::downcast_pin::<Flickable>(parent.borrow()).is_some())
 }
 
+/// The content of the innermost `Flickable` around `item`.
+/// Two items with the same one never move relative to each other when a `Flickable` scrolls.
+#[cfg(all(feature = "occlusion-culling", feature = "experimental"))]
+fn innermost_flickable_content(item: &ItemRc) -> Option<ItemRc> {
+    let mut current = Some(item.clone());
+    while let Some(item) = current {
+        if is_flickable_content(&item) {
+            return Some(item);
+        }
+        current = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    None
+}
+
 /// Adds to `region` everything in `screen` outside of `viewport`.
 #[cfg(feature = "experimental")]
 fn add_outside(region: &mut DirtyRegion, screen: LogicalRect, viewport: LogicalRect) {
@@ -486,6 +505,195 @@ impl PartialRenderingCachedData {
     fn new(data: CachedItemBoundingBoxAndTransform, item: ItemWeak) -> Self {
         Self { item, data, painting_tracker: None, geometry_tracker: None }
     }
+
+    /// The cached geometry, unless the item's geometry changed since then.
+    #[cfg(feature = "occlusion-culling")]
+    fn up_to_date_geometry(&self) -> Option<&CachedItemBoundingBoxAndTransform> {
+        self.geometry_tracker.as_ref().filter(|tracker| !tracker.is_dirty()).map(|_| &self.data)
+    }
+}
+
+#[cfg(feature = "occlusion-culling")]
+#[derive(PartialEq)]
+enum OccluderState {
+    /// The item may have changed since `Occluder::rect` was computed.
+    Unchecked,
+    /// The item will be painted later in this frame, and covers `Occluder::rect`.
+    Pending,
+    /// The item is painted, so it no longer hides anything in this frame.
+    Painted,
+}
+
+/// An opaque item that hides what's painted before it.
+#[cfg(feature = "occlusion-culling")]
+struct Occluder {
+    cache_index: usize,
+    /// The part of the screen that the item covered when it was last checked or painted.
+    rect: euclid::Box2D<Coord, LogicalPx>,
+    state: OccluderState,
+    /// Whether `rect` was in the dirty region at the start of the frame.
+    is_dirty: bool,
+}
+
+/// The largest opaque items that were painted, kept from one frame to the next.
+#[cfg(feature = "occlusion-culling")]
+#[derive(Default)]
+struct Occluders {
+    list: alloc::vec::Vec<Occluder>,
+    /// The area of the smallest item, if the list is full.
+    smallest_area: Coord,
+    /// Where an item is hidden that moves relative to its occluder when a `Flickable` scrolls.
+    /// The item may not be painted, and has no tracker that reports its changes.
+    /// So the pixels can't be scrolled there: that could show the item without painting it.
+    #[cfg(feature = "experimental")]
+    unscrollable: DirtyRegion,
+}
+
+#[cfg(feature = "occlusion-culling")]
+impl Occluders {
+    const MAX_COUNT: usize = 8;
+
+    fn start_frame(&mut self, dirty_region: &DirtyRegion) {
+        let mut position = 0;
+        while let Some(occluder) = self.list.get_mut(position) {
+            if occluder.is_dirty && occluder.state != OccluderState::Painted {
+                // An item that wasn't painted although its rect was dirty isn't there anymore.
+                self.list.swap_remove(position);
+                continue;
+            }
+            occluder.state = OccluderState::Unchecked;
+            occluder.is_dirty = dirty_region.intersects_box(&occluder.rect);
+            position += 1;
+        }
+        // The items behind a part that is repainted as a whole are painted or culled again.
+        #[cfg(feature = "experimental")]
+        {
+            let mut unscrollable = DirtyRegion::default();
+            for part in self.unscrollable.iter() {
+                if !dirty_region.iter().any(|dirty| dirty.contains_box(&part)) {
+                    unscrollable.add_box(part);
+                }
+            }
+            self.unscrollable = unscrollable;
+        }
+    }
+
+    fn get_mut(&mut self, cache_index: usize) -> Option<&mut Occluder> {
+        self.list.iter_mut().find(|occluder| occluder.cache_index == cache_index)
+    }
+
+    fn forget(&mut self, cache_index: usize) {
+        if let Some(position) = self.list.iter().position(|o| o.cache_index == cache_index) {
+            self.list.swap_remove(position);
+        }
+    }
+
+    /// An item that isn't painted yet and hides `rect`, provided that it didn't change.
+    fn find_covering(&self, rect: &euclid::Box2D<Coord, LogicalPx>) -> Option<&Occluder> {
+        self.list.iter().find(|occluder| {
+            occluder.state != OccluderState::Painted && covers(&occluder.rect, rect)
+        })
+    }
+
+    fn has_room_for(&self, rect: &euclid::Box2D<Coord, LogicalPx>) -> bool {
+        self.list.len() < Self::MAX_COUNT || self.smallest_area < rect.area()
+    }
+
+    fn smallest(&self) -> Option<(usize, Coord)> {
+        let areas = self.list.iter().map(|occluder| occluder.rect.area()).enumerate();
+        areas.reduce(|a, b| if b.1 < a.1 { b } else { a })
+    }
+
+    fn set_rect(&mut self, cache_index: usize, rect: euclid::Box2D<Coord, LogicalPx>) {
+        let Some(occluder) = self.get_mut(cache_index) else { return };
+        if occluder.rect != rect {
+            occluder.rect = rect;
+            self.smallest_area = self.smallest().map(|(_, area)| area).unwrap_or_default();
+        }
+    }
+
+    /// Adds an item that is being painted, if it's larger than another one or the list isn't full.
+    fn insert(&mut self, cache_index: usize, rect: euclid::Box2D<Coord, LogicalPx>) {
+        if !self.has_room_for(&rect) {
+            return;
+        }
+        self.list.retain(|occluder| {
+            occluder.state != OccluderState::Painted || !covers(&rect, &occluder.rect)
+        });
+        if self.list.len() == Self::MAX_COUNT
+            && let Some((position, _)) = self.smallest()
+        {
+            self.list.swap_remove(position);
+        }
+        self.list.push(Occluder {
+            cache_index,
+            rect: Default::default(),
+            state: OccluderState::Painted,
+            is_dirty: false,
+        });
+        self.set_rect(cache_index, rect);
+    }
+}
+
+/// Like `Box2D::contains_box`, without its checks for empty boxes, which cost time without an FPU.
+#[cfg(feature = "occlusion-culling")]
+fn covers(
+    outer: &euclid::Box2D<Coord, LogicalPx>,
+    inner: &euclid::Box2D<Coord, LogicalPx>,
+) -> bool {
+    outer.min.x <= inner.min.x
+        && outer.max.x >= inner.max.x
+        && outer.min.y <= inner.min.y
+        && outer.max.y >= inner.max.y
+}
+
+/// Whether `item` is guaranteed to opaquely and fully cover its own geometry rect.
+#[cfg(feature = "occlusion-culling")]
+fn is_opaque_covering_rectangle(item: Pin<ItemRef>) -> bool {
+    use crate::lengths::LogicalLength;
+
+    if let Some(rect) = ItemRef::downcast_pin::<Rectangle>(item) {
+        return rect.background().is_opaque();
+    }
+    let rect: Pin<&dyn RenderBorderRectangle> =
+        if let Some(rect) = ItemRef::downcast_pin::<BasicBorderRectangle>(item) {
+            rect
+        } else if let Some(rect) = ItemRef::downcast_pin::<BorderRectangle>(item) {
+            rect
+        } else {
+            return false;
+        };
+    rect.background().is_opaque()
+        && rect.border_radius().is_zero()
+        && (rect.border_width() <= LogicalLength::default() || rect.border_color().is_opaque())
+}
+
+/// A rect that lies inside the shape that the clipping `item` of this `size` clips its children to.
+#[cfg(feature = "occlusion-culling")]
+fn clip_interior(item: Pin<ItemRef>, size: LogicalSize) -> LogicalRect {
+    let Some(clip) = ItemRef::downcast_pin::<Clip>(item) else { return size.into() };
+    let (rect, radius) = crate::item_rendering::clip_content_box(
+        size,
+        clip.logical_border_radius(),
+        clip.border_width(),
+    );
+    let inset =
+        radius.top_left.max(radius.top_right).max(radius.bottom_left).max(radius.bottom_right);
+    rect.inflate(-inset, -inset)
+}
+
+/// Shrinks `rect` to the device pixels that it covers completely,
+/// because anti-aliasing leaves the other ones translucent.
+#[cfg(feature = "occlusion-culling")]
+fn device_pixel_interior(
+    rect: &LogicalRect,
+    scale_factor: ScaleFactor,
+) -> euclid::Box2D<Coord, LogicalPx> {
+    let interior = (rect.to_box2d().cast::<f32>() * scale_factor).round_in() / scale_factor;
+    // An integer cast truncates, which would move the min corner outwards.
+    #[cfg(slint_int_coord)]
+    let interior = euclid::Box2D::new(interior.min.ceil(), interior.max.floor());
+    interior.cast()
 }
 
 /// The cache that needs to be held by the Window for the partial rendering
@@ -500,6 +708,8 @@ struct PartialRendererCache {
     /// When a tree is destroyed, this is the region that needs to be repainted
     /// (see [`PartialRenderingState::free_graphics_resources`]).
     tree_screen_rects: alloc::collections::BTreeMap<usize, LogicalRect>,
+    #[cfg(feature = "occlusion-culling")]
+    occluders: Occluders,
 }
 
 impl Default for PartialRendererCache {
@@ -517,6 +727,8 @@ impl Default for PartialRendererCache {
                 window
             }),
             tree_screen_rects: Default::default(),
+            #[cfg(feature = "occlusion-culling")]
+            occluders: Default::default(),
         }
     }
 }
@@ -556,6 +768,8 @@ impl PartialRendererCache {
 
     /// Removes the cached graphics data at the given index.
     pub fn remove(&mut self, index: usize) -> PartialRenderingCachedData {
+        #[cfg(feature = "occlusion-culling")]
+        self.occluders.forget(index);
         self.slab.remove(index)
     }
 
@@ -573,6 +787,10 @@ impl PartialRendererCache {
         self.slab.clear();
         self.generation += 1;
         self.tree_screen_rects.clear();
+        #[cfg(feature = "occlusion-culling")]
+        {
+            self.occluders = Default::default();
+        }
         with_window(self.window, |window| {
             window.changed.take();
             window.needs_full_walk.set(true);
@@ -681,8 +899,11 @@ impl DirtyRegion {
     }
 
     fn draw_intersects(&self, clipped_geom: LogicalRect) -> bool {
-        let b = clipped_geom.to_box2d();
-        self.iter().any(|r| r.intersects(&b))
+        self.intersects_box(&clipped_geom.to_box2d())
+    }
+
+    fn intersects_box(&self, b: &euclid::Box2D<Coord, LogicalPx>) -> bool {
+        self.iter().any(|r| r.intersects(b))
     }
 }
 
@@ -795,6 +1016,8 @@ pub struct PartialRenderer<'a, T> {
     /// The scroll of [`Self::scroll`], in logical pixels.
     #[cfg(feature = "experimental")]
     scroll_delta: LogicalVector,
+    #[cfg(feature = "occlusion-culling")]
+    culling: OcclusionCulling<'a>,
     _frame: FrameGuard,
 }
 
@@ -804,9 +1027,18 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         cache: &'a RefCell<PartialRendererCache>,
         initial_dirty_region: DirtyRegion,
         actual_renderer: T,
+        #[cfg(feature = "occlusion-culling")] last_full_walk: &'a RefCell<Option<FullWalkKey>>,
     ) -> Self {
         let window_adapter = actual_renderer.window().window_adapter();
         let window = cache.borrow().window;
+        #[cfg(feature = "occlusion-culling")]
+        let culling = OcclusionCulling {
+            cache,
+            last_full_walk,
+            scale_factor: actual_renderer.scale_factor(),
+            supports_backdrop_blur: T::SUPPORTS_BACKDROP_BLUR,
+            found_backdrop_blur: Cell::new(false),
+        };
         with_window(window, |window| {
             window.window_adapter.replace(Some(Rc::downgrade(&window_adapter)))
         });
@@ -822,6 +1054,8 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             scroll: None,
             #[cfg(feature = "experimental")]
             scroll_delta: LogicalVector::zero(),
+            #[cfg(feature = "occlusion-culling")]
+            culling,
             _frame: FrameGuard::new(window),
         }
     }
@@ -925,6 +1159,8 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                     *acc = LogicalRect::default();
                 }
                 cache.add_tree_screen_rect(tree_key, &new_screen_rect);
+                #[cfg(feature = "occlusion-culling")]
+                self.culling.look_for_backdrop_blur(item);
                 if T::SUPPORTS_BACKDROP_BLUR
                     && !new_screen_rect.is_empty()
                     && ItemRef::downcast_pin::<BackdropBlur>(item).is_some()
@@ -971,11 +1207,10 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             // When the opacity or the clip change, this will impact all the children, including
                             // the ones outside the element, regardless if they are themselves dirty or not.
                             new_state.must_refresh_children |= rendering_dirty || geometry_changed;
-
-                            if rendering_dirty {
-                                // Destroy the tracker as we we might not re-render this clipped item but it would stay dirty
-                                *painting_tracker = None;
-                            }
+                        }
+                        if rendering_dirty {
+                            // Destroy the tracker as we might not re-render this clipped or hidden item but it would stay dirty
+                            *painting_tracker = None;
                         }
 
                         if geometry_changed {
@@ -1034,10 +1269,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                                 &new_state.clipped,
                             );
                             if new_state.clipped.is_empty() {
-                                // Visiting registers the `for` and `if` below as dependencies,
-                                // so skipping the children doesn't hide a change of the structure.
-                                item_rc
-                                    .visit_descendants(false, |_| ControlFlow::<()>::Continue(()));
+                                self.visit_skipped_descendants(&item_rc);
                                 return ItemVisitorResult::SkipChildren;
                             }
                             ItemVisitorResult::Continue(new_state)
@@ -1067,7 +1299,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
 
                         self.dirty_region.add_rect(new_screen_rect);
                         if new_state.clipped.is_empty() {
-                            item_rc.visit_descendants(false, |_| ControlFlow::<()>::Continue(()));
+                            self.visit_skipped_descendants(&item_rc);
                             ItemVisitorResult::SkipChildren
                         } else {
                             ItemVisitorResult::Continue(new_state)
@@ -1087,6 +1319,21 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 }
             },
             None,
+        );
+    }
+
+    /// Visits the descendants of an item whose children the walk over all items skips.
+    /// Visiting registers the `for` and `if` below as dependencies,
+    /// so skipping the children doesn't hide a change of the structure.
+    fn visit_skipped_descendants(&self, item_rc: &ItemRc) {
+        item_rc.visit_descendants(
+            false,
+            |#[cfg_attr(not(feature = "occlusion-culling"), allow(unused_variables))]
+             descendant| {
+                #[cfg(feature = "occlusion-culling")]
+                self.culling.look_for_backdrop_blur(descendant.borrow());
+                ControlFlow::<()>::Continue(())
+            },
         );
     }
 
@@ -1239,6 +1486,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
     /// a scroll of the whole window, if the window scrolls along that axis, the content moved
     /// by a whole number of pixels along it and by less than the window, and the viewport
     /// covers more than half of the screen. Returns whether it did, and sets [`Self::scroll`].
+    /// With `occlusion-culling`, nothing may be hidden that the scroll could reveal.
     #[cfg(feature = "experimental")]
     fn scroll(&mut self, viewport: LogicalRect, delta: LogicalVector, size: LogicalSize) -> bool {
         let Some(axis) = self.scroll_axis else { return false };
@@ -1253,6 +1501,12 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             || along.abs() >= window
             || viewport.size.width * viewport.size.height * 2 as Coord <= size.width * size.height
         {
+            return false;
+        }
+        #[cfg(feature = "occlusion-culling")]
+        if self.cache.borrow().occluders.unscrollable.draw_intersects(viewport) {
+            // An earlier scroll may have moved an item in front of the viewport with the pixels.
+            self.dirty_region.add_rect(LogicalRect::from_size(size));
             return false;
         }
         let pixels = pixels.round() as i32;
@@ -1435,13 +1689,206 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         self.actual_renderer
     }
 
-    /// Whether an item with this bounding rect is visible in the clip and dirty region.
-    fn item_is_drawn(&self, item_bounding_rect: &LogicalRect) -> bool {
-        self.get_current_clip().intersection(item_bounding_rect).is_some_and(|clipped_geom| {
-            let screen_geom =
-                self.current_transform().outer_transformed_rect(&clipped_geom.cast()).cast();
-            self.dirty_region.draw_intersects(screen_geom)
-        })
+    /// The screen rect of an item with this bounding rect,
+    /// or `None` if it isn't visible in the clip and dirty region.
+    fn drawn_screen_rect(&self, item_bounding_rect: &LogicalRect) -> Option<LogicalRect> {
+        let clipped_geom = self.get_current_clip().intersection(item_bounding_rect)?;
+        let screen_geom =
+            self.current_transform().outer_transformed_rect(&clipped_geom.cast()).cast();
+        self.dirty_region.draw_intersects(screen_geom).then_some(screen_geom)
+    }
+}
+
+/// Skips the items that are hidden behind opaque ones.
+#[cfg(feature = "occlusion-culling")]
+struct OcclusionCulling<'a> {
+    cache: &'a RefCell<PartialRendererCache>,
+    last_full_walk: &'a RefCell<Option<FullWalkKey>>,
+    scale_factor: ScaleFactor,
+    supports_backdrop_blur: bool,
+    /// Whether the walk over all items found a `BackdropBlur`, visible or not.
+    found_backdrop_blur: Cell<bool>,
+}
+
+#[cfg(feature = "occlusion-culling")]
+impl OcclusionCulling<'_> {
+    fn look_for_backdrop_blur(&self, item: Pin<ItemRef>) {
+        if self.supports_backdrop_blur && ItemRef::downcast_pin::<BackdropBlur>(item).is_some() {
+            self.found_backdrop_blur.set(true);
+        }
+    }
+
+    /// The part of the screen that `item` covers opaquely in this frame.
+    /// Returns `None` if the item or an ancestor may not be painted opaquely,
+    /// or if the renderer may not reach the item.
+    fn occluder_rect(&self, item: &ItemRc) -> Option<euclid::Box2D<Coord, LogicalPx>> {
+        crate::properties::evaluate_no_tracking(|| self.evaluate_occluder_rect(item))
+    }
+
+    fn evaluate_occluder_rect(&self, item: &ItemRc) -> Option<euclid::Box2D<Coord, LogicalPx>> {
+        if !is_opaque_covering_rectangle(item.borrow()) {
+            return None;
+        }
+        let mut current = item.clone();
+        let mut rect = {
+            let mut cache = self.cache.borrow_mut();
+            let item = item.borrow();
+            let entry = item.cached_rendering_data_offset().get_entry(&mut cache)?;
+            *entry.up_to_date_geometry()?.bounding_rect()
+        };
+        loop {
+            if current.is_root() && !current.is_instantiated() {
+                return None;
+            }
+            let Some(parent) = current.parent_item(ParentItemTraversalMode::StopAtPopups) else {
+                break;
+            };
+            let parent_item = parent.borrow();
+            let (offset, clip_size) = {
+                let mut cache = self.cache.borrow_mut();
+                let entry = parent_item.cached_rendering_data_offset().get_entry(&mut cache)?;
+                match entry.up_to_date_geometry()? {
+                    CachedItemBoundingBoxAndTransform::RegularItem { offset, .. } => {
+                        (*offset, None)
+                    }
+                    CachedItemBoundingBoxAndTransform::ClipItem { geometry, .. } => {
+                        (geometry.origin.to_vector(), Some(geometry.size))
+                    }
+                    CachedItemBoundingBoxAndTransform::ItemWithTransform { .. } => return None,
+                }
+            };
+            let is_opaque = ItemRef::downcast_pin::<Opacity>(parent_item)
+                .is_none_or(|opacity| opacity.opacity() >= 1.0);
+            // A renderer may paint a cached layer without visiting its children.
+            let is_cached = ItemRef::downcast_pin::<Layer>(parent_item)
+                .is_some_and(|layer| layer.cache_rendering_hint());
+            if !is_opaque || is_cached {
+                return None;
+            }
+            if let Some(size) = clip_size {
+                rect = rect.intersection(&clip_interior(parent_item, size))?;
+            }
+            rect = rect.translate(offset);
+            current = parent;
+        }
+        let last_full_walk = self.last_full_walk.borrow();
+        let window = last_full_walk.as_ref()?;
+        let root = vtable::VRef::as_ptr(ItemTreeRc::borrow(current.item_tree())).as_ptr() as usize;
+        let (_, origin) = window.components.iter().find(|(component, _)| *component == root)?;
+        let rect = rect
+            .translate(origin.to_vector())
+            .intersection(&LogicalRect::from_size(window.size))?;
+        Some(device_pixel_interior(&rect, self.scale_factor)).filter(|rect| !rect.is_empty())
+    }
+
+    /// Keeps [`PartialRenderer::scroll`] from moving the pixels in `front`,
+    /// where the occluder at `occluder_index` hides `item`, unless a scroll moves both together.
+    #[cfg(feature = "experimental")]
+    fn prevent_scroll(
+        &self,
+        item: &ItemRc,
+        occluder_index: usize,
+        front: euclid::Box2D<Coord, LogicalPx>,
+    ) {
+        let occluder = {
+            let cache = self.cache.borrow();
+            if cache.occluders.unscrollable.iter().any(|part| covers(&part, &front)) {
+                return;
+            }
+            cache.item_at(occluder_index)
+        };
+        if occluder.is_none_or(|occluder| {
+            innermost_flickable_content(&occluder) != innermost_flickable_content(item)
+        }) {
+            self.cache.borrow_mut().occluders.unscrollable.add_box(front);
+        }
+    }
+
+    /// The cache index of an occluder that is painted later and hides `rect`, and what it covers.
+    ///
+    /// An occluder is only checked when it would hide something.
+    /// A rect that is out of date can miss a hidden item, but never hides a visible one.
+    ///
+    /// An occluder that the renderer already skipped still counts. That's fine:
+    /// it lies outside of the dirty region, so it can't contain an item that is drawn.
+    fn find_in_front(
+        &self,
+        rect: &euclid::Box2D<Coord, LogicalPx>,
+    ) -> Option<(usize, euclid::Box2D<Coord, LogicalPx>)> {
+        loop {
+            let cache_index = {
+                let cache = self.cache.borrow();
+                let occluder = cache.occluders.find_covering(rect)?;
+                if occluder.state == OccluderState::Pending {
+                    return Some((occluder.cache_index, occluder.rect));
+                }
+                occluder.cache_index
+            };
+            self.check(cache_index);
+            if let Some(occluder) = self.cache.borrow_mut().occluders.get_mut(cache_index) {
+                occluder.state = OccluderState::Pending;
+            }
+        }
+    }
+
+    /// Updates the rect of an occluder, or forgets it if it doesn't cover anything anymore.
+    fn check(&self, cache_index: usize) {
+        let item = self.cache.borrow().item_at(cache_index);
+        let rect = item.and_then(|item| self.occluder_rect(&item));
+        let occluders = &mut self.cache.borrow_mut().occluders;
+        match rect {
+            Some(rect) => occluders.set_rect(cache_index, rect),
+            None => occluders.forget(cache_index),
+        }
+    }
+
+    /// Whether an item that would be painted in `screen_rect` is hidden behind an opaque item
+    /// that's painted later. If it isn't, it's collected as an occluder for the next frames.
+    ///
+    /// Some renderers limit `screen_rect` to the dirty region,
+    /// so the item may be visible elsewhere, and has to keep its painting tracker.
+    fn cull(&self, item_rc: &ItemRc, screen_rect: &LogicalRect) -> bool {
+        // A blur may show, next to an occluder, what the occluder hides.
+        if self.last_full_walk.borrow().as_ref().is_none_or(|walk| walk.found_backdrop_blur) {
+            return false;
+        }
+        let item = item_rc.borrow();
+        // The stroke of a path can reach outside of its bounding rect.
+        #[cfg(feature = "path")]
+        if ItemRef::downcast_pin::<Path>(item).is_some() {
+            return false;
+        }
+        let screen_rect = screen_rect.to_box2d();
+        let cache_index = item.cached_rendering_data_offset().cache_index.get();
+        let occluder_rect =
+            self.cache.borrow_mut().occluders.get_mut(cache_index).map(|occluder| {
+                occluder.state = OccluderState::Painted;
+                occluder.rect
+            });
+        // The item isn't painted in `screen_rect` if its geometry is out of date.
+        let is_up_to_date = self
+            .cache
+            .borrow_mut()
+            .get_mut(cache_index)
+            .is_some_and(|entry| entry.up_to_date_geometry().is_some());
+        #[cfg_attr(not(feature = "experimental"), allow(unused_variables))]
+        if is_up_to_date && let Some((front_index, front)) = self.find_in_front(&screen_rect) {
+            #[cfg(feature = "experimental")]
+            self.prevent_scroll(item_rc, front_index, front);
+            if occluder_rect.is_some_and(|rect| covers(&front, &rect)) {
+                // The item in front hides everything that this one does.
+                self.cache.borrow_mut().occluders.forget(cache_index);
+            }
+            return true;
+        }
+        if occluder_rect.is_some() {
+            self.check(cache_index);
+        } else if self.cache.borrow().occluders.has_room_for(&screen_rect)
+            && let Some(rect) = self.occluder_rect(item_rc)
+        {
+            self.cache.borrow_mut().occluders.insert(cache_index, rect);
+        }
+        false
     }
 }
 
@@ -1477,7 +1924,7 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
             .get_entry(&mut self.cache.borrow_mut())
             .filter(|e| !e.data.subtree_may_overflow())
             .map(|e| *e.data.bounding_rect())
-            .is_some_and(|rect| !self.item_is_drawn(&rect))
+            .is_some_and(|rect| self.drawn_screen_rect(&rect).is_none())
     }
 
     fn filter_item(
@@ -1492,26 +1939,31 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
         let cached = {
             let mut cache = self.cache.borrow_mut();
             rendering_data.get_entry(&mut cache).map(|e| {
-                let draw = self.item_is_drawn(e.data.bounding_rect());
+                let screen_rect = self.drawn_screen_rect(e.data.bounding_rect());
                 let offset = match &e.data {
                     CachedItemBoundingBoxAndTransform::RegularItem { offset, .. } => Some(*offset),
                     _ => None,
                 };
-                (draw, offset)
+                (screen_rect, offset)
             })
         };
 
+        #[cfg(feature = "occlusion-culling")]
+        let cached = cached.map(|(screen_rect, offset)| {
+            (screen_rect.filter(|screen_rect| !self.culling.cull(item_rc, screen_rect)), offset)
+        });
+
         // Items that are not drawn only need their origin; this skips e.g. shaping off-screen text.
-        if let Some((false, Some(offset))) = cached {
+        if let Some((None, Some(offset))) = cached {
             return (false, offset.to_point(), None);
         }
 
         // Query untracked, as the bounding rect calculation already registers a dependency on the geometry.
         let item_geometry = crate::properties::evaluate_no_tracking(|| item_rc.geometry());
-        let draw = cached.map(|(draw, _)| draw).unwrap_or_else(|| {
+        let draw = cached.map(|(screen_rect, _)| screen_rect.is_some()).unwrap_or_else(|| {
             // The item was created between the computation of the dirty region and the
             // actual rendering.
-            self.item_is_drawn(&item_rc.bounding_rect(&item_geometry, window_adapter))
+            self.drawn_screen_rect(&item_rc.bounding_rect(&item_geometry, window_adapter)).is_some()
         });
 
         (draw, item_geometry.origin, Some(item_geometry.size))
@@ -1621,6 +2073,9 @@ struct FullWalkKey {
     components: alloc::vec::Vec<(usize, LogicalPoint)>,
     /// Backdrop blurs are only collected by the walk over all items.
     has_backdrop_blur: bool,
+    /// Whether there is a backdrop blur at all, which may become visible without another walk.
+    #[cfg(feature = "occlusion-culling")]
+    found_backdrop_blur: bool,
 }
 
 impl PartialRenderingState {
@@ -1630,7 +2085,13 @@ impl PartialRenderingState {
         &self,
         renderer: T,
     ) -> PartialRenderer<'_, T> {
-        PartialRenderer::new(&self.partial_cache, DirtyRegion::default(), renderer)
+        PartialRenderer::new(
+            &self.partial_cache,
+            DirtyRegion::default(),
+            renderer,
+            #[cfg(feature = "occlusion-culling")]
+            &self.last_full_walk,
+        )
     }
 
     /// Compute the correct partial rendering region based on the components to be drawn, the bounding rectangles of
@@ -1658,6 +2119,8 @@ impl PartialRenderingState {
                 })
                 .collect(),
             has_backdrop_blur: false,
+            #[cfg(feature = "occlusion-culling")]
+            found_backdrop_blur: false,
         };
         let window = self.partial_cache.borrow().window;
         let needs_full_walk =
@@ -1697,6 +2160,8 @@ impl PartialRenderingState {
             self.structure_tracker.replace(Some(structure_tracker));
             self.last_full_walk.replace(Some(FullWalkKey {
                 has_backdrop_blur: !partial_renderer.backdrop_blurs.is_empty(),
+                #[cfg(feature = "occlusion-culling")]
+                found_backdrop_blur: partial_renderer.culling.found_backdrop_blur.get(),
                 ..key
             }));
         }
@@ -1737,6 +2202,9 @@ impl PartialRenderingState {
             None => region_to_repaint.clone(),
         }
         .intersection(screen_region);
+
+        #[cfg(feature = "occlusion-culling")]
+        self.partial_cache.borrow_mut().occluders.start_frame(&partial_renderer.dirty_region);
 
         region_to_repaint
     }
