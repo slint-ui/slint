@@ -1271,7 +1271,8 @@ impl WindowInner {
             .find(|w| w.component().is_some_and(|c| ItemTreeRc::ptr_eq(&c, item_tree)))
     }
 
-    /// Use this to make a binding re-evaluate when a sub-window opens or closes.
+    /// Use this to make a binding re-evaluate when a sub-window opens, closes or moves
+    /// within the window.
     /// Read it before [`Self::sub_windows()`]; only changes are meaningful, not the value.
     pub fn sub_windows_generation(&self) -> u32 {
         self.pinned_fields.as_ref().project_ref().sub_windows_generation.get()
@@ -2503,6 +2504,9 @@ impl WindowInner {
                         (old_popup_region, new_region_clipped)
                     });
                 window.position.set(new_popup_region.origin);
+                if new_popup_region.origin != old_location {
+                    self.bump_sub_windows_generation();
+                }
 
                 self.window_adapter().request_redraw();
 
