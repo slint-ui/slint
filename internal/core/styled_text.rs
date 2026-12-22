@@ -64,7 +64,7 @@ impl StyledText {
         let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<_, &[Paragraph]>(
             markdown,
             &[],
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         );
 
         if errors.is_empty() {
@@ -261,7 +261,7 @@ pub fn parse_markdown(
         let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated(
             _format_string,
             &paragraph_slices,
-            &mut |index, _| {
+            &mut |index, _, _| {
                 _images
                     .get(index)
                     .filter(|image| !matches!((*image).into(), &crate::graphics::ImageInner::None))

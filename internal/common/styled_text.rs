@@ -439,11 +439,12 @@ fn unsupported_event_name(event: &pulldown_cmark::Event<'_>) -> String {
 /// Parses `format_string` into paragraphs.
 ///
 /// An image shows its alt text.
-/// `load_image` is called once per image, in source order, with its index and its source.
+/// `load_image` is called once per image, in source order, with its index, its source
+/// and its byte range in `format_string`.
 pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
     format_string: &str,
     args: &[S],
-    load_image: &mut dyn FnMut(usize, &str) -> Option<I>,
+    load_image: &mut dyn FnMut(usize, &str, Range<usize>) -> Option<I>,
 ) -> (Vec<StyledTextParagraph<I>>, Vec<StyledTextParseError>) {
     use StyledTextParseErrorKind as E;
 
@@ -514,7 +515,7 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                     let start = paragraph.text.len();
                     paragraph.text.push_str(&image.alt);
                     let range = start..paragraph.text.len();
-                    let loaded = load_image(image_count, &src);
+                    let loaded = load_image(image_count, &src, event_range.clone());
                     image_count += 1;
                     paragraph.images.push(InlineImage { range, image: loaded });
                 }
@@ -905,7 +906,7 @@ fn parse_text<S: AsRef<[StyledTextParagraph]>>(
     format_string: &str,
     args: &[S],
 ) -> (Vec<StyledTextParagraph>, Vec<StyledTextParseError>) {
-    parse_interpolated(format_string, args, &mut |_, _| None)
+    parse_interpolated(format_string, args, &mut |_, _, _| None)
 }
 
 #[cfg(all(feature = "markdown", test))]
@@ -1516,7 +1517,7 @@ mod image_tests {
     /// Parses with a loader that returns the image index, and gives the sources it saw.
     fn parse_images(markdown: &str, args: &[&[Paragraph]]) -> (Vec<Paragraph>, Vec<String>) {
         let mut sources = Vec::new();
-        let (paragraphs, errors) = parse_interpolated(markdown, args, &mut |index, src| {
+        let (paragraphs, errors) = parse_interpolated(markdown, args, &mut |index, src, _| {
             sources.push(src.into());
             Some(index)
         });
@@ -1638,7 +1639,7 @@ mod image_tests {
     /// An image that does not load still shows its alt text.
     fn failed_load_keeps_the_alt_text() {
         let (paragraphs, errors) =
-            parse_interpolated::<usize, &[Paragraph]>("![alt](x.png)", &[], &mut |_, _| None);
+            parse_interpolated::<usize, &[Paragraph]>("![alt](x.png)", &[], &mut |_, _, _| None);
         assert!(errors.is_empty());
         assert_eq!(paragraphs[0].text, "alt");
         assert_eq!(paragraphs[0].images, [InlineImage { range: 0..3, image: None }]);
@@ -1693,7 +1694,7 @@ mod image_tests {
         let (_, errors) = parse_interpolated::<usize, &[Paragraph]>(
             r#"a <img src="x.png">"#,
             &[],
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         );
         assert_eq!(errors[0].to_string(), "HTML tag <img> is not supported");
     }
@@ -1737,7 +1738,7 @@ mod image_tests {
         args: &[&[Paragraph]],
     ) -> (String, Vec<(Range<usize>, String)>, Vec<String>, Vec<String>) {
         let mut sources = Vec::new();
-        let (paragraphs, errors) = parse_interpolated(markdown, args, &mut |index, src| {
+        let (paragraphs, errors) = parse_interpolated(markdown, args, &mut |index, src, _| {
             sources.push(String::from(src));
             Some(index)
         });
@@ -1816,5 +1817,17 @@ mod image_tests {
             parse_all(&format!("![{placeholder}&#xE541;](x) {placeholder}"), &[&one, &two]);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(text, format!("one{placeholder} two"));
+    }
+
+    /// The range of an image reaches the loader, where the compiler reports on it.
+    #[test]
+    fn loader_gets_the_image_range() {
+        let markdown = "a ![b ![c](nested.png)](d.png \"t\")\n\n> ![e][ref]\n\n[ref]: f.png";
+        let mut images = Vec::new();
+        parse_interpolated::<(), &[StyledTextParagraph]>(markdown, &[], &mut |_, _, range| {
+            images.push(&markdown[range]);
+            None
+        });
+        assert_eq!(images, ["![b ![c](nested.png)](d.png \"t\")", "![e][ref]"]);
     }
 }
