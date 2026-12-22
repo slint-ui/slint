@@ -3150,6 +3150,10 @@ impl WindowInner {
                 let _ = adapter.set_visible(false);
                 // Released after this function returns, together with `adapter`.
                 let _component = popup_window.strong_component_ref.take();
+                let _overlays = popup_window.overlays.take();
+                popup_window
+                    .overlays_generation
+                    .set(popup_window.overlays_generation.get().wrapping_add(1));
                 role
             }
         };
@@ -3257,6 +3261,7 @@ impl WindowInner {
     ///
     /// The item tree must have a `Window` root and use this window's adapter.
     /// Overlays don't participate in input, focus, popup closing, or accessibility.
+    /// Closing a native popup removes the overlays of its window.
     pub fn add_overlay(&self, component: &ItemTreeRc) -> Result<(), PlatformError> {
         let mut overlay_window_adapter = None;
         ItemTreeRc::borrow_pin(component)
