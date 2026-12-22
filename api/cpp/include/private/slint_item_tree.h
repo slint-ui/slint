@@ -34,6 +34,14 @@ constexpr inline ItemTreeNode make_dyn_node(std::uint32_t offset, std::uint32_t 
                                                            parent_index } };
 }
 
+/// Returns true if the node at `index` is an item without children.
+inline bool is_leaf_item(const cbindgen_private::Slice<ItemTreeNode> item_tree_array,
+                         std::intptr_t index)
+{
+    return index >= 0 && item_tree_array.ptr[index].tag == ItemTreeNode::Tag::Item
+            && item_tree_array.ptr[index].item.children_count == 0;
+}
+
 inline ItemRef get_item_ref(ItemTreeRef item_tree,
                             const cbindgen_private::Slice<ItemTreeNode> item_tree_array,
                             const private_api::ItemArray item_array, int index)

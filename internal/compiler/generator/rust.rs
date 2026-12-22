@@ -2932,6 +2932,9 @@ fn generate_item_tree_body(
         fn visit_children_item(self: ::core::pin::Pin<&Self>, index: isize, order: sp::TraversalOrder, visitor: sp::ItemVisitorRefMut<'_>)
             -> sp::VisitChildrenResult
         {
+            if sp::is_leaf_item(Self::item_tree(), index) {
+                return sp::VisitChildrenResult::CONTINUE;
+            }
             #z_sorted_visit_body
         }
 

@@ -1547,6 +1547,15 @@ fn visit_child_at_index(
     }
 }
 
+/// Returns true if the node at `index` is an item without children.
+///
+/// `index` is the one passed to `visit_children_item`, so -1 is never a leaf.
+pub fn is_leaf_item(item_tree_array: &[ItemTreeNode], index: isize) -> bool {
+    usize::try_from(index).is_ok_and(|index| {
+        matches!(item_tree_array[index], ItemTreeNode::Item { children_count: 0, .. })
+    })
+}
+
 /// Visit the children within an array of ItemTreeNode
 ///
 /// The dynamic visitor is called for the dynamic nodes, its signature is
