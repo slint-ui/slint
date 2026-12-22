@@ -1,10 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { Properties } from "../../../properties.slint";
 import { Style, Metrics, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorFieldLabel, InspectorSection } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
 import { InspectorContext } from "../context.slint";
+import { InspectorBindingGuard } from "../components/binding-guard.slint";
 
 export component InspectorLayoutAlignmentSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
@@ -23,14 +25,19 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
                 horizontal-stretch: 0;
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: Properties.editor-property-value-data("flex-direction").is-expression;
+                property-name: "flex-direction";
                 accessible-name: @tr("Flex Direction");
-                value: InspectorEnumOptions.option-label("flex-direction", "row", InspectorEnumOptions.flex-direction-options);
-                selected-index: InspectorEnumOptions.option-index("flex-direction", "row", InspectorEnumOptions.flex-direction-options);
-                options: InspectorEnumOptions.flex-direction-options;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("flex-direction", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Flex Direction");
+                    value: InspectorEnumOptions.option-label("flex-direction", "row", InspectorEnumOptions.flex-direction-options);
+                    selected-index: InspectorEnumOptions.option-index("flex-direction", "row", InspectorEnumOptions.flex-direction-options);
+                    options: InspectorEnumOptions.flex-direction-options;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("flex-direction", text);
+                    }
                 }
             }
 
@@ -44,14 +51,19 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
                 horizontal-stretch: 0;
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: Properties.editor-property-value-data("alignment").is-expression;
+                property-name: "alignment";
                 accessible-name: @tr("Layout Alignment");
-                value: InspectorEnumOptions.option-label("alignment", root.default-alignment, InspectorEnumOptions.layout-alignment-options);
-                selected-index: InspectorEnumOptions.option-index("alignment", root.default-alignment, InspectorEnumOptions.layout-alignment-options);
-                options: InspectorEnumOptions.layout-alignment-options;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("alignment", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Layout Alignment");
+                    value: InspectorEnumOptions.option-label("alignment", root.default-alignment, InspectorEnumOptions.layout-alignment-options);
+                    selected-index: InspectorEnumOptions.option-index("alignment", root.default-alignment, InspectorEnumOptions.layout-alignment-options);
+                    options: InspectorEnumOptions.layout-alignment-options;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("alignment", text);
+                    }
                 }
             }
 
@@ -65,14 +77,19 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
                 horizontal-stretch: 0;
             }
 
-            InspectorComboBox {
-                commit-key: InspectorContext.inspector-key;
+            InspectorBindingGuard {
+                bound: Properties.editor-property-value-data("cross-axis-line-alignment").is-expression;
+                property-name: "cross-axis-line-alignment";
                 accessible-name: @tr("Cross Axis Line Alignment");
-                value: InspectorEnumOptions.option-label("cross-axis-line-alignment", "stretch", InspectorEnumOptions.layout-alignment-options);
-                selected-index: InspectorEnumOptions.option-index("cross-axis-line-alignment", "stretch", InspectorEnumOptions.layout-alignment-options);
-                options: InspectorEnumOptions.layout-alignment-options;
-                accepted(text) => {
-                    return text != "" && InspectorContext.commit-enum("cross-axis-line-alignment", text);
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Cross Axis Line Alignment");
+                    value: InspectorEnumOptions.option-label("cross-axis-line-alignment", "stretch", InspectorEnumOptions.layout-alignment-options);
+                    selected-index: InspectorEnumOptions.option-index("cross-axis-line-alignment", "stretch", InspectorEnumOptions.layout-alignment-options);
+                    options: InspectorEnumOptions.layout-alignment-options;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("cross-axis-line-alignment", text);
+                    }
                 }
             }
 

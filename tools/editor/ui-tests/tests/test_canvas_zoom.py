@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore getpixel AZERTY
 
@@ -476,13 +476,7 @@ def test_zoomed_radius_and_rotation(
             expected = replace_once(
                 baseline,
                 b"        border-radius: 12px;",
-                (
-                    f"        border-bottom-left-radius: {radius}px;\n"
-                    f"        border-bottom-right-radius: {radius}px;\n"
-                    "        border-radius: 12px;\n"
-                    f"        border-top-left-radius: {radius}px;\n"
-                    f"        border-top-right-radius: {radius}px;"
-                ).encode(),
+                f"        border-radius: {radius}px;".encode(),
             )
         else:
             handle = element(window, "Rectangle rotate top-left")

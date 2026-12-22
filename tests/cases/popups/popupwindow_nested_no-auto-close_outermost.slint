@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // A press closes the popups opened from a no-auto-close popup,
 // both for a press in the main window and in the no-auto-close popup.
@@ -72,12 +72,12 @@ assert!(std::rc::Rc::ptr_eq(&open[0], &outer));
 
 ```rust
 // Non-native popups, shown inside the main window.
-use slint_testing::{PopupWindowLocation, WindowInner};
+use slint_testing::WindowInner;
 
 fn open_popups(window: &slint::Window) -> usize {
-    let popups = WindowInner::from_pub(window).active_popups();
+    let popups = WindowInner::from_pub(window).sub_windows();
     assert!(
-        popups.iter().all(|p| matches!(p.location, PopupWindowLocation::ChildWindow(_))),
+        popups.iter().all(|p| p.embedded_position().is_some()),
         "the popups should be shown inside the main window"
     );
     popups.len()

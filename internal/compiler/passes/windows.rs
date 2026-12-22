@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore elemrc
 //! Make sure that the top level element of the component is always a Window
@@ -81,9 +81,12 @@ pub fn ensure_window(
         inline_depth: 0,
         is_legacy_syntax: false,
         slot_target: None,
+        from_rejected_slot_assignment: false,
         slot_default: None,
         empty_slot_assignments: Vec::new(),
-        typed_slot_interface: None,
+        is_typed_slot: false,
+        slot_collection: false,
+        slot_expansion: None,
         forwarded_slots: Vec::new(),
     };
     let new_root = new_root.make_rc();

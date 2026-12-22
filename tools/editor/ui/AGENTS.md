@@ -8,6 +8,7 @@
 - Keep editor-wide globals, such as `api.slint`, `app-state.slint`, and `canvas-view.slint`, at the `ui/` root.
 - Keep `components/` for primitives that read no editor state.
 - Keep `components/inspector/` for simple inspector fields; some read `Properties` or `Api` to commit their own edits.
+  Follow [Property Classification and Editor Selection](../AGENTS.md#property-classification-and-editor-selection) when adding or changing inspector fields.
 - Put any other part that reads `Api`, `Properties`, a session, or `InspectorContext` in a view.
 - Give each view, `components/`, and `components/inspector/` an `index.slint` that exports what other folders use.
   Import from another folder through its `index.slint`; import from your own folder by file.

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Icons } from "../../icons/index.slint";
 import { Style, Metrics, Typography, Colors, Theme, DialogStyle } from "../../style.slint";
@@ -20,6 +20,7 @@ export component FileActionPopup inherits PopupWindow {
     close-policy: no-auto-close;
 
     FloatingSurface {
+        in-popup: true;
         border-width: Metrics.border-width;
         border-color: root.style.border;
         border-radius: Metrics.radius-large;

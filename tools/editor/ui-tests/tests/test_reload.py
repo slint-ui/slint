@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import time
 from pathlib import Path
@@ -94,6 +94,7 @@ def test_rapid_root_writes_show_newest_revision(
         assert_editor_stable(editor, window, handle, size)
 
 
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_imported_dependency_reload(
     editor_binary: Path,
     editor_environment: dict[str, str],
@@ -126,7 +127,7 @@ def test_imported_dependency_reload(
         expect(instance).to_be_selected()
         assert_editor_stable(editor, window, handle, size)
 
-        imported_file.write_text(
-            'export component Foo inherits Text { text: "Inherited text"; }\n'
-        )
+        expected = b'export component Foo inherits Text { text: "Inherited text"; }\n'
+        imported_file.write_bytes(expected)
+        snapshot.wait_for_applied(expected, "foo.slint")
         wait_for_field(window, "Text content", "Inherited text")

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Delegate the rendering to vello, through
 //! [`i_slint_renderer_anyrender::VelloRenderer`].
@@ -61,23 +61,18 @@ impl WinitCompatibleRenderer for WinitVelloRenderer {
 
     fn resume(
         &self,
-        active_event_loop: &ActiveEventLoop,
+        active_event_loop: &dyn ActiveEventLoop,
         window_attributes: winit::window::WindowAttributes,
         _window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         let transparent = window_attributes.transparent;
 
-        let winit_window = Arc::new(active_event_loop.create_window(window_attributes).map_err(
-            |winit_os_error| {
-                PlatformError::from(format!(
-                    "Error creating native window for vello rendering: {winit_os_error}"
-                ))
-            },
-        )?);
+        let winit_window = super::create_window(active_event_loop, window_attributes, "vello")?;
 
-        let size = winit_window.inner_size();
+        let size = winit_window.surface_size();
         self.renderer.resume_window(
-            winit_window.clone(),
+            // The renderer keeps a sized handle, so wrap the unsized one.
+            Arc::new(winit_window.clone()),
             size.width.max(1),
             size.height.max(1),
             transparent,

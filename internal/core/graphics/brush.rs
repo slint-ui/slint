@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*!
 This module contains brush related types for the run-time library.
@@ -1501,6 +1501,7 @@ fn test_resolve_transparent_brush() {
 
 #[test]
 fn test_resolve_borrows_canonical_stops() {
+    use core::assert_matches;
     // Already canonical stops are borrowed from the brush, not copied.
     let brush = Brush::LinearGradient(LinearGradientBrush::new(
         90.,
@@ -1514,7 +1515,7 @@ fn test_resolve_borrows_canonical_stops() {
     else {
         panic!("expected a resolved linear gradient");
     };
-    assert!(matches!(gradient.stops, Cow::Borrowed(_)));
+    assert_matches!(gradient.stops, Cow::Borrowed(_));
     assert_eq!(gradient.stops.len(), 2);
 }
 

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This pass lowers `ComponentContainer`s.
 //!
@@ -54,7 +54,7 @@ fn diagnose_component_container(element: &ElementRc, diag: &mut BuildDiagnostics
     {
         if Rc::ptr_eq(&cip.parent, element) {
             diag.push_error(
-                format!("{} cannot appear in a ComponentContainer", slot_error_subject(name)),
+                format!("{} cannot appear in a ComponentContainer", cip.node.error_subject(name)),
                 &*element.borrow(),
             );
         }

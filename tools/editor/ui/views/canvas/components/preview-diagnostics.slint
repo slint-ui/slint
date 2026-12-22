@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Icons, DiagnosticBadge } from "../../../icons/index.slint";
 import { Api } from "../../../api.slint";
@@ -79,7 +79,11 @@ export component PreviewDiagnostics inherits Rectangle {
                 if !root.empty: HorizontalLayout {
                     spacing: Metrics.space-regular;
                     cross-axis-alignment: center;
-                    if Diagnostics.can-undo-change && Api.undo-enabled: Button {
+                    if Api.restore-enabled: Button {
+                        text: @tr("Restore Last Successful Compilation");
+                        clicked => { Api.request-restore(); }
+                    }
+                    if Api.undo-enabled: Button {
                         max-width: self.preferred-width;
                         text: @tr("Undo change");
                         primary: true;

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Runtime side of the `ShowPopupWindow` / `ClosePopupWindow` /
 //! `SetupMenuBar` / `ShowPopupMenu` builtins: build the popup `Instance`,
@@ -69,7 +69,7 @@ pub(crate) fn show_popup_window(ctx: &mut EvalContext, arguments: &[Expression])
     );
     // The window of the declaring component, so a popup opened from a native popup
     // is registered with that popup's window, as in the generated code.
-    // A non-native popup has no adapter of its own, so `window_adapter_or_default`
+    // An embedded popup has no adapter of its own, so `window_adapter_or_default`
     // takes the nearest ancestor's adapter instead of creating a new headless one.
     let Some(adapter) = owner
         .root

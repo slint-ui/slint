@@ -1,9 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore bidi
 
-use super::shaping::paragraph_ranges;
+use super::shaping::{create_text_paragraphs, paragraph_content_widths, paragraph_ranges};
 use super::*;
 
 fn paragraphs(text: &str) -> Vec<&str> {
@@ -41,18 +41,29 @@ fn layout_text_with_builder(
     layout_text_in_context(&mut test_font_context(), text, &builder, options)
 }
 
+fn plain_source(
+    text: &str,
+    builder: &super::shaping::LayoutWithoutLineBreaksBuilder,
+) -> TextSource {
+    TextSource::new(PlainOrStyledText::Plain(text.into()), builder.clone(), Color::default())
+}
+
+fn markdown_source(
+    markdown: &str,
+    builder: &super::shaping::LayoutWithoutLineBreaksBuilder,
+) -> TextSource {
+    let text = crate::styled_text::StyledText::from_markdown(markdown).unwrap();
+    TextSource::new(PlainOrStyledText::Styled(text), builder.clone(), Color::default())
+}
+
 fn layout_text_in_context(
     font_ctx: &mut FontContext,
     text: &str,
     builder: &super::shaping::LayoutWithoutLineBreaksBuilder,
     options: LayoutOptions,
 ) -> Layout {
-    let paragraphs = create_text_paragraphs(
-        builder,
-        font_ctx,
-        PlainOrStyledText::Plain(text.into()),
-        Color::default(),
-    );
+    let source = plain_source(text, builder);
+    let paragraphs = create_text_paragraphs(&source, font_ctx, None);
     layout(builder, font_ctx, paragraphs, ScaleFactor::new(1.0), options, None)
 }
 
@@ -69,16 +80,11 @@ fn styled_text_across_a_line_break_shapes() {
     // The shaper slices the text with the spans it is given, so a span that starts inside a
     // character panics there (#13548). The style opens at byte 5 of the first paragraph, which
     // in the second one falls inside its third character.
-    let text = crate::styled_text::StyledText::from_markdown(
+    let source = markdown_source(
         "\u{44f}\u{44f} **a\n\u{44f}\u{44f}\u{44f}**",
-    )
-    .unwrap();
-    let paragraphs = create_text_paragraphs(
         &super::shaping::plain_builder_for_tests(),
-        &mut test_font_context(),
-        PlainOrStyledText::Styled(text),
-        Color::default(),
     );
+    let paragraphs = create_text_paragraphs(&source, &mut test_font_context(), None);
     assert_eq!(paragraphs.len(), 2);
 }
 
@@ -341,7 +347,12 @@ fn elided_line(
     );
     let paragraph = &layout.paragraphs[0];
     let line = paragraph.layout.lines().next().unwrap();
-    let elision = layout.line_elision(&line, paragraph.layout.is_rtl(), force_elision);
+    let elision = layout.line_elision(
+        &line,
+        paragraph.layout.is_rtl(),
+        force_elision,
+        paragraph.x(layout.quote_step),
+    );
     let x_range = |glyph: parley::layout::Glyph| (glyph.x, glyph.x + glyph.advance);
     line.items()
         .filter_map(|item| match item {
@@ -509,4 +520,274 @@ fn test_control_glyphs() {
         .flat_map(|run| run.glyphs().map(|glyph| glyph.id == 0).collect::<Vec<_>>())
         .collect::<Vec<_>>();
     assert_eq!(missing_glyphs, paragraph.control_glyphs(&line));
+}
+
+#[test]
+fn reshaping_reuses_unchanged_paragraphs() {
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let source = plain_source("one\ntwo\r\nthree\nfour", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let options =
+        || LayoutOptions { max_width: Some(LogicalLength::new(50.)), ..Default::default() };
+    let laid_out =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let (paragraphs, _) = laid_out.dismantle();
+
+    let edited = "one\nthe second paragraph\n\nthree\nfour";
+    let previous = Some((paragraphs, source));
+    let source = plain_source(edited, &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, previous);
+    let reused: Vec<bool> = paragraphs.iter().map(|p| p.broken_for.is_some()).collect();
+    assert_eq!(reused, [true, false, false, true, true]);
+    let texts: Vec<&str> = paragraphs.iter().map(|p| &edited[p.range.clone()]).collect();
+    assert_eq!(texts, ["one", "the second paragraph", "", "three", "four"]);
+
+    let relaid =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let fresh = layout_text_with_builder(edited, builder.clone(), options());
+    let ys = |layout: &Layout| layout.paragraphs.iter().map(|p| p.y).collect::<Vec<_>>();
+    assert_eq!(ys(&relaid), ys(&fresh));
+    assert_eq!((relaid.max_width, relaid.height), (fresh.max_width, fresh.height));
+
+    // Nothing is reused from paragraphs shaped differently.
+    let (paragraphs, _) = relaid.dismantle();
+    let previous = Some((paragraphs, source));
+    let source = plain_source(edited, &super::shaping::plain_builder_for_tests());
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, previous);
+    assert!(paragraphs.iter().all(|p| p.broken_for.is_none()));
+}
+
+#[test]
+fn reshaping_reuses_unchanged_styled_paragraphs() {
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let source = markdown_source("one\\\n**two**\\\n`three`\\\nfour", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let options = LayoutOptions::default;
+    let laid_out =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let (paragraphs, _) = laid_out.dismantle();
+
+    // The second paragraph has the same text in another style.
+    let previous = Some((paragraphs, source));
+    let source = markdown_source("one\\\n*two*\\\nnew\\\n`three`\\\nfour", &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, previous);
+    let reused: Vec<bool> = paragraphs.iter().map(|p| p.broken_for.is_some()).collect();
+    assert_eq!(reused, [true, false, false, true, true]);
+    let ranges: Vec<_> = paragraphs.iter().map(|p| p.range.clone()).collect();
+    assert_eq!(ranges, [0..3, 4..7, 8..11, 12..17, 18..22]);
+
+    // Nothing is reused for another link color.
+    let laid_out =
+        layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.0), options(), None);
+    let (paragraphs, _) = laid_out.dismantle();
+    let text = crate::styled_text::StyledText::from_markdown("one").unwrap();
+    let recolored = TextSource::new(
+        PlainOrStyledText::Styled(text),
+        builder.clone(),
+        Color::from_rgb_u8(255, 0, 0),
+    );
+    let paragraphs = create_text_paragraphs(&recolored, &mut font_ctx, Some((paragraphs, source)));
+    assert!(paragraphs.iter().all(|p| p.broken_for.is_none()));
+}
+
+#[test]
+fn measuring_content_widths_reuses_unchanged_paragraphs() {
+    let builder = super::shaping::wrap_builder_for_tests();
+    let mut font_ctx = test_font_context();
+    let source = plain_source("one\ntwo words\nthree", &builder);
+    let measured = paragraph_content_widths(&source, &mut font_ctx, None);
+    // Widths that measuring can't yield tell the reused paragraphs.
+    let reused = parley::ContentWidths { min: -1., max: -1. };
+    let previous = Some((measured.iter().map(|_| reused).collect(), source));
+
+    let edited = plain_source("one\ntwo longer words\nand\nthree", &builder);
+    let widths = paragraph_content_widths(&edited, &mut font_ctx, previous);
+    let fresh = paragraph_content_widths(&edited, &mut font_ctx, None);
+    let maxes = |widths: &[parley::ContentWidths]| widths.iter().map(|w| w.max).collect::<Vec<_>>();
+    assert_eq!(maxes(&widths), [-1., fresh[1].max, fresh[2].max, -1.]);
+}
+
+fn layout_markdown_with_builder(
+    markdown: &str,
+    builder: super::shaping::LayoutWithoutLineBreaksBuilder,
+    options: LayoutOptions,
+) -> Layout {
+    let mut font_ctx = test_font_context();
+    let source = markdown_source(markdown, &builder);
+    let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+    let scale_factor = builder.scale_factor;
+    layout(&builder, &mut font_ctx, paragraphs, scale_factor, options, None)
+}
+
+fn layout_markdown(markdown: &str, options: LayoutOptions) -> Layout {
+    layout_markdown_with_builder(markdown, super::shaping::wrap_builder_for_tests(), options)
+}
+
+const QUOTED_TEXT: &str = "> The quick brown fox jumps over the lazy dog again and again";
+
+fn quote_step(scale_factor: f32) -> f32 {
+    (DEFAULT_FONT_SIZE.get() * scale_factor * super::shaping::QUOTE_INDENT_EM).round()
+}
+
+#[test]
+fn quote_paragraph_x_per_depth() {
+    let layout = layout_markdown("a\n\n> b\n>> c", LayoutOptions::default());
+    let xs: Vec<f32> = layout.paragraphs.iter().map(|p| p.x(layout.quote_step).get()).collect();
+    assert_eq!(xs, [0.0, quote_step(1.0), 2.0 * quote_step(1.0)]);
+
+    let builder = super::shaping::LayoutWithoutLineBreaksBuilder::new(
+        None,
+        None,
+        TextWrap::WordWrap,
+        None,
+        ScaleFactor::new(2.0),
+    );
+    let layout = layout_markdown_with_builder("> b", builder, LayoutOptions::default());
+    assert_eq!(layout.paragraphs[0].x(layout.quote_step).get(), quote_step(2.0));
+}
+
+#[test]
+fn quote_wraps_within_reduced_width() {
+    let max_width = LogicalLength::new(150.);
+    let options = || LayoutOptions { max_width: Some(max_width), ..LayoutOptions::default() };
+    let quoted = layout_markdown(QUOTED_TEXT, options());
+    let plain = layout_markdown(&QUOTED_TEXT[2..], options());
+
+    let paragraph = &quoted.paragraphs[0];
+    for line in paragraph.layout.lines() {
+        let metrics = line.metrics();
+        let right =
+            paragraph.x(quoted.quote_step).get() + metrics.inline_min_coord + metrics.advance
+                - metrics.hanging_advance;
+        assert!(right <= max_width.get() + 0.5, "line ends at {right}");
+    }
+    assert!(paragraph.layout.lines().len() >= plain.paragraphs[0].layout.lines().len());
+}
+
+#[test]
+fn quote_indent_counts_toward_max_width() {
+    let builder = super::shaping::plain_builder_for_tests;
+    let quoted = layout_markdown_with_builder("> word", builder(), LayoutOptions::default());
+    let plain = layout_markdown_with_builder("word", builder(), LayoutOptions::default());
+    assert_eq!(quoted.max_width.get(), plain.max_width.get() + quote_step(1.0));
+}
+
+#[test]
+fn link_hit_test_respects_quote_indent() {
+    let layout = layout_markdown("> [link](u)", LayoutOptions::default());
+    let paragraph = &layout.paragraphs[0];
+    let y = paragraph.y.get() + paragraph.layout.height() / 2.;
+    assert_eq!(link_in_layout(&layout, PhysicalPoint::new(1., y)), None);
+    assert_eq!(
+        link_in_layout(&layout, PhysicalPoint::new(paragraph.x(layout.quote_step).get() + 2., y))
+            .as_deref(),
+        Some("u")
+    );
+}
+
+#[test]
+fn selection_and_cursor_respect_quote_indent() {
+    let layout = layout_markdown("> quoted", LayoutOptions::default());
+    let paragraph = &layout.paragraphs[0];
+    let x = paragraph.x(layout.quote_step);
+    let start = paragraph.range.start;
+    let y = paragraph.y.get() + paragraph.layout.height() / 2.;
+
+    let everything = PhysicalLength::new(f32::NEG_INFINITY)..PhysicalLength::new(f32::INFINITY);
+    let spans = layout.selection_geometry(start..paragraph.range.end, &everything, f32::round);
+    assert_eq!(spans.0[0].x().start, x.get());
+
+    assert_eq!(layout.byte_offset_from_point(PhysicalPoint::new(x.get() + 1., y)).0, start);
+    let cursor = layout.cursor_rect_for_byte_offset(
+        start,
+        crate::items::TextCursorAffinity::default(),
+        PhysicalLength::new(1.),
+    );
+    assert_eq!(cursor.origin.x, x.get());
+}
+
+#[test]
+fn elision_in_quote_respects_indent() {
+    let max_width = LogicalLength::new(100.);
+    let options = LayoutOptions {
+        max_width: Some(max_width),
+        text_overflow: TextOverflow::Elide,
+        ..LayoutOptions::default()
+    };
+    let layout = layout_markdown_with_builder(
+        QUOTED_TEXT,
+        super::shaping::plain_builder_for_tests(),
+        options,
+    );
+    let paragraph = &layout.paragraphs[0];
+    let x = paragraph.x(layout.quote_step);
+    let line = paragraph.layout.lines().next().unwrap();
+    let elision = layout.line_elision(&line, paragraph.layout.is_rtl(), false, x).unwrap();
+    let mut elided = false;
+    let runs = line.items().filter_map(|item| match item {
+        parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+        _ => None,
+    });
+    for (run_index, run) in runs.enumerate() {
+        let Some((ellipsis, ..)) = elision.ellipsis_for_run(run_index) else { continue };
+        elided = true;
+        let kept_end = elision.glyphs(&run).last().map_or(0., |glyph| glyph.x + glyph.advance);
+        assert!(kept_end + ellipsis.advance <= (max_width.get() - x.get()) + 0.5);
+    }
+    assert!(elided);
+}
+
+fn drawn_line_indices(layout: &Layout, band: &Range<PhysicalLength>, last: usize) -> Vec<usize> {
+    let paragraph = &layout.paragraphs[0];
+    paragraph
+        .drawn_lines(layout, layout.y_offset + paragraph.y, band, last)
+        .map(|(index, _)| index)
+        .collect()
+}
+
+#[test]
+fn drawn_lines_follow_visible_band() {
+    let options =
+        LayoutOptions { max_width: Some(LogicalLength::new(150.)), ..LayoutOptions::default() };
+    let layout = layout_markdown(QUOTED_TEXT, options);
+    let line_count = layout.paragraphs[0].layout.lines().len();
+    assert!(line_count >= 3);
+    let last = line_count - 1;
+    let everything = PhysicalLength::new(f32::MIN)..PhysicalLength::new(f32::MAX);
+    assert_eq!(drawn_line_indices(&layout, &everything, last), (0..line_count).collect::<Vec<_>>());
+
+    let far_below = PhysicalLength::new(10_000.)..PhysicalLength::new(20_000.);
+    assert_eq!(drawn_line_indices(&layout, &far_below, last), Vec::<usize>::new());
+}
+
+#[test]
+fn drawn_lines_stop_at_max_lines_cut() {
+    let options = LayoutOptions {
+        max_width: Some(LogicalLength::new(150.)),
+        max_lines: Some(2),
+        ..LayoutOptions::default()
+    };
+    let layout = layout_markdown(QUOTED_TEXT, options);
+    let cut = layout.visible_extent().unwrap();
+    assert_eq!((cut.last_paragraph, cut.last_line), (0, 1));
+    let everything = PhysicalLength::new(f32::MIN)..PhysicalLength::new(f32::MAX);
+    assert_eq!(drawn_line_indices(&layout, &everything, cut.last_line), [0, 1]);
+}
+
+#[test]
+fn drawn_lines_skip_lines_clipped_off_the_top() {
+    let options = LayoutOptions {
+        max_width: Some(LogicalLength::new(150.)),
+        max_height: Some(LogicalLength::new(20.)),
+        vertical_align: TextVerticalAlignment::Bottom,
+        text_overflow: TextOverflow::Elide,
+        ..LayoutOptions::default()
+    };
+    let layout = layout_markdown(QUOTED_TEXT, options);
+    let last = layout.visible_extent().unwrap().last_line;
+    assert!(last >= 2);
+    let everything = PhysicalLength::new(f32::MIN)..PhysicalLength::new(f32::MAX);
+    assert_eq!(drawn_line_indices(&layout, &everything, last), [last]);
 }

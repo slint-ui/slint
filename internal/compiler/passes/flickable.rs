@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Flickable pass
 //!
@@ -10,6 +10,7 @@
 //! This pass must be called before the materialize_fake_properties as it going to be generate
 //! binding reference to fake properties
 
+use crate::diagnostics::Spanned;
 use crate::element_type::ElementType;
 use crate::expression_tree::{BindingExpression, Expression, NamedReference};
 use crate::expression_types::{MinMaxOp, Orientation, Unit};
@@ -189,7 +190,7 @@ fn fixup_geometry(flickable_elem: &ElementRc) {
     // counting the others can reveal binding loops in existing code.
     let is_mergeable = |x: &&ElementRc| {
         let x = x.borrow();
-        if x.edition() >= Some(SlintEdition::V1_19) {
+        if x.edition_from(SlintEdition::V1_19) {
             is_layout(&x.base_type) && x.repeated.as_ref().is_none_or(|r| r.is_listview.is_none())
         } else {
             // `is_layout` as before #13592: a component inheriting a layout was already lowered to `Empty`

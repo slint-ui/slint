@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import json
 from contextlib import contextmanager
@@ -132,26 +132,7 @@ def project_displays(source: Path) -> list[dict]:
     return manifest["metadata"]["visual-editor"]["canvas-presets"]
 
 
-def test_personal_desktop_without_project_file_has_fixed_orientation(
-    open_project, editor_environment: dict[str, str], display_source: Path
-) -> None:
-    write_editor_settings(editor_environment, personal_displays=[])
-    with open_project(display_source) as window:
-        expect_canvas_size(window, 1280, 720)
-        open_displays(window)
-        expect_display_names(window, PERSONAL, DEFAULT_NAMES)
-        expect(element(window, "Add project display")).to_be_enabled(False)
-        select_display(window, PERSONAL, "Desktop")
-        assert not display_source.with_name("slint-project.json").exists()
-        expect_canvas_size(window, 1280, 720)
-        for label in ["Portrait", "Landscape"]:
-            button = element(window, label, role=AccessibleRole.Button)
-            expect(button).to_be_enabled(False)
-            assert button.accessible_description == "Not supported for Desktop"
-            button.single_click(PointerEventButton.Left)
-            expect_canvas_size(window, 1280, 720)
-
-
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_color_scheme_changes_canvas_without_changing_files(
     open_project, tmp_path: Path
 ) -> None:
@@ -228,7 +209,7 @@ def test_project_size_restores_shared_dimensions(
 
 
 def display_data(name: str, width: int, height: int) -> dict:
-    return {"name": name, "width": width, "height": height, "rotatable": False}
+    return {"name": name, "width": width, "height": height}
 
 
 def open_displays_with_keyboard(window: Window) -> Element:

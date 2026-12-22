@@ -1,20 +1,25 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// cSpell: ignore ANMF IDAT
 
 use crate::EmbedResourcesKind;
 use crate::diagnostics::BuildDiagnostics;
 use crate::embedded_resources::*;
 use crate::expression_tree::Expression;
-use crate::expression_types::ImageReference;
+use crate::expression_types::{ImageHeader, ImageReference};
 use crate::object_tree::*;
 use crate::source_path::SourcePath;
 #[cfg(feature = "renderer-software")]
-use i_slint_common::pre_rendered::{IntRect, IntSize, StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{
+    IntRect, IntSize, StaticTexture, TexturePixelFormat, unpremultiply,
+};
 #[cfg(feature = "renderer-software")]
 use image::GenericImageView;
 use smol_str::SmolStr;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::io::SeekFrom;
 use typed_index_collections::TiVec;
 use url::Url;
 
@@ -29,6 +34,7 @@ pub async fn embed_images(
     doc: &Document,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
+    bgra_textures: bool,
     resource_url_mapper: &Option<crate::ResourceUrlMapper>,
     font_collection: Option<&SharedFontCollection>,
     diag: &mut BuildDiagnostics,
@@ -79,6 +85,7 @@ pub async fn embed_images(
                 &mut resource_ids,
                 embed_files,
                 scale_factor,
+                bgra_textures,
                 diag,
                 font_collection,
             )
@@ -86,13 +93,57 @@ pub async fn embed_images(
     }
 }
 
+/// Reads the header of each image file, so that const propagation can use its size.
+///
+/// A resource mapper may replace a file with another resource.
+pub fn read_image_headers(
+    doc: &Document,
+    config: &crate::CompilerConfiguration,
+    diag: &BuildDiagnostics,
+) {
+    if config.resource_url_mapper.is_some() || diag.is_slint_sc() {
+        return;
+    }
+    let mut resource_ids = ResourceIds::default();
+    doc.visit_all_used_components(|component| {
+        visit_all_expressions(component, |e, _| {
+            e.visit_recursive_mut(&mut |e| {
+                if let Expression::ImageReference {
+                    resource_ref: ImageReference::Source { path, header },
+                    ..
+                } = e
+                {
+                    *header = resource_ids.image_header(path);
+                }
+            })
+        });
+    });
+}
+
 /// The resources already embedded, so that each is embedded once.
 #[derive(Default)]
 struct ResourceIds {
     by_path: HashMap<SourcePath, EmbeddedResourcesIdx>,
     by_data_uri: HashMap<SmolStr, EmbeddedResourcesIdx>,
+    headers: HashMap<SourcePath, Option<ImageHeader>>,
     #[cfg(feature = "renderer-software")]
     animated: std::collections::HashSet<EmbeddedResourcesIdx>,
+}
+
+impl ResourceIds {
+    /// Returns [`image_header`] of the file at `path`, read once per path.
+    fn image_header(&mut self, path: &SourcePath) -> Option<ImageHeader> {
+        *self.headers.entry(path.clone()).or_insert_with(|| {
+            let extension = path.extension().unwrap_or_default();
+            match path {
+                SourcePath::File(native) => {
+                    let file = std::fs::File::open(native).ok()?;
+                    image_header(std::io::BufReader::new(file), extension)
+                }
+                _ => image_header(std::io::Cursor::new(path.read().ok()?), extension),
+            }
+        })
+    }
 }
 
 #[cfg(feature = "renderer-software")]
@@ -118,7 +169,7 @@ impl ResourceIds {
 /// already-embedded references) returns `None` and is left untouched.
 fn reference_mapper_url(resource_ref: &ImageReference) -> Option<Url> {
     match resource_ref {
-        ImageReference::Source(path) => path.to_url(),
+        ImageReference::Source { path, .. } => path.to_url(),
         _ => None,
     }
 }
@@ -140,6 +191,7 @@ fn embed_images_from_expression(
     resource_ids: &mut ResourceIds,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
+    bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     font_collection: Option<&SharedFontCollection>,
 ) {
@@ -170,6 +222,7 @@ fn embed_images_from_expression(
                         data,
                         embed_files,
                         scale_factor,
+                        bgra_textures,
                         diag,
                         source_location,
                         font_collection,
@@ -177,7 +230,10 @@ fn embed_images_from_expression(
                     *resource_ref = image_ref;
                 }
             }
-            ImageReference::Source(path) => {
+            ImageReference::Source { path, header } => {
+                if let Some(header) = header {
+                    resource_ids.headers.entry(path.clone()).or_insert(Some(*header));
+                }
                 let is_builtin = path.is_builtin();
                 // Slint SC rejected URL references when resolving @image-url(),
                 // so only paths are left to embed there.
@@ -192,6 +248,7 @@ fn embed_images_from_expression(
                         embed_files,
                         path,
                         scale_factor,
+                        bgra_textures,
                         diag,
                         source_location,
                         font_collection,
@@ -215,6 +272,7 @@ fn embed_images_from_expression(
             resource_ids,
             embed_files,
             scale_factor,
+            bgra_textures,
             diag,
             font_collection,
         )
@@ -227,6 +285,7 @@ fn embed_image(
     embed_files: EmbedResourcesKind,
     path: &SourcePath,
     _scale_factor: f32,
+    _bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
@@ -245,7 +304,11 @@ fn embed_image(
             EmbeddedResourcesKind::StaticPixels { .. } => {
                 ImageReference::EmbeddedTexture { resource_id }
             }
-            _ => ImageReference::EmbeddedData { resource_id, extension: extension() },
+            _ => ImageReference::EmbeddedData {
+                resource_id,
+                extension: extension(),
+                header: resource_ids.image_header(path),
+            },
         };
     }
 
@@ -299,6 +362,7 @@ fn embed_image(
                     img,
                     source_format,
                     original_size,
+                    _bgra_textures,
                 )));
                 if animated {
                     resource_ids.animated.insert(resource_id);
@@ -314,7 +378,123 @@ fn embed_image(
     }
 
     let resource_id = push(EmbeddedResourcesKind::FileData);
-    ImageReference::EmbeddedData { resource_id, extension: extension() }
+    let header = resource_ids.image_header(path);
+    ImageReference::EmbeddedData { resource_id, extension: extension(), header }
+}
+
+/// Returns the header of a PNG, JPEG, GIF, or WebP image whose file `extension` names its format.
+fn image_header(
+    mut reader: impl std::io::BufRead + std::io::Seek,
+    extension: &str,
+) -> Option<ImageHeader> {
+    use imagesize::ImageType;
+    let image_type = imagesize::reader_type(&mut reader).ok()?;
+    let extensions: &[&str] = match image_type {
+        ImageType::Png => &["png"],
+        ImageType::Jpeg => &["jpg", "jpeg"],
+        ImageType::Gif => &["gif"],
+        ImageType::Webp => &["webp"],
+        _ => return None,
+    };
+    if !extensions.iter().any(|known| known.eq_ignore_ascii_case(extension)) {
+        return None;
+    }
+    // The size is read from where the type detection leaves the reader.
+    let size = image_type.reader_size(&mut reader).ok()?;
+    let animated = match image_type {
+        ImageType::Png => is_animated_png(&mut reader),
+        ImageType::Gif => is_animated_gif(&mut reader),
+        ImageType::Webp => is_animated_webp(&mut reader),
+        _ => Ok(false),
+    };
+    Some(ImageHeader {
+        width: size.width.try_into().ok()?,
+        height: size.height.try_into().ok()?,
+        animated: animated.unwrap_or(false),
+    })
+}
+
+/// Returns whether a PNG's APNG animation control chunk, which precedes the pixels,
+/// counts more than one frame.
+fn is_animated_png(reader: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<bool> {
+    reader.seek(SeekFrom::Start(8))?;
+    loop {
+        let mut chunk = [0; 8];
+        reader.read_exact(&mut chunk)?;
+        let [length @ .., _, _, _, _] = chunk;
+        match &chunk[4..] {
+            b"acTL" => return Ok(read_array(reader).map(u32::from_be_bytes)? > 1),
+            b"IDAT" => return Ok(false),
+            // The chunk's data, then its CRC.
+            _ => reader.seek_relative(i64::from(u32::from_be_bytes(length)) + 4)?,
+        }
+    }
+}
+
+/// Returns whether a GIF has more than one image.
+fn is_animated_gif(reader: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<bool> {
+    fn skip_color_table(reader: &mut impl std::io::Seek, flags: u8) -> std::io::Result<()> {
+        if flags & 0x80 != 0 {
+            reader.seek_relative(3 << ((flags & 7) + 1))?;
+        }
+        Ok(())
+    }
+    fn skip_sub_blocks(reader: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<()> {
+        loop {
+            match read_array(reader)? {
+                [0] => return Ok(()),
+                [length] => reader.seek_relative(length.into())?,
+            }
+        }
+    }
+    reader.seek(SeekFrom::Start(0))?;
+    let screen: [u8; 13] = read_array(reader)?;
+    skip_color_table(reader, screen[10])?;
+    let mut images = 0;
+    loop {
+        match read_array(reader)? {
+            // An extension: its label, then its data.
+            [0x21] => {
+                read_array::<1>(reader)?;
+            }
+            [0x2C] => {
+                images += 1;
+                if images == 2 {
+                    return Ok(true);
+                }
+                let descriptor: [u8; 9] = read_array(reader)?;
+                skip_color_table(reader, descriptor[8])?;
+                // The LZW minimum code size, then the pixels.
+                read_array::<1>(reader)?;
+            }
+            _ => return Ok(false),
+        }
+        skip_sub_blocks(reader)?;
+    }
+}
+
+/// Returns whether a WebP image has more than one animation frame.
+fn is_animated_webp(reader: &mut (impl std::io::Read + std::io::Seek)) -> std::io::Result<bool> {
+    reader.seek(SeekFrom::Start(12))?;
+    let mut frames = 0;
+    while let Ok(chunk) = read_array::<8>(reader) {
+        if &chunk[..4] == b"ANMF" {
+            frames += 1;
+            if frames == 2 {
+                return Ok(true);
+            }
+        }
+        let length = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        // Chunks are padded to an even length.
+        reader.seek_relative(i64::from(length) + i64::from(length % 2))?;
+    }
+    Ok(false)
+}
+
+fn read_array<const N: usize>(reader: &mut impl std::io::Read) -> std::io::Result<[u8; N]> {
+    let mut array = [0; N];
+    reader.read_exact(&mut array)?;
+    Ok(array)
 }
 
 #[cfg(feature = "renderer-software")]
@@ -337,6 +517,7 @@ fn generate_texture(
     image: image::RgbaImage,
     source_format: SourceFormat,
     original_size: IntSize,
+    bgra: bool,
 ) -> Texture {
     // Analyze each pixels
     let mut top = 0;
@@ -434,6 +615,7 @@ fn generate_texture(
             (TexturePixelFormat::AlphaMap, u32::from_be_bytes([0xff, r, g, b]))
         }
         _ if is_opaque => (TexturePixelFormat::Rgb, 0),
+        _ if bgra => (TexturePixelFormat::Bgra, 0),
         _ => (TexturePixelFormat::RgbaPremultiplied, 0),
     };
 
@@ -486,6 +668,16 @@ fn convert_image(
                     .chain(std::iter::once(a as u8))
             })
             .collect(),
+        (SourceFormat::Rgba, TexturePixelFormat::Bgra) => {
+            i.pixels().flat_map(|(_, _, p)| [p[2], p[1], p[0], p[3]]).collect()
+        }
+        (SourceFormat::RgbaPremultiplied, TexturePixelFormat::Bgra) => i
+            .pixels()
+            .flat_map(|(_, _, p)| {
+                let [r, g, b, a] = unpremultiply(p.0);
+                [b, g, r, a]
+            })
+            .collect(),
         (_, TexturePixelFormat::AlphaMap) => i.pixels().map(|(_, _, p)| p[3]).collect(),
         (_, format) => unreachable!("the compiler doesn't produce {format:?} textures"),
     }
@@ -497,19 +689,22 @@ enum SourceFormat {
     Rgba,
 }
 
-/// usvg renders SVG `<text>` against its own font database. The compiler has no
-/// `SlintContext`, so resolve those fonts against the collection shared with
-/// `embed_glyphs` (system fonts plus imported fonts) through the shared bridge.
+/// Parses an SVG, resolving `<text>` fonts through the shared bridge.
+/// The compiler has no `SlintContext`, so it queries the collection shared with
+/// `embed_glyphs` (system fonts plus imported fonts).
 #[cfg(feature = "renderer-software")]
-fn svg_font_options(
+fn parse_svg(
+    data: &[u8],
     font_collection: Option<&SharedFontCollection>,
-) -> resvg::usvg::Options<'static> {
+) -> Result<resvg::usvg::Tree, resvg::usvg::Error> {
     use i_slint_common::sharedfontique::svg as svg_fonts;
+    use resvg::usvg;
 
-    let Some(font_collection) = font_collection.cloned() else {
-        return resvg::usvg::Options::default();
+    let options = usvg::Options::default();
+    let Some(font_collection) = font_collection else {
+        return usvg::Tree::from_data(data, &options, &usvg::Resolvers::default());
     };
-    svg_fonts::options(move |families, attributes, require_char| {
+    let font_resolver = svg_fonts::FontResolver::new(|families, attributes, require_char| {
         let mut fonts = font_collection.lock().ok()?;
         let collection = &mut fonts.collection;
         svg_fonts::query_font(
@@ -519,7 +714,9 @@ fn svg_font_options(
             attributes,
             require_char,
         )
-    })
+    });
+    let resolvers = usvg::Resolvers { font: &font_resolver, ..Default::default() };
+    usvg::Tree::from_data(data, &options, &resolvers)
 }
 
 #[cfg(feature = "renderer-software")]
@@ -529,13 +726,13 @@ fn load_image_from_bytes(
     scale_factor: f32,
     font_collection: Option<&SharedFontCollection>,
 ) -> image::ImageResult<(image::RgbaImage, SourceFormat, IntSize)> {
-    use resvg::{tiny_skia, usvg};
+    use resvg::tiny_skia;
 
     let is_svg = matches!(extension, Some("svg") | Some("svgz"));
 
     if is_svg {
         let tree = {
-            usvg::Tree::from_data(data, &svg_font_options(font_collection)).map_err(|e| {
+            parse_svg(data, font_collection).map_err(|e| {
                 image::ImageError::Decoding(image::error::DecodingError::new(
                     image::error::ImageFormatHint::Name("svg".into()),
                     e,
@@ -636,6 +833,7 @@ fn embed_data_uri(
     data_uri: &str,
     _embed_files: EmbedResourcesKind,
     _scale_factor: f32,
+    _bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
@@ -649,8 +847,9 @@ fn embed_data_uri(
             EmbeddedResourcesKind::TextureData { .. } => {
                 ImageReference::EmbeddedTexture { resource_id }
             }
-            EmbeddedResourcesKind::DataUriPayload(_, ext) => {
-                ImageReference::EmbeddedData { resource_id, extension: ext.clone() }
+            EmbeddedResourcesKind::DataUriPayload(data, ext) => {
+                let header = image_header(std::io::Cursor::new(data), ext);
+                ImageReference::EmbeddedData { resource_id, extension: ext.clone(), header }
             }
             _ => ImageReference::None,
         };
@@ -687,6 +886,7 @@ fn embed_data_uri(
                     img,
                     source_format,
                     original_size,
+                    _bgra_textures,
                 )));
                 if animated {
                     resource_ids.animated.insert(resource_id);
@@ -701,7 +901,37 @@ fn embed_data_uri(
         }
     }
 
+    let header = image_header(std::io::Cursor::new(&decoded_data), &extension);
     let resource_id = push(EmbeddedResourcesKind::DataUriPayload(decoded_data, extension.clone()));
 
-    ImageReference::EmbeddedData { resource_id, extension }
+    ImageReference::EmbeddedData { resource_id, extension, header }
+}
+
+#[cfg(all(test, feature = "renderer-software"))]
+mod tests {
+    use super::*;
+
+    fn convert(source_format: SourceFormat, pixel: [u8; 4], format: TexturePixelFormat) -> Vec<u8> {
+        let image = image::RgbaImage::from_raw(1, 1, pixel.to_vec()).unwrap();
+        convert_image(image, source_format, format, IntRect::new((0, 0).into(), (1, 1).into()))
+    }
+
+    #[test]
+    fn rgba_to_bgra_swaps_red_and_blue() {
+        assert_eq!(
+            convert(SourceFormat::Rgba, [10, 20, 30, 128], TexturePixelFormat::Bgra),
+            [30, 20, 10, 128]
+        );
+    }
+
+    #[test]
+    fn premultiplied_to_bgra_is_straight_alpha() {
+        let premultiplied = [16, 32, 64, 128];
+        let [r, g, b, a] = unpremultiply(premultiplied);
+        assert!(r > premultiplied[0] && g > premultiplied[1] && b > premultiplied[2]);
+        assert_eq!(
+            convert(SourceFormat::RgbaPremultiplied, premultiplied, TexturePixelFormat::Bgra),
+            [b, g, r, a]
+        );
+    }
 }

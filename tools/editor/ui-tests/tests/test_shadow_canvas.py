@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore tobytes
 
@@ -33,6 +33,7 @@ from ui_driver import (
     query,
     screenshot,
     select_outline_row,
+    undo_shortcut,
 )
 
 
@@ -83,7 +84,7 @@ def open_shadow(window, family):
 
 def move_shadow_panel(window, family):
     panel = element(window, id="InspectorShadowPicker::panel")
-    files = element(window, "Files")
+    files = element(window, "Files", role=slint_testing.AccessibleRole.Tree)
     start = center(element(window, f"Move {family.title} picker"))
     end = offset_position(
         start,
@@ -1057,51 +1058,58 @@ def test_small_shadow_handles_remain_individually_draggable(
             assert before not in changed.splitlines()
 
 
-def test_shadow_picker_does_not_undo_a_stale_preview(
+def move_shadow_handle(window, handle, dx, dy):
+    start = center(element(window, f"Shadow {handle} handle"))
+    gesture(window, start, offset_position(start, dx, dy, 0))
+
+
+def focus_shadow_picker(window, family):
+    point = center(element(window, f"Move {family.title} picker"))
+    gesture(window, point, point)
+
+
+def break_shadow_source(window, source, contents):
+    source.write_bytes(contents + b"\nthis is invalid Slint\n")
+    element(window, "Stale preview", role=slint_testing.AccessibleRole.Region)
+
+
+def increase_shadow_blur(window, family, source):
+    move_shadow_handle(window, "blur", 0, 8 if family.name == "inner" else -8)
+    return source.replace(
+        f"{family.prefix}blur: 32px".encode(),
+        f"{family.prefix}blur: 48px".encode(),
+    )
+
+
+def test_shadow_picker_undo_recovers_from_a_compile_error(
     shadow_family, editor_binary, editor_environment, shadow_scene, tmp_path
 ):
-    baseline = shadow_scene.read_bytes()
     snapshot = SourceSnapshot.capture(tmp_path)
+    baseline = shadow_scene.read_bytes()
     with launch_editor(editor_binary, editor_environment, shadow_scene) as editor:
-        wait_for_source(shadow_scene, baseline)
         window = first_window(editor)
+        wait_for_source(shadow_scene, baseline)
         open_shadow(window, shadow_family)
         move_shadow_panel(window, shadow_family)
-        start = center(element(window, "Shadow offset handle"))
-        gesture(window, start, offset_position(start, 20, 12, 0))
+        move_shadow_handle(window, "offset", 20, 12)
         changed = wait_for_source_change(shadow_scene, baseline)
-        point = center(element(window, f"Move {shadow_family.title} picker"))
-        gesture(window, point, point)
-        broken = changed + b"\nthis is invalid Slint\n"
-        shadow_scene.write_bytes(broken)
-        element(window, "Stale preview", role=slint_testing.AccessibleRole.Region)
-        broken_snapshot = SourceSnapshot.capture(tmp_path)
-        press_shortcut(window, keys.Control, "z")
-        broken_snapshot.assert_unchanged()
-        shadow_scene.write_bytes(changed)
+        focus_shadow_picker(window, shadow_family)
+
+        break_shadow_source(window, shadow_scene, changed)
+        undo_shortcut(window)
         snapshot.wait_for_applied(changed)
-        start = center(element(window, "Shadow blur handle"))
-        gesture(
-            window,
-            start,
-            offset_position(start, 0, 8 if shadow_family.name == "inner" else -8, 0),
-        )
-        edited = changed.replace(
-            f"{shadow_family.prefix}blur: 32px".encode(),
-            f"{shadow_family.prefix}blur: 48px".encode(),
-        )
+        expect(query(window, "Stale preview")).to_be_hidden()
+
+        edited = increase_shadow_blur(window, shadow_family, changed)
         snapshot.wait_for_applied(edited)
-        point = center(element(window, f"Move {shadow_family.title} picker"))
-        gesture(window, point, point)
-        press_shortcut(window, keys.Control, "z")
+        focus_shadow_picker(window, shadow_family)
+        undo_shortcut(window)
         snapshot.wait_for_applied(changed)
 
 
-@pytest.mark.parametrize(
-    "expression,expected", [(None, "16"), ("root.shadow-blur", "28")]
-)
+@pytest.mark.parametrize("expression,expected", [(None, "16"), ("20px + 8px", "28")])
 @pytest.mark.parametrize("outcome", ["commit", "cancel"])
-def test_shadow_blur_uses_inspector_defaults_and_resolved_bindings(
+def test_shadow_blur_uses_inspector_defaults_and_numeric_constants(
     shadow_family,
     editor_binary,
     editor_environment,
@@ -1116,10 +1124,6 @@ def test_shadow_blur_uses_inspector_defaults_and_resolved_bindings(
         b""
         if expression is None
         else f"        {shadow_family.prefix}blur: {expression};\n".encode(),
-    )
-    baseline = baseline.replace(
-        b"    shadow-card :=",
-        b"    in property <length> shadow-blur: 28px;\n    shadow-card :=",
     )
     shadow_scene.write_bytes(baseline)
     snapshot = SourceSnapshot.capture(tmp_path)

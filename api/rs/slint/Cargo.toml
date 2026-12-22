@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 [package]
 name = "slint"
@@ -307,8 +307,8 @@ unstable-wgpu-31 = [
   "dep:wgpu-31",
 ]
 
-## Expose [winit](https://crates.io/crates/winit) based APIs in the winit backend, based on winit version 0.30.x.
-unstable-winit-030 = ["backend-winit", "dep:i-slint-backend-winit", "i-slint-backend-selector/unstable-winit-030"]
+## Expose [winit](https://crates.io/crates/winit) based APIs in the winit backend, based on winit version 0.31.x.
+unstable-winit-031 = ["backend-winit", "dep:i-slint-backend-winit", "i-slint-backend-selector/unstable-winit-031"]
 
 ## Enable support for exposing [libinput](https://docs.rs/input/latest/input/index.html) related APIs in the LinuxKMS backend.
 unstable-libinput-09 = ["i-slint-backend-selector/unstable-libinput-09"]
@@ -355,7 +355,7 @@ serde = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "net", "io-util"] }
 async-compat = { version = "0.2.4" }
 bytemuck = { workspace = true }
-i-slint-renderer-software = { path = "../../../internal/renderers/software", features = ["testing", "owned-pre-rendered-resources"] }
+i-slint-renderer-software = { path = "../../../internal/renderers/software" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # this line is there to add the "enable" feature by default, but only on linux
@@ -380,7 +380,7 @@ features = [
   "raw-window-handle-06",
   "unstable-wgpu-30",
   "unstable-wgpu-31",
-  "unstable-winit-030",
+  "unstable-winit-031",
   "unstable-libinput-09",
   "unstable-fontique-013",
 ]
