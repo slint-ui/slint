@@ -397,7 +397,8 @@ fn lower_element_layout(
     };
     let prev_base = std::mem::replace(&mut elem.base_type, new_base);
     let fill_parent = !is_dialog_layout;
-    elem.default_fill_parent = (fill_parent, fill_parent);
+    elem.default_fill_parent.0 |= fill_parent;
+    elem.default_fill_parent.1 |= fill_parent;
     // Create fake properties for the layout properties
     // like alignment, spacing, spacing-horizontal, spacing-vertical
     for (p, ty) in prev_base.property_list() {
