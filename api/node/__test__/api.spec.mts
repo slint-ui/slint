@@ -604,13 +604,15 @@ test("StyledText.fromMarkdown throws on unsupported HTML tag", () => {
 test("StyledText.fromMarkdown throws on unsupported markdown syntax", () => {
     let thrownError: any;
     try {
-        StyledText.fromMarkdown("![alt](image.png)");
+        StyledText.fromMarkdown("---");
     } catch (error) {
         thrownError = error;
     }
     expect(thrownError).toBeDefined();
     expect(thrownError).toBeInstanceOf(Error);
-    expect(thrownError.message).toBe("Markdown images are not supported");
+    expect(thrownError.message).toBe(
+        "Markdown horizontal rules are not supported",
+    );
 });
 
 test("StyledText.fromMarkdown throws on invalid color", () => {

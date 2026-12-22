@@ -214,6 +214,7 @@ class StyledText:
     def from_markdown(markdown: str) -> StyledText:
         r"""
         Parses Markdown and returns a StyledText object.
+        An image shows its alt text.
 
         Raises:
             ValueError: If the Markdown contains unsupported syntax.

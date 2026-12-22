@@ -52,10 +52,13 @@ impl StyledText {
     }
 
     /// Parses markdown into styled text.
+    ///
+    /// An image shows its alt text, and no file is read.
     pub fn from_markdown(markdown: &str) -> Result<Self, StyledTextFromMarkdownError> {
         let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
+            (),
             &[i_slint_common::styled_text::StyledTextParagraph],
-        >(markdown, &[]);
+        >(markdown, &[], &mut |_, _| None);
 
         if errors.is_empty() {
             Ok(Self { paragraphs: paragraphs.as_slice().into() })
@@ -244,8 +247,11 @@ pub fn parse_markdown(_format_string: &str, _args: &[StyledText]) -> StyledText 
             .map(|styled_text| styled_text.paragraphs.as_slice())
             .collect::<alloc::vec::Vec<_>>();
 
-        let (paragraphs, errors) =
-            i_slint_common::styled_text::parse_interpolated(_format_string, &paragraph_slices);
+        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated(
+            _format_string,
+            &paragraph_slices,
+            &mut |_, _| None,
+        );
 
         for e in &errors {
             crate::debug_log!("@markdown: {e}");
@@ -304,5 +310,27 @@ mod tests {
         assert_eq!(clamp_byte_offset(&text, 5), 8);
         let text = StyledText::from_markdown("> a").unwrap();
         assert_eq!(get_raw_text(&text), "> a");
+    }
+
+    /// An image in Markdown shows its alt text, whether `from_markdown` or `parse_markdown` parses it.
+    #[test]
+    fn markdown_image_shows_its_alt_text() {
+        let text = StyledText::from_markdown("a ![alt *text*](x.png \"title\") b").unwrap();
+        assert_eq!(get_raw_text(&text), "a alt text b");
+        let text = StyledText::from_markdown("![alt]()").unwrap();
+        assert_eq!(get_raw_text(&text), "alt");
+        let text = parse_markdown("![alt](x.png)", &[]);
+        assert_eq!(get_raw_text(&text), "alt");
+    }
+
+    /// Parsing Markdown loads no image, so every image entry is empty.
+    #[test]
+    fn markdown_images_are_not_loaded() {
+        let text = StyledText::from_markdown("![a](x.png) b ![](y.png)\n\n![c]()").unwrap();
+        let images =
+            text.paragraphs.iter().flat_map(|p| p.images.iter()).collect::<alloc::vec::Vec<_>>();
+        assert_eq!(images.len(), 3);
+        assert!(images.iter().all(|image| image.image.is_none()));
+        assert_eq!(text.paragraphs[0].images[0].range, 0..1);
     }
 }

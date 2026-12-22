@@ -37,9 +37,21 @@ enum ListItemType {
     Unordered,
 }
 
+/// A Markdown image in a paragraph.
+/// The paragraph text holds its alt text, which shows in place of the image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlineImage<I> {
+    /// The alt text of the image, as a range of the paragraph text
+    pub range: Range<usize>,
+    /// The loaded image, or `None` when the image is not loaded
+    pub image: Option<I>,
+}
+
 /// A section of styled text, split up by a linebreak
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct StyledTextParagraph {
+///
+/// `I` is the type of a loaded image.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StyledTextParagraph<I = ()> {
     /// The raw paragraph text
     pub text: String,
     /// Formatting styles and spans
@@ -48,6 +60,20 @@ pub struct StyledTextParagraph {
     pub links: Vec<(Range<usize>, String)>,
     /// Number of enclosing block quotes, capped at `u8::MAX`
     pub quote_depth: u8,
+    /// Markdown images, in source order
+    pub images: Vec<InlineImage<I>>,
+}
+
+impl<I> Default for StyledTextParagraph<I> {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            formatting: Vec::new(),
+            links: Vec::new(),
+            quote_depth: 0,
+            images: Vec::new(),
+        }
+    }
 }
 
 /// Error returned by markdown styled text parsing
@@ -137,7 +163,7 @@ pub fn invalid_color_value(error: &StyledTextParseError) -> Option<&str> {
 }
 
 #[cfg(feature = "markdown")]
-pub fn paragraph_from_plain_text(text: String) -> StyledTextParagraph {
+pub fn paragraph_from_plain_text<I>(text: String) -> StyledTextParagraph<I> {
     StyledTextParagraph { text, ..Default::default() }
 }
 
@@ -162,11 +188,11 @@ pub fn url_scheme(src: &str) -> Option<&str> {
 pub const LIST_BULLETS: [char; 3] = ['•', '◦', '▪'];
 
 #[cfg(feature = "markdown")]
-fn begin_paragraph(
+fn begin_paragraph<I>(
     indentation: u32,
     quote_depth: u8,
     list_item_type: Option<ListItemType>,
-) -> StyledTextParagraph {
+) -> StyledTextParagraph<I> {
     let mut text = String::with_capacity(indentation as usize * 4);
     for _ in 0..indentation {
         text.push_str("    ");
@@ -183,7 +209,10 @@ fn begin_paragraph(
 }
 
 #[cfg(feature = "markdown")]
-fn append_paragraph(target: &mut StyledTextParagraph, source: &StyledTextParagraph) {
+fn append_paragraph<I: Clone>(
+    target: &mut StyledTextParagraph<I>,
+    source: &StyledTextParagraph<I>,
+) {
     let offset = target.text.len();
     target.text.push_str(&source.text);
     target.formatting.extend(source.formatting.iter().cloned().map(|mut f| {
@@ -196,11 +225,16 @@ fn append_paragraph(target: &mut StyledTextParagraph, source: &StyledTextParagra
         range.end += offset;
         (range, link)
     }));
+    target.images.extend(source.images.iter().cloned().map(|mut image| {
+        image.range.start += offset;
+        image.range.end += offset;
+        image
+    }));
 }
 
 #[cfg(feature = "markdown")]
-fn substitute<S: AsRef<[StyledTextParagraph]>>(
-    paragraph: &mut StyledTextParagraph,
+fn substitute<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
+    paragraph: &mut StyledTextParagraph<I>,
     string: &str,
     args: &[S],
     arg_index: &mut usize,
@@ -241,7 +275,7 @@ fn substitute<S: AsRef<[StyledTextParagraph]>>(
 }
 
 #[cfg(feature = "markdown")]
-fn substitute_in_string<S: AsRef<[StyledTextParagraph]>>(
+fn substitute_in_string<I, S: AsRef<[StyledTextParagraph<I>]>>(
     string: &str,
     args: &[S],
     arg_index: &mut usize,
@@ -286,8 +320,24 @@ fn substitute_in_string<S: AsRef<[StyledTextParagraph]>>(
 type OpenSpan = (Style, usize, Vec<(usize, Range<usize>)>);
 
 #[cfg(feature = "markdown")]
-fn push_span(
-    paragraph: &mut StyledTextParagraph,
+fn count_placeholders(string: &str) -> usize {
+    string.matches(MARKDOWN_INTERPOLATION_PLACEHOLDER).count()
+}
+
+#[cfg(feature = "markdown")]
+/// An image whose alt text is being collected.
+struct OpenImage {
+    src: String,
+    alt: String,
+    /// The format string before this offset has taken its placeholders into `arg_index`
+    counted_to: usize,
+    /// Tags opened inside the alt text and not closed yet
+    depth: usize,
+}
+
+#[cfg(feature = "markdown")]
+fn push_span<I>(
+    paragraph: &mut StyledTextParagraph<I>,
     range: Range<usize>,
     style: Style,
     url: Option<String>,
@@ -304,11 +354,11 @@ fn push_span(
 /// A style the paragraphs are inside of covers text in both of them, and a range only addresses
 /// one paragraph's text, so every open style is cut in two here (#13548). The piece that starts
 /// in `new_paragraph` starts after whatever indentation or bullet it already holds.
-fn start_paragraph(
-    paragraphs: &mut Vec<StyledTextParagraph>,
-    current_paragraph: &mut Option<StyledTextParagraph>,
+fn start_paragraph<I>(
+    paragraphs: &mut Vec<StyledTextParagraph<I>>,
+    current_paragraph: &mut Option<StyledTextParagraph<I>>,
     style_stack: &mut [OpenSpan],
-    new_paragraph: StyledTextParagraph,
+    new_paragraph: StyledTextParagraph<I>,
 ) {
     let offset = new_paragraph.text.len();
     let Some(paragraph) = current_paragraph.replace(new_paragraph) else { return };
@@ -323,9 +373,9 @@ fn start_paragraph(
 
 #[cfg(feature = "markdown")]
 /// Records the pieces an open style left in earlier paragraphs, and its last one in `paragraph`.
-fn close_span(
-    paragraphs: &mut [StyledTextParagraph],
-    paragraph: &mut StyledTextParagraph,
+fn close_span<I>(
+    paragraphs: &mut [StyledTextParagraph<I>],
+    paragraph: &mut StyledTextParagraph<I>,
     pieces: Vec<(usize, Range<usize>)>,
     last: Range<usize>,
     style: Style,
@@ -339,12 +389,12 @@ fn close_span(
 }
 
 #[cfg(feature = "markdown")]
-fn get_or_create_paragraph<'a>(
-    current_paragraph: &'a mut Option<StyledTextParagraph>,
+fn get_or_create_paragraph<'a, I>(
+    current_paragraph: &'a mut Option<StyledTextParagraph<I>>,
     quote_depth: u8,
     errors: &mut Vec<StyledTextParseError>,
     event_range: &Range<usize>,
-) -> &'a mut StyledTextParagraph {
+) -> &'a mut StyledTextParagraph<I> {
     use StyledTextParseErrorKind as E;
     if current_paragraph.is_none() {
         errors.push(StyledTextParseError::new(E::ParagraphNotStarted, event_range.clone()));
@@ -358,7 +408,6 @@ fn unsupported_tag_name(tag: &pulldown_cmark::Tag<'_>) -> String {
     use pulldown_cmark::Tag::*;
     match tag {
         Heading { .. } => "headings",
-        Image { .. } => "images",
         CodeBlock(_) => "code blocks",
         Table(_) => "tables",
         HtmlBlock => "HTML blocks",
@@ -387,10 +436,15 @@ fn unsupported_event_name(event: &pulldown_cmark::Event<'_>) -> String {
 }
 
 #[cfg(feature = "markdown")]
-pub fn parse_interpolated<S: AsRef<[StyledTextParagraph]>>(
+/// Parses `format_string` into paragraphs.
+///
+/// An image shows its alt text.
+/// `load_image` is called once per image, in source order, with its index and its source.
+pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
     format_string: &str,
     args: &[S],
-) -> (Vec<StyledTextParagraph>, Vec<StyledTextParseError>) {
+    load_image: &mut dyn FnMut(usize, &str) -> Option<I>,
+) -> (Vec<StyledTextParagraph<I>>, Vec<StyledTextParseError>) {
     use StyledTextParseErrorKind as E;
 
     let parser = pulldown_cmark::Parser::new_ext(
@@ -412,12 +466,62 @@ pub fn parse_interpolated<S: AsRef<[StyledTextParagraph]>>(
     let mut quote_nesting: usize = 0;
     let mut after_item_marker = false;
 
-    let mut current_paragraph: Option<StyledTextParagraph> = None;
+    let mut image_count = 0;
+    let mut open_image: Option<OpenImage> = None;
+    let mut current_paragraph: Option<StyledTextParagraph<I>> = None;
 
     for (event, event_range) in parser.into_offset_iter() {
         let indentation = list_state_stack.len().saturating_sub(1) as _;
         let quote_depth = quote_nesting.min(u8::MAX.into()) as u8;
         let follows_item_marker = core::mem::take(&mut after_item_marker);
+
+        if let Some(image) = &mut open_image {
+            match event {
+                pulldown_cmark::Event::Text(text) | pulldown_cmark::Event::Code(text) => {
+                    if format_string[event_range.clone()]
+                        .contains(MARKDOWN_INTERPOLATION_PLACEHOLDER)
+                    {
+                        arg_index +=
+                            count_placeholders(&format_string[image.counted_to..event_range.start]);
+                        image.counted_to = event_range.end;
+                        image.alt.push_str(&substitute_in_string(
+                            &text,
+                            args,
+                            &mut arg_index,
+                            &mut errors,
+                            &event_range,
+                        ));
+                    } else {
+                        image.alt.push_str(&text);
+                    }
+                }
+                pulldown_cmark::Event::SoftBreak | pulldown_cmark::Event::HardBreak => {
+                    image.alt.push(' ');
+                }
+                pulldown_cmark::Event::Start(_) => image.depth += 1,
+                pulldown_cmark::Event::End(_) if image.depth > 0 => image.depth -= 1,
+                pulldown_cmark::Event::End(_) => {
+                    let image = open_image.take().unwrap();
+                    arg_index +=
+                        count_placeholders(&format_string[image.counted_to..event_range.end]);
+                    let src = image.src;
+                    let paragraph = get_or_create_paragraph(
+                        &mut current_paragraph,
+                        quote_depth,
+                        &mut errors,
+                        &event_range,
+                    );
+                    let start = paragraph.text.len();
+                    paragraph.text.push_str(&image.alt);
+                    let range = start..paragraph.text.len();
+                    let loaded = load_image(image_count, &src);
+                    image_count += 1;
+                    paragraph.images.push(InlineImage { range, image: loaded });
+                }
+                _ => {}
+            }
+            continue;
+        }
 
         match event {
             pulldown_cmark::Event::SoftBreak | pulldown_cmark::Event::HardBreak => {
@@ -481,6 +585,15 @@ pub fn parse_interpolated<S: AsRef<[StyledTextParagraph]>>(
                     }
                     pulldown_cmark::Tag::List(index) => {
                         list_state_stack.push(index);
+                        continue;
+                    }
+                    pulldown_cmark::Tag::Image { dest_url, .. } => {
+                        open_image = Some(OpenImage {
+                            src: dest_url.into_string(),
+                            alt: String::new(),
+                            depth: 0,
+                            counted_to: event_range.start,
+                        });
                         continue;
                     }
                     pulldown_cmark::Tag::Strong => Style::Strong,
@@ -788,6 +901,14 @@ pub fn parse_interpolated<S: AsRef<[StyledTextParagraph]>>(
 }
 
 #[cfg(all(feature = "markdown", test))]
+fn parse_text<S: AsRef<[StyledTextParagraph]>>(
+    format_string: &str,
+    args: &[S],
+) -> (Vec<StyledTextParagraph>, Vec<StyledTextParseError>) {
+    parse_interpolated(format_string, args, &mut |_, _| None)
+}
+
+#[cfg(all(feature = "markdown", test))]
 fn assert_no_errors(
     result: (Vec<StyledTextParagraph>, Vec<StyledTextParseError>),
 ) -> Vec<StyledTextParagraph> {
@@ -803,107 +924,119 @@ fn markdown_style_across_line_break() {
     // recorded in the paragraph before the break was applied to the one after it, which split a
     // multi-byte character and panicked the shaper (#13548).
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("Это **очень\nважно** для нас", &[])),
+        assert_no_errors(parse_text::<&[_]>("Это **очень\nважно** для нас", &[])),
         [
             StyledTextParagraph {
                 text: "Это очень".into(),
                 formatting: alloc::vec![FormattedSpan { range: 7..17, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "важно для нас".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..10, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     // A hard break, and a span covering three paragraphs.
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("**a\\\nb\\\nc**", &[])),
+        assert_no_errors(parse_text::<&[_]>("**a\\\nb\\\nc**", &[])),
         [
             StyledTextParagraph {
                 text: "a".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "b".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "c".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     // The indentation and the bullet a list item starts with are not part of the span.
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("- a\n  - **x\n    y**", &[])),
+        assert_no_errors(parse_text::<&[_]>("- a\n  - **x\n    y**", &[])),
         [
             StyledTextParagraph {
                 text: "• a".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "    ◦ x".into(),
                 formatting: alloc::vec![FormattedSpan { range: 8..9, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "    y".into(),
                 formatting: alloc::vec![FormattedSpan { range: 4..5, style: Style::Strong }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     // An HTML style closes the same way.
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("<u>a\nb</u>", &[])),
+        assert_no_errors(parse_text::<&[_]>("<u>a\nb</u>", &[])),
         [
             StyledTextParagraph {
                 text: "a".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Underline }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "b".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Underline }],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     // A link keeps its destination on every paragraph it covers.
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("[a\nb](http://x)", &[])),
+        assert_no_errors(parse_text::<&[_]>("[a\nb](http://x)", &[])),
         [
             StyledTextParagraph {
                 text: "a".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Link }],
                 links: alloc::vec![(0..1, "http://x".into())],
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "b".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Link }],
                 links: alloc::vec![(0..1, "http://x".into())],
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
@@ -913,17 +1046,18 @@ fn markdown_style_across_line_break() {
 #[test]
 fn markdown_parsing() {
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("hello *world*", &[])),
+        assert_no_errors(parse_text::<&[_]>("hello *world*", &[])),
         [StyledTextParagraph {
             text: "hello world".into(),
             formatting: alloc::vec![FormattedSpan { range: 6..11, style: Style::Emphasis }],
             links: Vec::new(),
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>(
+        assert_no_errors(parse_text::<&[_]>(
             "
 - line 1
 - line 2
@@ -935,19 +1069,21 @@ fn markdown_parsing() {
                 text: "• line 1".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "• line 2".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>(
+        assert_no_errors(parse_text::<&[_]>(
             "
 1. a
 2. b
@@ -960,25 +1096,28 @@ fn markdown_parsing() {
                 text: "1. a".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "2. b".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "3. c".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>(
+        assert_no_errors(parse_text::<&[_]>(
             "
 Normal _italic_ **strong** ~~strikethrough~~ `code`
 new *line*
@@ -995,19 +1134,21 @@ new *line*
                     FormattedSpan { range: 35..39, style: Style::Code }
                 ],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "new line".into(),
                 formatting: alloc::vec![FormattedSpan { range: 4..8, style: Style::Emphasis },],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }
         ]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>(
+        assert_no_errors(parse_text::<&[_]>(
             "
 - root
   - child
@@ -1021,31 +1162,35 @@ new *line*
                 text: "• root".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "    ◦ child".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "        ▪ grandchild".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "            • great grandchild".into(),
                 formatting: Vec::new(),
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             },
         ]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("hello [*world*](https://example.com)", &[])),
+        assert_no_errors(parse_text::<&[_]>("hello [*world*](https://example.com)", &[])),
         [StyledTextParagraph {
             text: "hello world".into(),
             formatting: alloc::vec![
@@ -1053,25 +1198,24 @@ new *line*
                 FormattedSpan { range: 6..11, style: Style::Link }
             ],
             links: alloc::vec![(6..11, "https://example.com".into())],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("<u>hello world</u>", &[])),
+        assert_no_errors(parse_text::<&[_]>("<u>hello world</u>", &[])),
         [StyledTextParagraph {
             text: "hello world".into(),
             formatting: alloc::vec![FormattedSpan { range: 0..11, style: Style::Underline },],
             links: Vec::new(),
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>(
-            r#"<font color="blue">hello world</font>"#,
-            &[]
-        )),
+        assert_no_errors(parse_text::<&[_]>(r#"<font color="blue">hello world</font>"#, &[])),
         [StyledTextParagraph {
             text: "hello world".into(),
             formatting: alloc::vec![FormattedSpan {
@@ -1079,15 +1223,13 @@ new *line*
                 style: Style::Color(0xff_00_00_ff)
             },],
             links: Vec::new(),
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>(
-            r#"<u><font color="red">hello world</font></u>"#,
-            &[]
-        )),
+        assert_no_errors(parse_text::<&[_]>(r#"<u><font color="red">hello world</font></u>"#, &[])),
         [StyledTextParagraph {
             text: "hello world".into(),
             formatting: alloc::vec![
@@ -1095,14 +1237,15 @@ new *line*
                 FormattedSpan { range: 0..11, style: Style::Underline },
             ],
             links: Vec::new(),
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
 
     // Invalid color: text still renders, error is reported
     {
         let (paragraphs, errors) =
-            parse_interpolated::<&[_]>(r#"<u><font color="\#a">hello world</font></u>"#, &[]);
+            parse_text::<&[_]>(r#"<u><font color="\#a">hello world</font></u>"#, &[]);
         assert_eq!(
             paragraphs,
             [StyledTextParagraph {
@@ -1112,7 +1255,8 @@ new *line*
                     FormattedSpan { range: 0..11, style: Style::Underline },
                 ],
                 links: Vec::new(),
-                quote_depth: 0
+                quote_depth: 0,
+                images: Vec::new(),
             }]
         );
         assert_eq!(errors.len(), 1);
@@ -1125,7 +1269,7 @@ new *line*
 #[test]
 fn markdown_parsing_interpolated() {
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("Text: *{MARKDOWN_INTERPOLATION_PLACEHOLDER}*"),
             &[&[paragraph_from_plain_text("italic".into())]]
         )),
@@ -1133,11 +1277,12 @@ fn markdown_parsing_interpolated() {
             text: "Text: italic".into(),
             formatting: alloc::vec![FormattedSpan { range: 6..12, style: Style::Emphasis }],
             links: alloc::vec![],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("Escaped text: {MARKDOWN_INTERPOLATION_PLACEHOLDER}"),
             &[&[paragraph_from_plain_text("*bold*".into())]]
         )),
@@ -1145,11 +1290,12 @@ fn markdown_parsing_interpolated() {
             text: "Escaped text: *bold*".into(),
             formatting: alloc::vec![],
             links: alloc::vec![],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("Code block text: `{MARKDOWN_INTERPOLATION_PLACEHOLDER}`"),
             &[&[paragraph_from_plain_text("*bold*".into())]]
         )),
@@ -1157,17 +1303,18 @@ fn markdown_parsing_interpolated() {
             text: "Code block text: *bold*".into(),
             formatting: alloc::vec![FormattedSpan { range: 17..23, style: Style::Code }],
             links: alloc::vec![],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!(
                 "**{MARKDOWN_INTERPOLATION_PLACEHOLDER}** {MARKDOWN_INTERPOLATION_PLACEHOLDER}"
             ),
             &[
                 alloc::vec![paragraph_from_plain_text("Hello".into())],
-                parse_interpolated::<&[_]>("*World*", &[]).0
+                parse_text::<&[_]>("*World*", &[]).0
             ]
         )),
         [StyledTextParagraph {
@@ -1177,13 +1324,14 @@ fn markdown_parsing_interpolated() {
                 FormattedSpan { range: 6..11, style: Style::Emphasis }
             ],
             links: alloc::vec![],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("<u>{MARKDOWN_INTERPOLATION_PLACEHOLDER}</u>"),
-            &[parse_interpolated::<&[_]>("*underline_and_italic*", &[]).0]
+            &[parse_text::<&[_]>("*underline_and_italic*", &[]).0]
         )),
         [StyledTextParagraph {
             text: "underline_and_italic".into(),
@@ -1192,25 +1340,24 @@ fn markdown_parsing_interpolated() {
                 FormattedSpan { range: 0..20, style: Style::Underline },
             ],
             links: alloc::vec![],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     // Empty paragraph list might be caused by a StyledText::default()
     assert_eq!(
-        assert_no_errors(parse_interpolated(
-            &format!("{MARKDOWN_INTERPOLATION_PLACEHOLDER}"),
-            &[[]]
-        )),
+        assert_no_errors(parse_text(&format!("{MARKDOWN_INTERPOLATION_PLACEHOLDER}"), &[[]])),
         [StyledTextParagraph {
             text: "".into(),
             formatting: alloc::vec![],
             links: alloc::vec![],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     // Interpolation in link URL
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("[Click here]({MARKDOWN_INTERPOLATION_PLACEHOLDER})"),
             &[&[paragraph_from_plain_text("https://example.com".into())]]
         )),
@@ -1218,12 +1365,13 @@ fn markdown_parsing_interpolated() {
             text: "Click here".into(),
             formatting: alloc::vec![FormattedSpan { range: 0..10, style: Style::Link }],
             links: alloc::vec![(0..10, "https://example.com".into())],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
     // Interpolation in link URL with surrounding text
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("[link](https://{MARKDOWN_INTERPOLATION_PLACEHOLDER}/path) after"),
             &[&[paragraph_from_plain_text("example.com".into())]]
         )),
@@ -1231,7 +1379,8 @@ fn markdown_parsing_interpolated() {
             text: "link after".into(),
             formatting: alloc::vec![FormattedSpan { range: 0..4, style: Style::Link }],
             links: alloc::vec![(0..4, "https://example.com/path".into())],
-            quote_depth: 0
+            quote_depth: 0,
+            images: Vec::new(),
         }]
     );
 }
@@ -1241,15 +1390,14 @@ fn markdown_parsing_interpolated() {
 fn markdown_interleaved_html_and_emphasis() {
     // Issue #11563: interleaved HTML and markdown styles should not panic
     // but should report an error.
-    let (_paragraphs, errors) = parse_interpolated::<&[_]>("<u>*</u>*", &[]);
+    let (_paragraphs, errors) = parse_text::<&[_]>("<u>*</u>*", &[]);
     assert!(errors.iter().any(|e| e.to_string().contains("overlaps with markdown")));
 
-    let (_paragraphs, errors) = parse_interpolated::<&[_]>("<u>*hello</u> world*", &[]);
+    let (_paragraphs, errors) = parse_text::<&[_]>("<u>*hello</u> world*", &[]);
     assert!(errors.iter().any(|e| e.to_string().contains("overlaps with markdown")));
 
     // Interleaved HTML-only styles
-    let (_paragraphs, errors) =
-        parse_interpolated::<&[_]>(r#"<u><font color="red"></u></font>"#, &[]);
+    let (_paragraphs, errors) = parse_text::<&[_]>(r#"<u><font color="red"></u></font>"#, &[]);
     assert!(
         errors.iter().any(|e| e.to_string().contains("Closing html tag")),
         "Expected ClosingTagMismatch, got: {errors:?}"
@@ -1260,7 +1408,7 @@ fn markdown_interleaved_html_and_emphasis() {
 #[test]
 fn markdown_block_quotes() {
     fn texts_and_depths(markdown: &str) -> Vec<(String, u8)> {
-        assert_no_errors(parse_interpolated::<&[_]>(markdown, &[]))
+        assert_no_errors(parse_text::<&[_]>(markdown, &[]))
             .into_iter()
             .map(|p| (p.text, p.quote_depth))
             .collect()
@@ -1288,25 +1436,27 @@ fn markdown_block_quotes() {
     expect(&deep, &[("deep", u8::MAX), ("after", 0)]);
 
     assert_eq!(
-        assert_no_errors(parse_interpolated::<&[_]>("> **a\n> b**", &[])),
+        assert_no_errors(parse_text::<&[_]>("> **a\n> b**", &[])),
         [
             StyledTextParagraph {
                 text: "a".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Strong }],
                 links: alloc::vec![],
-                quote_depth: 1
+                quote_depth: 1,
+                images: Vec::new(),
             },
             StyledTextParagraph {
                 text: "b".into(),
                 formatting: alloc::vec![FormattedSpan { range: 0..1, style: Style::Strong }],
                 links: alloc::vec![],
-                quote_depth: 1
+                quote_depth: 1,
+                images: Vec::new(),
             }
         ]
     );
 
     assert_eq!(
-        assert_no_errors(parse_interpolated(
+        assert_no_errors(parse_text(
             &format!("> {MARKDOWN_INTERPOLATION_PLACEHOLDER}"),
             &[&[paragraph_from_plain_text("*x*".into())]]
         )),
@@ -1314,21 +1464,19 @@ fn markdown_block_quotes() {
             text: "*x*".into(),
             formatting: alloc::vec![],
             links: alloc::vec![],
-            quote_depth: 1
+            quote_depth: 1,
+            images: Vec::new(),
         }]
     );
 
-    let quoted = assert_no_errors(parse_interpolated::<&[_]>("> x", &[]));
+    let quoted = assert_no_errors(parse_text::<&[_]>("> x", &[]));
     assert_eq!(
-        assert_no_errors(parse_interpolated(
-            &MARKDOWN_INTERPOLATION_PLACEHOLDER.to_string(),
-            &[quoted]
-        ))[0]
+        assert_no_errors(parse_text(&MARKDOWN_INTERPOLATION_PLACEHOLDER.to_string(), &[quoted]))[0]
             .quote_depth,
         0
     );
 
-    let (_, errors) = parse_interpolated::<&[_]>("<blockquote>x</blockquote>", &[]);
+    let (_, errors) = parse_text::<&[_]>("<blockquote>x</blockquote>", &[]);
     assert!(
         errors.iter().any(|error| matches!(
             &error.kind,
@@ -1338,8 +1486,8 @@ fn markdown_block_quotes() {
     );
 }
 
-/// A scheme is a letter, then letters, digits, `+`, `-` or `.`, then a colon.
 #[test]
+/// A scheme is a letter, then letters, digits, `+`, `-` or `.`, then a colon.
 fn url_scheme_grammar() {
     assert_eq!(url_scheme("https://example.com/a.png"), Some("https"));
     assert_eq!(url_scheme("data:image/png;base64,AAAA"), Some("data"));
@@ -1357,4 +1505,316 @@ fn url_scheme_grammar() {
     assert_eq!(url_scheme(":x"), None);
     assert_eq!(url_scheme("file.png"), None);
     assert_eq!(url_scheme(""), None);
+}
+
+#[cfg(all(feature = "markdown", test))]
+mod image_tests {
+    use super::*;
+
+    type Paragraph = StyledTextParagraph<usize>;
+
+    /// Parses with a loader that returns the image index, and gives the sources it saw.
+    fn parse_images(markdown: &str, args: &[&[Paragraph]]) -> (Vec<Paragraph>, Vec<String>) {
+        let mut sources = Vec::new();
+        let (paragraphs, errors) = parse_interpolated(markdown, args, &mut |index, src| {
+            sources.push(src.into());
+            Some(index)
+        });
+        assert!(errors.is_empty(), "Unexpected errors: {errors:?}");
+        (paragraphs, sources)
+    }
+
+    fn image(range: Range<usize>, index: usize) -> InlineImage<usize> {
+        InlineImage { range, image: Some(index) }
+    }
+
+    #[test]
+    /// An image adds its alt text to the paragraph and records the range.
+    fn image_alt_text_replaces_the_image() {
+        let (paragraphs, sources) = parse_images("a ![alt](x.png) b", &[]);
+        assert_eq!(paragraphs.len(), 1);
+        assert_eq!(paragraphs[0].text, "a alt b");
+        assert_eq!(paragraphs[0].images, [image(2..5, 0)]);
+        assert_eq!(sources, ["x.png"]);
+    }
+
+    #[test]
+    /// The title of an image does not reach the text.
+    fn image_title_is_ignored() {
+        let (paragraphs, sources) = parse_images(r#"![alt](x.png "The title")"#, &[]);
+        assert_eq!(paragraphs[0].text, "alt");
+        assert_eq!(sources, ["x.png"]);
+    }
+
+    #[test]
+    /// A reference-style image takes its source from the definition.
+    fn reference_style_image() {
+        let (paragraphs, sources) = parse_images("![alt][r]\n\n[r]: y.png", &[]);
+        assert_eq!(paragraphs[0].text, "alt");
+        assert_eq!(paragraphs[0].images, [image(0..3, 0)]);
+        assert_eq!(sources, ["y.png"]);
+    }
+
+    #[test]
+    /// An empty source and an empty alt text are not errors.
+    fn image_with_empty_source_or_alt() {
+        let (paragraphs, sources) = parse_images("![alt]()", &[]);
+        assert_eq!(paragraphs[0].text, "alt");
+        assert_eq!(sources, [""]);
+
+        let (paragraphs, sources) = parse_images("a![](x.png)b", &[]);
+        assert_eq!(paragraphs[0].text, "ab");
+        assert_eq!(paragraphs[0].images, [image(1..1, 0)]);
+        assert_eq!(sources, ["x.png"]);
+    }
+
+    #[test]
+    /// The source goes to the loader as the parser gives it, without percent-decoding.
+    fn image_destination_is_not_decoded() {
+        let (_, sources) = parse_images("![a](<my file%20.png>)", &[]);
+        assert_eq!(sources, ["my file%20.png"]);
+    }
+
+    #[test]
+    /// Markup in the alt text is dropped, including a nested image.
+    fn image_alt_is_plain_text() {
+        let (paragraphs, sources) = parse_images("![a *b* **c** `d` ![e](f.png)](x.png)", &[]);
+        assert_eq!(paragraphs[0].text, "a b c d e");
+        assert!(paragraphs[0].formatting.is_empty());
+        assert_eq!(paragraphs[0].images, [image(0..9, 0)]);
+        assert_eq!(sources, ["x.png"]);
+    }
+
+    #[test]
+    /// A line break in the alt text does not start a paragraph.
+    fn line_break_in_image_alt_is_a_space() {
+        let (paragraphs, _) = parse_images("![a\nb\\\nc](x.png)", &[]);
+        assert_eq!(paragraphs.len(), 1);
+        assert_eq!(paragraphs[0].text, "a b c");
+    }
+
+    #[test]
+    /// An interpolated alt text gives the plain text of its argument.
+    fn image_alt_interpolation() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let plain = [paragraph_from_plain_text::<usize>("*hi*".into())];
+        let (paragraphs, _) = parse_images(&format!("![x {placeholder} y](a.png)"), &[&plain]);
+        assert_eq!(paragraphs[0].text, "x *hi* y");
+        assert_eq!(paragraphs[0].images, [image(0..8, 0)]);
+
+        // A styled argument gives its plain text, and an image in it gives its alt text.
+        let (styled, _) = parse_images("**b** ![alt](z.png)", &[]);
+        let (paragraphs, _) = parse_images(&format!("![{placeholder}](a.png)"), &[&styled]);
+        assert_eq!(paragraphs[0].text, "b alt");
+
+        // An empty argument gives an empty alt text.
+        let (paragraphs, _) = parse_images(&format!("![{placeholder}](a.png)"), &[&[]]);
+        assert_eq!(paragraphs[0].text, "");
+    }
+
+    #[test]
+    /// An image in an interpolated argument keeps its range, shifted into the new text.
+    fn interpolated_text_keeps_its_images() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let (inner, _) = parse_images("![z](q.png)", &[]);
+        let (paragraphs, sources) = parse_images(&format!("ab {placeholder}"), &[&inner]);
+        assert_eq!(paragraphs[0].text, "ab z");
+        assert_eq!(paragraphs[0].images, [image(3..4, 0)]);
+        assert!(sources.is_empty());
+    }
+
+    #[test]
+    /// The loader gets each image once, in source order, across paragraphs.
+    fn images_are_loaded_in_source_order() {
+        let (paragraphs, sources) = parse_images("![a](1.png) ![b](2.png)\n\n![c](3.png)", &[]);
+        assert_eq!(paragraphs.len(), 2);
+        assert_eq!(paragraphs[0].text, "a b");
+        assert_eq!(paragraphs[0].images, [image(0..1, 0), image(2..3, 1)]);
+        assert_eq!(paragraphs[1].images, [image(0..1, 2)]);
+        assert_eq!(sources, ["1.png", "2.png", "3.png"]);
+    }
+
+    #[test]
+    /// An image that does not load still shows its alt text.
+    fn failed_load_keeps_the_alt_text() {
+        let (paragraphs, errors) =
+            parse_interpolated::<usize, &[Paragraph]>("![alt](x.png)", &[], &mut |_, _| None);
+        assert!(errors.is_empty());
+        assert_eq!(paragraphs[0].text, "alt");
+        assert_eq!(paragraphs[0].images, [InlineImage { range: 0..3, image: None }]);
+    }
+
+    #[test]
+    /// The alt text takes the links and styles that surround the image.
+    fn image_takes_the_surrounding_styles() {
+        let (paragraphs, _) = parse_images("[**![a](x.png)**](http://l)", &[]);
+        let paragraph = &paragraphs[0];
+        assert_eq!(paragraph.text, "a");
+        assert_eq!(paragraph.images, [image(0..1, 0)]);
+        assert_eq!(paragraph.links, [(0..1, "http://l".into())]);
+        assert!(
+            paragraph.formatting.contains(&FormattedSpan { range: 0..1, style: Style::Strong })
+        );
+        assert!(paragraph.formatting.contains(&FormattedSpan { range: 0..1, style: Style::Link }));
+
+        let (paragraphs, _) = parse_images("~~s ![a](x.png)~~ <u>![b](y.png)</u>", &[]);
+        let paragraph = &paragraphs[0];
+        assert_eq!(paragraph.text, "s a b");
+        assert!(
+            paragraph
+                .formatting
+                .contains(&FormattedSpan { range: 0..3, style: Style::Strikethrough })
+        );
+        assert!(
+            paragraph.formatting.contains(&FormattedSpan { range: 4..5, style: Style::Underline })
+        );
+
+        let (paragraphs, _) = parse_images(r#"<font color="red">![a](x.png)</font>"#, &[]);
+        assert_eq!(paragraphs[0].formatting.len(), 1);
+        assert_eq!(paragraphs[0].formatting[0].range, 0..1);
+        assert!(matches!(paragraphs[0].formatting[0].style, Style::Color(_)));
+    }
+
+    #[test]
+    /// An image in a quote or a list keeps its paragraph context.
+    fn image_in_quote_and_list() {
+        let (paragraphs, _) = parse_images("> ![a](x.png)", &[]);
+        assert_eq!(paragraphs[0].quote_depth, 1);
+        assert_eq!(paragraphs[0].images, [image(0..1, 0)]);
+
+        let (paragraphs, _) = parse_images("- ![a](x.png)", &[]);
+        assert_eq!(paragraphs[0].text, "• a");
+        assert_eq!(paragraphs[0].images, [image(4..5, 0)]);
+    }
+
+    #[test]
+    /// Inline HTML images are still an error.
+    fn html_images_stay_unsupported() {
+        let (_, errors) = parse_interpolated::<usize, &[Paragraph]>(
+            r#"a <img src="x.png">"#,
+            &[],
+            &mut |_, _| None,
+        );
+        assert_eq!(errors[0].to_string(), "HTML tag <img> is not supported");
+    }
+
+    /// A placeholder that the parser drops still takes its argument, so the text after it keeps its own.
+    #[test]
+    fn dropped_placeholders_take_their_arguments() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let arg = |text: &str| alloc::vec![paragraph_from_plain_text::<usize>(text.into())];
+        let (title, after, extra) = (arg("title"), arg("after"), arg("extra"));
+        let text =
+            |markdown: &str, args: &[&[Paragraph]]| parse_images(markdown, args).0[0].text.clone();
+
+        // The title is dropped.
+        let format = format!(r#"![a](x.png "{placeholder}") {placeholder}"#);
+        assert_eq!(text(&format, &[&title, &after]), "a after");
+
+        // A link URL and a nested image source in the alt text are dropped.
+        let format = format!("![a [b]({placeholder}) c](x.png) {placeholder}");
+        assert_eq!(text(&format, &[&extra, &after]), "a b c after");
+        let format = format!("![a ![b]({placeholder})](x.png) {placeholder}");
+        assert_eq!(text(&format, &[&extra, &after]), "a b after");
+
+        // Inline HTML in the alt text is dropped.
+        let format = format!(r#"![a <u class="{placeholder}">b</u>](x.png) {placeholder}"#);
+        assert_eq!(text(&format, &[&extra, &after]), "a b after");
+
+        // The alt text takes its own arguments around a dropped one.
+        let format = format!(
+            "![{placeholder} [l]({placeholder}) {placeholder}]({placeholder}) {placeholder}"
+        );
+        let (a1, a2, a3, a4, a5) = (arg("A"), arg("-"), arg("B"), arg("s.png"), arg("after"));
+        let (paragraphs, sources) = parse_images(&format, &[&a1, &a2, &a3, &a4, &a5]);
+        assert_eq!(paragraphs[0].text, "A l B after");
+        assert_eq!(sources, [placeholder.to_string()]);
+    }
+
+    /// Text, links and errors of `markdown`, with the sources of its images.
+    fn parse_all(
+        markdown: &str,
+        args: &[&[Paragraph]],
+    ) -> (String, Vec<(Range<usize>, String)>, Vec<String>, Vec<String>) {
+        let mut sources = Vec::new();
+        let (paragraphs, errors) = parse_interpolated(markdown, args, &mut |index, src| {
+            sources.push(String::from(src));
+            Some(index)
+        });
+        let text = paragraphs.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("|");
+        let links = paragraphs.iter().flat_map(|p| p.links.clone()).collect();
+        (text, links, errors.iter().map(|e| e.to_string()).collect(), sources)
+    }
+
+    /// An entity that decodes to the placeholder character is plain text: it takes no argument and gives no error.
+    #[test]
+    fn placeholder_entity_in_image_is_plain_text() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let entity = "&#xE541;";
+        let arg = [paragraph_from_plain_text::<usize>("z".into())];
+
+        for markdown in
+            [format!("![a]({entity})"), format!(r#"![a](x "{entity}")"#), format!("![{entity}](x)")]
+        {
+            let (text, _, errors, _) = parse_all(&markdown, &[]);
+            assert!(errors.is_empty(), "{markdown}: {errors:?}");
+            assert_eq!(
+                text,
+                if markdown.starts_with("![&") { placeholder.to_string() } else { "a".into() }
+            );
+
+            let (text, _, errors, _) = parse_all(&format!("{placeholder} {markdown}"), &[&arg]);
+            assert!(errors.is_empty(), "{markdown}: {errors:?}");
+            assert_eq!(
+                text,
+                if markdown.starts_with("![&") { format!("z {placeholder}") } else { "z a".into() }
+            );
+        }
+    }
+
+    /// An image does not change the arguments of the links and the text around it.
+    #[test]
+    fn image_keeps_the_arguments_of_links_and_text() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let arg = |text: &str| alloc::vec![paragraph_from_plain_text::<usize>(text.into())];
+        let (one, two) = (arg("one"), arg("two"));
+        let image = "![](x.png)";
+        let cases: [(String, &[&[Paragraph]]); 4] = [
+            (format!("[r]: {placeholder}\n\n{image}[l][r]"), &[&one]),
+            (format!("[l][r]{image} {placeholder}\n\n[r]: {placeholder}"), &[&one, &two]),
+            (format!("[l][r]{image}\n\n[r]: {placeholder}"), &[&one]),
+            (format!("[l]({placeholder}){image} {placeholder}"), &[&one, &two]),
+        ];
+        for (markdown, args) in cases {
+            let (text, links, errors, _) = parse_all(&markdown, args);
+            let (expected_text, expected_links, expected_errors, _) =
+                parse_all(&markdown.replace(image, ""), args);
+            assert_eq!(text, expected_text, "{markdown}");
+            assert_eq!(links, expected_links, "{markdown}");
+            assert_eq!(errors, expected_errors, "{markdown}");
+        }
+    }
+
+    /// A placeholder in an inline source goes to the loader as it is, and the text after the image takes the next argument.
+    #[test]
+    fn placeholder_in_image_source_and_text() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let src = [paragraph_from_plain_text::<usize>("a.png".into())];
+        let after = [paragraph_from_plain_text::<usize>("after".into())];
+        let (paragraphs, sources) =
+            parse_images(&format!("![alt]({placeholder}) {placeholder}"), &[&src, &after]);
+        assert_eq!(paragraphs[0].text, "alt after");
+        assert_eq!(sources, [placeholder.to_string()]);
+    }
+    /// A real placeholder next to an entity that decodes to one takes an argument, and the entity does not.
+    #[test]
+    fn placeholder_beside_placeholder_entity_in_alt() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let arg = |text: &str| alloc::vec![paragraph_from_plain_text::<usize>(text.into())];
+        let (one, two) = (arg("one"), arg("two"));
+        let (text, _, errors, _) =
+            parse_all(&format!("![{placeholder}&#xE541;](x) {placeholder}"), &[&one, &two]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(text, format!("one{placeholder} two"));
+    }
 }

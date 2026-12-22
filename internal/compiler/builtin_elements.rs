@@ -1337,6 +1337,8 @@ fn build(l: &mut Loader) {
         /// Underlines     | `<u>` HTML tag
         /// Text Colors    |`<font color="...">` HTML tags
         ///
+        /// An image, `![alt text](source)`, shows its alt text.
+        ///
         /// Block quotes are indented, with a bar for each nesting level.
         /// When fonts are embedded as bitmaps for the software renderer, a quote shows as a `> ` prefix instead.
         ///
@@ -1345,7 +1347,6 @@ fn build(l: &mut Loader) {
         /// Feature          |
         /// -----------------|
         /// Headings         |
-        /// Images           |
         /// Tables           |
         /// Subscripts       |
         /// Superscripts     |

@@ -74,6 +74,7 @@ export component TestCase inherits Window {
     out property<styled-text> default-styled-text: unset-styled-text;
     in-out property<styled-text> plain-text-prop;
     out property<styled-text> foo-bar: @markdown("foo bar");
+    out property<styled-text> image-md: @markdown("Hello ![alt *text*](x.png \"title\") end");
 
     out property<length> w1: s1.preferred-width;
     out property<length> w2: s2.preferred-width;
@@ -126,6 +127,12 @@ assert_eq!(plain2, md2);
 // @markdown("foo bar") in .slint equals from_plain_text("foo bar")
 assert_eq!(instance.get_foo_bar(), StyledText::from_plain_text("foo bar"));
 
+// Markdown images show their alt text
+let image = StyledText::from_markdown("Hello ![alt *text*](x.png \"title\") end").unwrap();
+assert_eq!(i_slint_core::styled_text::get_raw_text(&image), "Hello alt text end");
+assert_eq!(instance.get_image_md(), image);
+assert!(StyledText::from_markdown("![alt]()").is_ok());
+
 // Public API: from_markdown rejects unsupported syntax
 let error = StyledText::from_markdown("# heading").unwrap_err().to_string();
 assert!(error.starts_with("Markdown headings are not supported"), "{error}");
@@ -167,6 +174,12 @@ assert(plain2 == *md2);
 // @markdown("foo bar") in .slint equals from_plain_text("foo bar")
 assert(instance.get_foo_bar() == slint::StyledText::from_plain_text("foo bar"));
 
+// Markdown images show their alt text
+auto image = slint::StyledText::from_markdown("Hello ![alt *text*](x.png \"title\") end");
+assert(image.has_value());
+assert(instance.get_image_md() == *image);
+assert(slint::StyledText::from_markdown("![alt]()").has_value());
+
 // from_markdown returns nullopt for unsupported syntax
 auto bad = slint::StyledText::from_markdown("# heading");
 assert(!bad.has_value());
@@ -201,6 +214,11 @@ assert(plain2.equals(md2));
 
 // @markdown("foo bar") in .slint equals fromPlainText("foo bar")
 assert(instance.foo_bar.equals(StyledText.fromPlainText("foo bar")));
+
+// Markdown images show their alt text
+let image = StyledText.fromMarkdown("Hello ![alt *text*](x.png \"title\") end");
+assert(instance.image_md.equals(image));
+StyledText.fromMarkdown("![alt]()");
 
 // fromMarkdown throws for unsupported syntax
 let threw = false;
@@ -237,6 +255,11 @@ assert plain2 == md2
 # @markdown("foo bar") in .slint equals from_plain_text("foo bar")
 assert instance.foo_bar == slint.StyledText.from_plain_text("foo bar")
 
+# Markdown images show their alt text
+image = slint.StyledText.from_markdown('Hello ![alt *text*](x.png "title") end')
+assert instance.image_md == image
+slint.StyledText.from_markdown("![alt]()")
+
 # from_markdown raises for unsupported syntax
 threw = False
 try:
@@ -256,6 +279,7 @@ export interface TestCase {
     readonly default_struct: TestStruct;
     readonly default_styled_text: slint.StyledText;
     readonly foo_bar: slint.StyledText;
+    readonly image_md: slint.StyledText;
     plain_text_prop: slint.StyledText;
     t1: slint.StyledText;
     t2: slint.StyledText;
