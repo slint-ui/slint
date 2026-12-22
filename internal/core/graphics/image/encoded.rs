@@ -388,6 +388,41 @@ pub(crate) fn load_from_path(path: &crate::SharedString) -> Option<super::ImageI
     Some(super::ImageInner::Encoded(EncodedImage { file_data, ..encoded }))
 }
 
+/// Loads the content of the file at `path`, which `read` returns,
+/// if it is a raster image that can be drawn.
+/// The image keeps the content, so the file isn't read again.
+/// SVG, by name or by content, is refused without parsing it.
+#[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
+pub(crate) fn load_raster_file(
+    path: &std::path::Path,
+    read: impl FnOnce() -> Option<alloc::vec::Vec<u8>>,
+) -> Option<super::Image> {
+    // Before the read, so that the key of a replaced file doesn't take the new time.
+    let path_source = path.to_str().map(|path| ImageCacheKey::Path(super::CachedPath::new(path)));
+    let data = read()?;
+    let extension = path.extension().unwrap_or_default().as_encoded_bytes();
+    if is_svg(&data, extension) {
+        return None;
+    }
+    let file_data = crate::SharedVector::from_slice(&data);
+    // A path that isn't UTF-8 can't be a key.
+    let source = path_source
+        .unwrap_or_else(|| ImageCacheKey::Data(by_address::ByAddress(file_data.clone())));
+    let encoded = load(source, EncodedData::Shared(file_data.clone()), extension)?;
+    let (EncodedImageKind::Raster(format) | EncodedImageKind::Animated(format)) = encoded.kind
+    else {
+        return None;
+    };
+    // Renderers expand every format to RGBA, which the decoder's own limit doesn't count.
+    let IntSize { width, height, .. } = encoded.size;
+    image::Limits::default().reserve_buffer(width, height, image::ColorType::Rgba8).ok()?;
+    let decoded = image::load_from_memory_with_format(&data, format)
+        .map_err(|err| crate::debug_log!("Error decoding image: {err}"))
+        .ok()?;
+    (IntSize::new(decoded.width(), decoded.height()) == encoded.size)
+        .then(|| super::Image(super::ImageInner::Encoded(EncodedImage { file_data, ..encoded })))
+}
+
 /// Loads `data` that the binary embeds.
 /// `extension` is the file extension of the format, or empty to guess it.
 #[cfg(any(
@@ -529,6 +564,49 @@ mod tests {
         let decoded =
             decode_rgba_premultiplied(std::io::Cursor::new(&data), image::ImageFormat::Jpeg);
         assert!(matches!(decoded, Err(image::ImageError::Limits(_))));
+    }
+
+    /// A file whose path isn't UTF-8 loads too, with its content as the cache key.
+    #[cfg(unix)]
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn loads_a_file_whose_path_is_not_utf8() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut data = std::io::Cursor::new(alloc::vec::Vec::new());
+        image::RgbImage::new(2, 1).write_to(&mut data, image::ImageFormat::Png).unwrap();
+        // Not every file system takes such a name, so no file is made.
+        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"\xff.png"));
+        let image = load_raster_file(path, || Some(data.into_inner())).unwrap();
+        assert_eq!(image.size(), IntSize::new(2, 1));
+        assert!(matches!(
+            <&super::super::ImageInner>::from(&image),
+            super::super::ImageInner::Encoded(encoded)
+                if matches!(encoded.source(), ImageCacheKey::Data(_))
+        ));
+    }
+
+    /// A file replaced during the load isn't cached under the time of its replacement.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn takes_the_modification_time_before_the_read() {
+        let mut data = std::io::Cursor::new(alloc::vec::Vec::new());
+        image::RgbImage::new(2, 1).write_to(&mut data, image::ImageFormat::Png).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, data.get_ref()).unwrap();
+        let before = ImageCacheKey::Path(super::super::CachedPath::new(&path));
+        let image = load_raster_file(&path, || {
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            let later = std::time::SystemTime::now() + core::time::Duration::from_secs(10);
+            file.set_modified(later).unwrap();
+            Some(data.into_inner())
+        })
+        .unwrap();
+        let super::super::ImageInner::Encoded(encoded) = <&super::super::ImageInner>::from(&image)
+        else {
+            unreachable!()
+        };
+        assert_eq!(*encoded.source(), before);
     }
 
     #[cfg(feature = "image-default-formats")]

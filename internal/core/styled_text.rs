@@ -1,6 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+#[cfg(all(
+    feature = "std",
+    feature = "image-decoders",
+    any(not(target_arch = "wasm32"), target_os = "emscripten")
+))]
+mod image_loader;
+
 pub(crate) type Paragraph =
     i_slint_common::styled_text::StyledTextParagraph<crate::graphics::Image>;
 
@@ -112,11 +119,65 @@ impl StyledText {
     /// Parses markdown into styled text.
     ///
     /// An image shows its alt text, and no file is read.
+    /// Use [`Self::from_markdown_with_images`] to load images.
     pub fn from_markdown(markdown: &str) -> Result<Self, StyledTextFromMarkdownError> {
+        Self::parse_with_images(markdown, &mut |_| None)
+    }
+
+    /// Parses markdown into styled text, and loads its images from files under `base_dir`.
+    ///
+    /// The source of `![alt text](source)` is a path relative to `base_dir`.
+    /// Markdown escapes and `<...>` apply to it, and there is no percent-decoding.
+    ///
+    /// An image shows its alt text instead when:
+    ///
+    /// * the source is empty, absolute, or has a URL scheme, `data:` included,
+    /// * the source leaves `base_dir` through `..`, even if it comes back in,
+    /// * the file is not inside `base_dir`, after following symbolic links,
+    /// * the file can't be decoded as a raster image,
+    /// * the file is an SVG image,
+    /// * the image needs more than 512 MiB at four bytes per pixel.
+    ///
+    /// Every image shows its alt text without the `image-decoders` feature, and on the web.
+    ///
+    /// This function reads and decodes the files on the calling thread.
+    /// It reads each file completely, and limits neither their size nor their number.
+    /// Limit the size and the number of files from a source that you don't trust before you call it.
+    /// A very large file can end the app.
+    /// A hard link in the folder loads the file that it points to, wherever that file is.
+    /// So don't use a folder where people you don't trust can create files.
+    /// A file that they swap during the call can also reach outside the folder, or block the app.
+    /// If files come from strangers, copy their contents into a folder that only your app can change.
+    ///
+    /// It returns an error when [`Self::from_markdown`] does, and never because of an image.
+    pub fn from_markdown_with_images(
+        markdown: &str,
+        base_dir: &std::path::Path,
+    ) -> Result<Self, StyledTextFromMarkdownError> {
+        cfg_select! {
+            all(
+                feature = "image-decoders",
+                any(not(target_arch = "wasm32"), target_os = "emscripten")
+            ) => {
+                let mut loader = image_loader::ImageLoader::new(base_dir);
+                Self::parse_with_images(markdown, &mut |src| loader.load(src))
+            }
+            _ => {
+                let _ = base_dir;
+                Self::from_markdown(markdown)
+            }
+        }
+    }
+
+    /// Parses markdown, and takes each image from `load`, which gets its source.
+    fn parse_with_images(
+        markdown: &str,
+        load: &mut dyn FnMut(&str) -> Option<crate::graphics::Image>,
+    ) -> Result<Self, StyledTextFromMarkdownError> {
         let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<_, &[Paragraph]>(
             markdown,
             &[],
-            &mut |_, _, _| None,
+            &mut |_, src, _| load(src),
         );
 
         if errors.is_empty() {
@@ -394,10 +455,14 @@ mod tests {
     /// `from_markdown` loads no image, so every image entry is empty.
     #[test]
     fn markdown_images_are_not_loaded() {
-        let text = StyledText::from_markdown("![a](x.png) b ![](y.png)\n\n![c]()").unwrap();
+        // The last source is a file that exists.
+        let text = StyledText::from_markdown(
+            "![a](x.png) b ![](y.png)\n\n![c]() ![d](../../demos/printerdemo/ui/images/cat.jpg)",
+        )
+        .unwrap();
         let images =
             text.paragraphs.iter().flat_map(|p| p.images.iter()).collect::<alloc::vec::Vec<_>>();
-        assert_eq!(images.len(), 3);
+        assert_eq!(images.len(), 4);
         assert!(images.iter().all(|image| image.image.is_none()));
         assert_eq!(text.paragraphs[0].images[0].range, 0..1);
     }

@@ -30,6 +30,11 @@ pub use animated::AnimatedImage;
 ))]
 pub(crate) use animated::{Frame, FrameDecoder};
 mod encoded;
+#[cfg(all(
+    feature = "image-decoders",
+    any(not(target_arch = "wasm32"), target_os = "emscripten")
+))]
+pub(crate) use encoded::load_raster_file;
 pub use encoded::{EncodedImage, EncodedImageKind};
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 mod htmlimage;
