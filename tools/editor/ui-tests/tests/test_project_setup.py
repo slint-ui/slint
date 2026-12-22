@@ -24,11 +24,13 @@ from ui_driver import (
 
 
 def test_close_project_dismisses_setup(
-    editor_binary: Path, editor_environment: dict[str, str], fixture_project: Path
+    editor_binary: Path, editor_environment: dict[str, str], tmp_path: Path
 ) -> None:
-    (fixture_project / "slint-project.json").unlink()
     editor_environment["SLINT_NO_MUDA"] = "1"
-    with launch_editor(editor_binary, editor_environment, fixture_project) as editor:
+    # Keep this folder empty. On case-insensitive file systems, the editor
+    # finds fixture_project's Main.slint when it looks for main.slint.
+    # Loading its preview can close the File menu before we click Close Project.
+    with launch_editor(editor_binary, editor_environment, tmp_path) as editor:
         window = first_window(editor)
         setup = query(window, "Set Up Slint Project")
         expect(setup).to_be_visible()

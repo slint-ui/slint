@@ -135,7 +135,7 @@ fn inspector_icon_action_preserves_input_focus_on_click_and_accepts_keyboard_act
 #[test]
 fn inspector_combo_overlaps_selection_and_keeps_preview_clear() {
     use i_slint_backend_testing::ElementHandle;
-    use i_slint_core::window::{PopupWindowLocation, WindowInner};
+    use i_slint_core::window::WindowInner;
     use slint::platform::Key;
 
     i_slint_backend_testing::init_no_event_loop();
@@ -150,11 +150,8 @@ fn inspector_combo_overlaps_selection_and_keeps_preview_clear() {
         assert!(!editor.get_focus_visible());
         let popup_position = {
             let window = WindowInner::from_pub(editor.window());
-            let popups = window.active_popups();
-            match popups.last().unwrap().location {
-                PopupWindowLocation::ChildWindow(position) => position,
-                _ => panic!("expected an embedded popup"),
-            }
+            let popups = window.sub_windows();
+            popups.last().unwrap().embedded_position().expect("expected an embedded popup")
         };
         let popup = ElementHandle::find_by_element_id(&editor, "InspectorComboBox::popup-surface")
             .next()

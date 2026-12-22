@@ -1742,10 +1742,7 @@ impl ContextMenu {
 
     pub fn is_open(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>) -> bool {
         self.popup_id.get().is_some_and(|id| {
-            WindowInner::from_pub(window_adapter.window())
-                .active_popups()
-                .iter()
-                .any(|p| p.popup_id == id)
+            WindowInner::from_pub(window_adapter.window()).sub_windows().iter().any(|p| p.id == id)
         })
     }
 }
