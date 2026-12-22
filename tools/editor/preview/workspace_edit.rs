@@ -5,6 +5,7 @@
 
 use super::{PREVIEW_STATE, PreviewState, SourceCodeCache, project_file, undo_redo};
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
+use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_editor_preview::{DocumentCache, editing::text_edit};
 use i_slint_live_preview::protocol::PreviewToLspMessage;
@@ -129,9 +130,11 @@ pub(super) fn send_with_callback(
     });
     submit(
         move |cache, previewed| {
-            prepare(cache, &sources, previewed, label, edit, test_edit).ok_or(Rejection::Invalid)
+            let submission = prepare(cache, &sources, previewed, label, edit, test_edit)
+                .ok_or(Rejection::Invalid)?;
+            Ok((submission, ()))
         },
-        post_edit,
+        move |_| post_edit,
         submitted,
     )
 }
@@ -149,19 +152,41 @@ pub(super) fn send_properties(
     submit(
         move |cache, previewed| {
             let edit = build(cache)?;
-            prepare(cache, &SourceCodeCache::new(), previewed, label, edit, true)
-                .ok_or(Rejection::Invalid)
+            let submission = prepare(cache, &SourceCodeCache::new(), previewed, label, edit, true)
+                .ok_or(Rejection::Invalid)?;
+            Ok((submission, ()))
         },
-        PostEdit::default(),
+        |_| PostEdit::default(),
         submitted,
+    )
+}
+
+pub(super) fn send_drop(
+    label: String,
+    build: impl FnOnce(&DocumentCache) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)>
+    + Send
+    + 'static,
+    post_edit: impl FnOnce(Option<ElementLocation>) -> PostEdit + 'static,
+) -> bool {
+    submit(
+        move |cache, previewed| {
+            let (edit, inserted) = build(cache).ok_or(Rejection::Invalid)?;
+            let submission = prepare(cache, &SourceCodeCache::new(), previewed, label, edit, true)
+                .ok_or(Rejection::Invalid)?;
+            Ok((submission, inserted))
+        },
+        post_edit,
+        |_| {},
     )
 }
 
 /// Returns whether validation started or an immediate result succeeded.
 /// The host checks the source fingerprints again before applying the edit.
-fn submit(
-    prepare: impl FnOnce(&DocumentCache, Option<&Url>) -> Result<Submission, Rejection> + Send + 'static,
-    post_edit: PostEdit,
+fn submit<T: Send + 'static>(
+    prepare: impl FnOnce(&DocumentCache, Option<&Url>) -> Result<(Submission, T), Rejection>
+    + Send
+    + 'static,
+    post_edit: impl FnOnce(Option<T>) -> PostEdit + 'static,
     submitted: impl FnOnce(bool) + 'static,
 ) -> bool {
     let request = PREVIEW_STATE.with_borrow_mut(|state| {
@@ -174,12 +199,13 @@ fn submit(
         Some((model, state.previewed_document(), state.project_generation, state.input_revision))
     });
     let Some((model, previewed, project, revision)) = request else {
+        post_edit(None);
         submitted(false);
         return false;
     };
     let model_revision = model.revision();
     let mut response = model.request(move |cache| prepare(cache, previewed.as_ref()));
-    let finish = move |result: Result<Submission, Rejection>| {
+    let finish = move |result: Result<(Submission, T), Rejection>| {
         let Some((same_model, current)) = PREVIEW_STATE.with_borrow_mut(|state| {
             if state.project_generation != project {
                 return None;
@@ -194,13 +220,13 @@ fn submit(
         }) else {
             return false;
         };
-        if current && let Ok(submission) = result {
-            send_to_host(submission, post_edit);
+        if current && let Ok((submission, value)) = result {
+            send_to_host(submission, post_edit(Some(value)));
             submitted(true);
             return true;
         }
         PREVIEW_STATE.with_borrow(undo_redo::update_controls);
-        if let Some(callback) = post_edit.callback {
+        if let Some(callback) = post_edit(None).callback {
             callback(EditOutcome::Failed);
         }
         if same_model {

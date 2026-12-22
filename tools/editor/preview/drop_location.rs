@@ -1,11 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::cell::RefCell;
-use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use i_slint_compiler::diagnostics::BuildDiagnostics;
-use i_slint_compiler::object_tree::{self, ElementLocation};
+use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
 };
@@ -272,6 +271,101 @@ pub fn add_new_component(
     ))
 }
 
+#[derive(PartialEq)]
+pub(super) enum Destination {
+    Canvas {
+        root: ElementLocation,
+        type_name: slint::SharedString,
+        source_uri: slint::SharedString,
+    },
+    Outline {
+        item: super::DragItem,
+        uri: slint::SharedString,
+        offset: i32,
+        location: ui::DropLocation,
+    },
+}
+
+pub(super) struct DropHint {
+    destination: Destination,
+    revision: (u64, u64),
+    ticket: Arc<()>,
+    allowed: Option<bool>,
+}
+
+fn revision(state: &super::PreviewState) -> Option<(u64, u64)> {
+    if !workspace_edit::text_edit_ready(state) {
+        return None;
+    }
+    Some((state.model()?.revision(), state.input_revision))
+}
+
+pub(super) fn validate(
+    check: impl FnOnce(&DocumentCache) -> bool + Send + 'static,
+    done: impl FnOnce(Option<bool>) + 'static,
+) -> bool {
+    let Some(model) = super::model() else { return false };
+    let Some(current) = super::PREVIEW_STATE.with_borrow(revision) else { return false };
+    let mut result = model.request(check);
+    let finish = move |allowed: Option<bool>| {
+        let allowed =
+            allowed.filter(|_| super::PREVIEW_STATE.with_borrow(revision) == Some(current));
+        done(allowed);
+        allowed.unwrap_or(false)
+    };
+    if let Ok(allowed) = result.try_recv() {
+        return finish(Some(allowed));
+    }
+    slint::spawn_local(async move {
+        finish(result.await.ok());
+    })
+    .unwrap();
+    true
+}
+
+// Accept the drag while the worker checks the target so a quick release reaches the editor.
+// The release always validates its own edit.
+pub(super) fn request_drop_hint(
+    destination: Destination,
+    check: impl FnOnce(&DocumentCache) -> bool + Send + 'static,
+) -> bool {
+    let Some(current) = super::PREVIEW_STATE.with_borrow(revision) else { return false };
+    if let Some(allowed) = super::PREVIEW_STATE.with_borrow(|state| {
+        let hint = state.drop_hint.as_ref()?;
+        (hint.destination == destination && hint.revision == current).then_some(hint.allowed)
+    }) {
+        return allowed.unwrap_or(true);
+    }
+    let ticket = Arc::new(());
+    let pending = Arc::downgrade(&ticket);
+    let reply = pending.clone();
+    super::PREVIEW_STATE.with_borrow_mut(|state| {
+        state.drop_hint = Some(DropHint { destination, revision: current, ticket, allowed: None });
+        if let Some(api) = state.api.upgrade() {
+            api.set_drop_allowed(false);
+        }
+    });
+    validate(
+        move |cache| pending.upgrade().is_some() && check(cache),
+        move |allowed| {
+            super::PREVIEW_STATE.with_borrow_mut(|state| {
+                let Some(hint) = &mut state.drop_hint else { return };
+                if !reply.ptr_eq(&Arc::downgrade(&hint.ticket)) {
+                    return;
+                }
+                if let Some(allowed) = allowed {
+                    hint.allowed = Some(allowed);
+                } else {
+                    state.drop_hint = None;
+                }
+                if let Some(api) = state.api.upgrade() {
+                    api.set_drop_allowed(allowed == Some(true));
+                }
+            });
+        },
+    )
+}
+
 /// The source target and runtime geometry for a drop on the canvas.
 pub(super) struct CanvasDrop {
     pub root: ElementLocation,
@@ -307,8 +401,9 @@ impl CanvasDrop {
         document_cache: &DocumentCache,
         component: &ComponentInformation,
     ) -> bool {
-        self.insertion(document_cache, &component.name).is_some_and(|target| {
-            check_can_drop(document_cache, component, &target, &self.previewed)
+        self.edit(document_cache, component, None).is_some_and(|(edit, _)| {
+            workspace_edit::compiles(document_cache, &edit, Some(&self.previewed))
+                == workspace_edit::CompilationResult::ChangeCompiles
         })
     }
 
@@ -320,9 +415,6 @@ impl CanvasDrop {
     ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
         let target = self.insertion(document_cache, &component.name)?;
         let Some(geometry) = geometry else {
-            if !check_can_drop(document_cache, component, &target, &self.previewed) {
-                return None;
-            }
             return create_drop_element_workspace_edit(document_cache, component, &target);
         };
 
@@ -335,67 +427,17 @@ impl CanvasDrop {
             &component.default_properties,
             visual_properties_for_drop(component),
         );
-        let (edit, location) = create_drop_element_workspace_edit_with_properties(
+        create_drop_element_workspace_edit_with_properties(
             document_cache,
             component,
             &target,
             &properties,
-        )?;
-        (workspace_edit::compiles(document_cache, &edit, Some(&self.previewed))
-            == workspace_edit::CompilationResult::ChangeCompiles)
-            .then_some((edit, location))
+        )
     }
 
-    pub fn image_geometry(
-        &self,
-        document_cache: &DocumentCache,
-        component: &ComponentInformation,
-        image_size: LogicalSize,
-    ) -> Option<LogicalRect> {
-        if !self.can_drop(document_cache, component) {
-            return None;
-        }
+    pub fn image_geometry(&self, image_size: LogicalSize) -> Option<LogicalRect> {
         Some(image_rect_in_parent(self.position, image_size, self.bounds?))
     }
-}
-
-/// Do a compilation to figure out if the drop is allowed
-fn check_can_drop(
-    document_cache: &DocumentCache,
-    component: &ComponentInformation,
-    target: &DropInformation,
-    previewed: &Url,
-) -> bool {
-    // Cache compilation results:
-    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
-    struct CacheEntry {
-        component_type: String,
-        target_element: by_address::ByAddress<object_tree::ElementRc>,
-        target_node_index: usize,
-    }
-    let cache_entry = CacheEntry {
-        component_type: component.name.to_string(),
-        target_element: by_address::ByAddress(target.target_element_node.element.clone()),
-        target_node_index: target.target_element_node.debug_index,
-    };
-
-    thread_local!(static CACHE: RefCell<clru::CLruCache<CacheEntry, bool>> = RefCell::new(clru::CLruCache::new(NonZeroUsize::new(10).unwrap())));
-    CACHE.with_borrow_mut(|cache| {
-        if let Some(does_compile) = cache.get(&cache_entry) {
-            *does_compile
-        } else {
-            let does_compile = if let Some((edit, _)) =
-                create_drop_element_workspace_edit(document_cache, component, target)
-            {
-                workspace_edit::compiles(document_cache, &edit, Some(previewed))
-                    == workspace_edit::CompilationResult::ChangeCompiles
-            } else {
-                false
-            };
-            cache.put(cache_entry, does_compile);
-            does_compile
-        }
-    })
 }
 
 fn pretty_node_removal_range(node: &SyntaxNode) -> Option<TextRange> {

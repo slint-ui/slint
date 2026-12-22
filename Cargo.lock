@@ -7144,9 +7144,7 @@ dependencies = [
 name = "slint-editor"
 version = "1.20.0"
 dependencies = [
- "by_address",
  "clap",
- "clru",
  "crossbeam-channel",
  "dunce",
  "futures-util",

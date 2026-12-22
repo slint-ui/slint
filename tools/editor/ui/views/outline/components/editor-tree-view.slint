@@ -45,8 +45,8 @@ component EditorTreeRow {
     property <DropLocation> active-drop-location: DropLocation.onto;
     property <Point> grab-offset;
     property <image> row-icon: ElementVisuals.for-kind(node.icon-kind).icon;
-    property <bool> drop-onto: row-drop.has-drag && root.active-drop-location == DropLocation.onto;
-    property <bool> drop-beside: row-drop.has-drag && root.active-drop-location != DropLocation.onto;
+    property <bool> drop-onto: row-drop.has-drag && Api.drop-allowed && root.active-drop-location == DropLocation.onto;
+    property <bool> drop-beside: row-drop.has-drag && Api.drop-allowed && root.active-drop-location != DropLocation.onto;
 
     height: Metrics.outline-row-height;
     vertical-stretch: 0;
@@ -174,11 +174,13 @@ component EditorTreeRow {
                     AppState.finish-outline-drag();
                     return DragAction.none;
                 }
-                if !root.update-drop-location(event) {
+                if !root.update-drop-location(event)
+                    || !Api.outline-can-drop(event.data, root.node.uri, root.node.offset, root.active-drop-location) {
+                    AppState.finish-outline-drag();
                     return DragAction.none;
                 }
                 AppState.finish-outline-drag();
-                Api.outline-drop(event.data, root.node.uri, root.node.offset, root.active-drop-location);
+                Api.outline-drop(event.data, root.node.uri, root.node.offset, root.active-drop-location, false);
                 return event.proposed-action;
             }
         }
