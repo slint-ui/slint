@@ -112,3 +112,9 @@ fn transform_follows_assigned_scale() {
         ("transform-rotation: 45deg;", "transform-scale", "2"),
     ]);
 }
+
+/// The element moves above or below a sibling that has no `z`.
+#[test]
+fn stacking_order_follows_assigned_z() {
+    check_all(&[("", "z", "-1"), ("z: 2;", "z", "-1"), ("z: -1;", "z", "2")]);
+}
