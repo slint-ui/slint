@@ -208,6 +208,32 @@ export component TestCase inherits Window {
     assert!(parent.borrow().children[0].borrow().binding("blur").is_some());
 }
 
+/// The blurred area follows a radius that no binding sets, but that changes at run time.
+#[test]
+fn backdrop_blur_tracks_an_assigned_border_radius() {
+    let root = compile(
+        r#"
+export component TestCase inherits Window {
+    glass := Rectangle {
+        background: #fff4;
+        backdrop-blur: 8px;
+    }
+    TouchArea {
+        clicked => { glass.border-radius = 24px; }
+    }
+}
+"#,
+    );
+
+    let blur = find_parent_of(&root, "BackdropBlur").borrow().children[0].clone();
+    let blur = blur.borrow();
+    let radius = blur.binding("border-top-left-radius").unwrap();
+    assert_matches!(
+        radius.expression.ignore_debug_hooks(),
+        Expression::PropertyReference(source) if source.name() == "border-radius"
+    );
+}
+
 #[test]
 fn own_opacity_of_a_repeated_rectangle_is_marked() {
     let root = compile(

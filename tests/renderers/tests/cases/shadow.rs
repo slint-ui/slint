@@ -63,6 +63,67 @@ fn shadow_tracks_source_paint() {
     assert_eq!(sample(72), (255, 0, 0));
 }
 
+/// A shadow has the shape of its Rectangle, also when no binding sets the properties of that shape.
+#[test]
+fn shadow_tracks_assigned_properties() {
+    if !crate::init() {
+        return;
+    }
+    for (elements, assignments) in [
+        ("rect := Box { background: red; }", "rect.border-radius = 16px;"),
+        (
+            "rect := Box { background: red; border-top-left-radius: 4px; }",
+            "rect.border-radius = 16px;",
+        ),
+        (
+            "rect := Box { background: red; }",
+            "rect.border-radius = 16px; rect.border-top-left-radius = 4px;",
+        ),
+        (
+            "rect := Box { background: red; } Box { x: 200px; border-top-left-radius: 4px; }",
+            "rect.border-radius = 16px;",
+        ),
+    ] {
+        let component = compile(&format!(
+            r#"
+            component Box inherits Rectangle {{
+                x: 5px;
+                y: 5px;
+                width: 40px;
+                height: 40px;
+                drop-shadow-color: red;
+                drop-shadow-offset-x: 50px;
+            }}
+            export component TestCase inherits Window {{
+                width: 100px;
+                height: 50px;
+                background: white;
+                {elements}
+                public function assign() {{ {assignments} }}
+            }}
+            "#
+        ))
+        .create()
+        .unwrap();
+        component.show().unwrap();
+        component.window().take_snapshot().unwrap();
+        component.invoke("assign", &[]).unwrap();
+        let image = component.window().take_snapshot().unwrap();
+        let pixel = |x: usize, y: usize| image.as_slice()[y * image.width() as usize + x];
+        for (x, y) in (0..50).flat_map(|x| (0..50).map(move |y| (x, y))) {
+            let (rect, shadow) = (pixel(x, y), pixel(x + 50, y));
+            // Skia anti-aliases the two shapes slightly differently.
+            assert!(
+                rect.g.abs_diff(shadow.g) <= 10,
+                "{elements} {assignments} at {x},{y}: {rect:?} vs {shadow:?}"
+            );
+        }
+        let red = slint_interpreter::Rgba8Pixel::new(255, 0, 0, 255);
+        assert_eq!(pixel(25, 6), red, "{elements} {assignments}");
+        assert_ne!(pixel(44, 44), red, "{elements} {assignments}");
+    }
+}
+
 /// Corner radii that paint the same shape cast the same shadow, at any spread.
 #[test]
 fn shadow_spread_preserves_adjusted_corner_radii() {
