@@ -137,6 +137,7 @@ assert!(StyledText::from_markdown("![alt]()").is_ok());
 let error = StyledText::from_markdown("# heading").unwrap_err().to_string();
 assert!(error.starts_with("Markdown headings are not supported"), "{error}");
 ```
+
 ```cpp
 auto handle = TestCase::create();
 const TestCase &instance = *handle;
@@ -184,6 +185,7 @@ assert(slint::StyledText::from_markdown("![alt]()").has_value());
 auto bad = slint::StyledText::from_markdown("# heading");
 assert(!bad.has_value());
 ```
+
 ```js
 var instance = new slint.TestCase({});
 let StyledText = slintlib.StyledText;
@@ -225,6 +227,7 @@ let threw = false;
 try { StyledText.fromMarkdown("# heading"); } catch(e) { threw = true; }
 assert(threw);
 ```
+
 ```python
 instance = TestCase()
 
