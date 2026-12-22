@@ -28,10 +28,13 @@ use i_slint_core::lengths::{LogicalBorderRadius, LogicalLength, LogicalRect, Sca
 /// before the panel rotation.
 ///
 /// `color` is the shadow color with the opacity applied, and `clip` is in rotated coordinates.
+/// `element` is the physical rectangle and radii of the element, after the panel rotation,
+/// if it's drawn over the shadow at full opacity.
 pub(super) fn process_drop_shadow(
     raster_commands: &mut dyn RasterCommandSink,
     options: &BoxShadowOptions,
     origin: euclid::Point2D<f32, PhysicalPx>,
+    element: Option<(euclid::Rect<f32, PhysicalPx>, BorderRadius<f32, PhysicalPx>)>,
     color: Color,
     clip: &PhysicalRect,
     rounded_clips: &[RoundedClip],
@@ -133,8 +136,41 @@ pub(super) fn process_drop_shadow(
     for (rect, ..) in shapes.iter_mut() {
         *rect = rect.translate(-geometry.origin.cast::<f32>().to_vector());
     }
-    let shadow = BoxShadowCommand::new(geometry.size, shapes, sigma, color.into());
+    let hole = element
+        .filter(|_| background.is_opaque())
+        .and_then(|(rect, radius)| covered_rect(rect, radius).intersection(&geometry.cast()))
+        .map(|hole| hole.cast())
+        // The element blends with the shadow along the edge of a rounded clip.
+        .filter(|hole| super::hook_can_draw(rounded_clips, || *hole))
+        .map_or_else(Default::default, |hole| hole.translate(-geometry.origin.to_vector()));
+    let shadow = BoxShadowCommand {
+        hole,
+        ..BoxShadowCommand::new(geometry.size, shapes, sigma, color.into())
+    };
     raster_commands.push(RasterCommand::BoxShadow { geometry, shadow, clip: None }, rounded_clips);
+}
+
+/// A rectangle of whole pixels that a rounded rectangle covers entirely.
+fn covered_rect(
+    rect: euclid::Rect<f32, PhysicalPx>,
+    radius: BorderRadius<f32, PhysicalPx>,
+) -> euclid::Rect<f32, PhysicalPx> {
+    let inset = |a: f32, b: f32| {
+        let r = a.max(b);
+        // The middle of the arc is r·(1 − 1/√2) from both sides.
+        // The extra pixel is for its anti-aliasing and for rounding the rectangle's position.
+        if r > 0. { r * (1. - core::f32::consts::FRAC_1_SQRT_2) + 1. } else { 0. }
+    };
+    // An element smaller than its insets gives a negative box, which `inner_rect` would assert on.
+    rect.to_box2d()
+        .inner_box(euclid::SideOffsets2D::new(
+            inset(radius.top_left, radius.top_right),
+            inset(radius.top_right, radius.bottom_right),
+            inset(radius.bottom_left, radius.bottom_right),
+            inset(radius.top_left, radius.bottom_left),
+        ))
+        .round_in()
+        .to_rect()
 }
 
 /// Draws the inset shadow described by `options` inside the element of physical rectangle
@@ -382,6 +418,8 @@ pub struct BoxShadowCommand {
     profile: Option<StraightRowProfile>,
     /// Draws one minus the coverage, for a single shape of weight 1.
     inset: bool,
+    /// Pixels that needn't be drawn, relative to the origin of the geometry.
+    hole: PhysicalRect,
 }
 
 impl BoxShadowCommand {
@@ -414,6 +452,7 @@ impl BoxShadowCommand {
             color,
             profile: None,
             inset: false,
+            hole: Default::default(),
         };
         for (shape, &(rect, radius, weight)) in command.shapes.iter_mut().zip(shapes) {
             let radius = BorderRadius::new(
@@ -676,14 +715,28 @@ pub(super) fn draw_box_shadow_line(
     line_buffer: &mut [impl TargetPixel],
     extra_left_clip: i16,
 ) {
-    /// The cost of interpolating a pixel, in quarters of a band loop.
-    const INTERPOLATION_COST: i32 = 3;
-
     let BoxShadowCommand { sigma, color, ref profile, inset, .. } = *shadow;
     let gaussian = Gaussian::new(sigma);
     let cutoff = gaussian.cutoff();
 
-    let y_center = Fixed::from_integer((line - span.origin.y_length()).get() as i32) + HALF_PIXEL;
+    let y = (line - span.origin.y_length()).get();
+    let y_center = Fixed::from_integer(y as i32) + HALF_PIXEL;
+
+    let len = line_buffer.len();
+    let hole = if shadow.hole.y_range().contains(&y) {
+        let index = |x: i16| (x as i32 - extra_left_clip as i32).clamp(0, len as i32) as usize;
+        index(shadow.hole.min_x())..index(shadow.hole.max_x())
+    } else {
+        0..0
+    };
+    if hole.len() == len {
+        return;
+    }
+    let (before, after) = line_buffer.split_at_mut(hole.end);
+    let parts =
+        [(&mut before[..hole.start], extra_left_clip), (after, extra_left_clip + hole.end as i16)]
+            .into_iter()
+            .filter(|(pixels, _)| !pixels.is_empty());
 
     if let (Some(profile), [shape]) = (profile, shadow.shapes()) {
         let window_top = shape.top.max(y_center - cutoff);
@@ -695,14 +748,9 @@ pub(super) fn draw_box_shadow_line(
         {
             let weight =
                 gaussian.cdf(y_center - window_top) - gaussian.cdf(y_center - window_bottom);
-            draw_straight_box_shadow_line(
-                profile,
-                weight,
-                color,
-                inset,
-                line_buffer,
-                extra_left_clip,
-            );
+            for (pixels, left_clip) in parts {
+                draw_straight_box_shadow_line(profile, weight, color, inset, pixels, left_clip);
+            }
             return;
         }
     }
@@ -713,6 +761,32 @@ pub(super) fn draw_box_shadow_line(
         band_count += shape_bands(shape, gaussian, y_center, &mut bands[band_count..][..MAX_BANDS]);
     }
     let bands = &bands[..band_count];
+    let anchor = -(span.origin.x as i32);
+    for (pixels, left_clip) in parts {
+        draw_box_shadow_line_bands(bands, gaussian, color, inset, anchor, pixels, left_clip);
+    }
+}
+
+/// Draws consecutive pixels of a line whose coverage is the sum of `bands`,
+/// with `anchor` the origin of the target buffer relative to the shadow's geometry.
+// Kept out of line, since LLVM spills more registers in the pixel loops on thumbv6m
+// when the line's hole is part of the same function.
+#[inline(never)]
+fn draw_box_shadow_line_bands(
+    bands: &[Band],
+    gaussian: Gaussian,
+    color: PremultipliedRgbaColor,
+    inset: bool,
+    anchor: i32,
+    line_buffer: &mut [impl TargetPixel],
+    extra_left_clip: i16,
+) {
+    /// The cost of interpolating a pixel, in quarters of a band loop.
+    const INTERPOLATION_COST: i32 = 3;
+
+    let sigma = gaussian.sigma;
+    let cutoff = gaussian.cutoff();
+
     // Pixels this far inside every band see the CDFs saturate, so their coverage is constant.
     let (Some(inner_begin), Some(inner_end)) =
         (bands.iter().map(|b| b.x0).max(), bands.iter().map(|b| b.x1).min())
@@ -762,12 +836,11 @@ pub(super) fn draw_box_shadow_line(
     // but costs more per pixel than a single band's loop.
     // The samples are anchored to the target buffer's origin, so they don't depend on the clip.
     let step = sigma.truncate() / 4;
-    let step = if step >= 2 && 4 * band_count as i32 * (step - 1) >= INTERPOLATION_COST * step {
+    let step = if step >= 2 && 4 * bands.len() as i32 * (step - 1) >= INTERPOLATION_COST * step {
         step
     } else {
         1
     };
-    let anchor = -(span.origin.x as i32);
     // `2^16 / step`, so the slope needs no division.
     let inv_step = (1 << 16) / step as i64;
     for range in [0..inner.start, inner.end..len as usize] {
@@ -849,6 +922,7 @@ impl BoxShadowCommand {
             color,
             profile,
             inset: false,
+            hole: Default::default(),
         }
     }
 }
@@ -1097,6 +1171,7 @@ fn drop_shadow_stays_within_bounding_rect() {
                     raster_commands,
                     &options,
                     (geometry.origin + offset) * scale_factor,
+                    None,
                     options.color,
                     &screen,
                     &[],
@@ -1174,11 +1249,16 @@ fn drop_shadow_partial_render_is_identical() {
     ];
     for (screen_size, options, origin, clip, region) in cases {
         let clip = clip.unwrap_or(PhysicalRect::from_size(screen_size));
+        // The element leaves a hole in the shadow, which the clip and the regions cut into.
+        let rect =
+            euclid::Rect::new(origin, euclid::size2(options.width.get(), options.height.get()));
+        let element = Some((rect, super::scale_overlapping_radii(options.radius, rect.size)));
         assert_partial_render_is_identical(screen_size, clip, &region, |raster_commands, clip| {
             process_drop_shadow(
                 raster_commands,
                 &options,
                 origin,
+                element,
                 options.color,
                 clip,
                 &[],
@@ -1201,6 +1281,7 @@ fn render_drop_shadow(
             raster_commands,
             options,
             origin,
+            None,
             options.color,
             &screen,
             &[],
@@ -1526,6 +1607,7 @@ fn shadow_rotation_is_consistent() {
                         raster_commands,
                         &drop,
                         origin,
+                        None,
                         drop.color,
                         &screen,
                         &[],
@@ -1588,5 +1670,133 @@ fn shadow_rotation_is_consistent() {
                 );
             }
         }
+    }
+}
+
+/// The shadow is left out under this rectangle, so a pixel that isn't opaque would show a gap.
+#[test]
+fn covered_rect_is_drawn_opaque() {
+    use super::target_pixel_buffer::DrawRectangleArgs;
+    use i_slint_core::graphics::{GradientStop, LinearGradientBrush, RadialGradientBrush};
+
+    let screen_size = PhysicalSize::new(80, 70);
+    let screen = PhysicalRect::from_size(screen_size);
+    let solid = |alpha| Brush::SolidColor(Color::from_argb_u8(alpha, 10, 20, 30));
+    let stops = |alpha| {
+        [(0., 90), (1., 200)].map(|(position, red)| GradientStop {
+            color: Color::from_argb_u8(alpha, red, 20, 30),
+            position,
+        })
+    };
+    let linear = |alpha| Brush::LinearGradient(LinearGradientBrush::new(30., stops(alpha)));
+    let paints = [
+        (solid(255), 0., solid(0)),
+        (solid(255), 3.6, solid(90)),
+        (linear(255), 5.2, solid(90)),
+        (Brush::RadialGradient(RadialGradientBrush::new_circle(stops(255))), 2., linear(90)),
+    ];
+    let radii = [
+        BorderRadius::default(),
+        BorderRadius::new_uniform(0.7),
+        BorderRadius::new_uniform(8.9),
+        BorderRadius::new_uniform(100.),
+        BorderRadius::new(14., 3.5, 22.9, 0.),
+    ];
+    let tiny = euclid::rect(9., 14., 1., 1.);
+    assert!(covered_rect(tiny, BorderRadius::new_uniform(0.5)).is_empty());
+    let shapes = (0..).zip(radii.iter().cycle().take(100)).map(|(i, radius)| {
+        let rect = euclid::rect(9. + i as f32 * 0.09, 14. - i as f32 * 0.07, 51.3, 37.8);
+        (rect, super::scale_overlapping_radii(*radius, rect.size))
+    });
+    // At this position, only the extra pixel of the inset keeps the rounded arc outside the hole.
+    let small_arc = (euclid::rect(9., 9.6, 51.3, 50.8), BorderRadius::new_uniform(1.));
+    for (rect, radius) in shapes.chain([small_arc]) {
+        let hole = covered_rect(rect, radius);
+        assert!(hole.area() > 0.4 * rect.area(), "{hole:?}");
+        for (background, border_width, border) in &paints {
+            let args = DrawRectangleArgs {
+                top_left_radius: radius.top_left,
+                top_right_radius: radius.top_right,
+                bottom_right_radius: radius.bottom_right,
+                bottom_left_radius: radius.bottom_left,
+                border_width: *border_width,
+                border: border.clone(),
+                ..DrawRectangleArgs::from_rect(rect, background.clone())
+            };
+            let data = render_region(screen_size, &[screen], ScaleFactor::new(1.), |commands| {
+                commands.push(RasterCommand::Rectangle { args, clip: screen }, &[])
+            });
+            for (i, pixel) in data.iter().enumerate() {
+                let p = euclid::point2(i as i32 % 80, i as i32 / 80);
+                assert!(
+                    !hole.cast::<i32>().contains(p) || pixel.alpha == 255,
+                    "{p:?} of {rect:?} with {radius:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Leaving out what the element covers doesn't change the pixels once the element is drawn,
+/// whether it's opaque or not.
+#[test]
+fn drop_shadow_under_its_element_is_only_skipped_where_covered() {
+    use super::target_pixel_buffer::DrawRectangleArgs;
+
+    let screen_size = PhysicalSize::new(100, 90);
+    let screen = PhysicalRect::from_size(screen_size);
+    let rect = euclid::rect(24.4, 19.7, 51.2, 43.5);
+    let rounded_clip = RoundedClip {
+        rect: euclid::rect(10, 15, 60, 60),
+        radius: super::PhysicalBorderRadius::new_uniform(25),
+    };
+    for (alpha, blur, radius, rounded_clips) in [
+        (255, 6.3, 0., &[][..]),
+        (255, 14., 9., &[]),
+        (255, 45., 9., &[]),
+        (255, 14., 9., &[rounded_clip]),
+        (200, 14., 9., &[]),
+    ] {
+        let radius = BorderRadius::new_uniform(radius);
+        let mut options = with_opaque_source(BoxShadowOptions {
+            width: euclid::Length::new(rect.width()),
+            height: euclid::Length::new(rect.height()),
+            color: Color::from_argb_u8(200, 10, 20, 30),
+            blur: euclid::Length::new(blur),
+            radius,
+            ..Default::default()
+        });
+        let background = Brush::SolidColor(Color::from_argb_u8(alpha, 200, 100, 50));
+        options.source.as_mut().unwrap().0 = background.clone();
+        let clip = rounded_clips.first().map_or(screen, |clip| clip.rect);
+        let render = |element, draw_element| {
+            render_region(screen_size, &[screen], ScaleFactor::new(1.), |raster_commands| {
+                process_drop_shadow(
+                    raster_commands,
+                    &options,
+                    rect.origin + euclid::vec2(3.2, 5.),
+                    element,
+                    options.color,
+                    &clip,
+                    rounded_clips,
+                    RotationInfo { orientation: RenderingRotation::NoRotation, screen_size },
+                );
+                if draw_element {
+                    let args = DrawRectangleArgs {
+                        top_left_radius: radius.top_left,
+                        top_right_radius: radius.top_right,
+                        bottom_right_radius: radius.bottom_right,
+                        bottom_left_radius: radius.bottom_left,
+                        ..DrawRectangleArgs::from_rect(rect, background.clone())
+                    };
+                    raster_commands.push(RasterCommand::Rectangle { args, clip }, rounded_clips);
+                }
+            })
+        };
+        let element = Some((rect, radius));
+        let case = alloc::format!("alpha {alpha}, blur {blur}, {} clips", rounded_clips.len());
+        assert!(render(element, true) == render(None, true), "{case}");
+        let skipped = render(element, false) != render(None, false);
+        assert_eq!(skipped, alpha == 255 && rounded_clips.is_empty(), "{case}");
     }
 }
