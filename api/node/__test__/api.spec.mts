@@ -642,6 +642,26 @@ test("StyledText.fromMarkdown reports multiple errors", () => {
     expect(lines.length).toBeGreaterThanOrEqual(2);
 });
 
+// Images load from below the base directory only, and any other shows its alt text.
+test("StyledText.fromMarkdownWithImages", () => {
+    const baseDir = path.join(dirname, "resources");
+    const load = (markdown: string) =>
+        StyledText.fromMarkdownWithImages(markdown, baseDir);
+    // A loaded image makes the text differ from the one that shows its alt text.
+    const showsAlt = (markdown: string) =>
+        load(markdown).equals(StyledText.fromMarkdown(markdown));
+
+    expect(showsAlt("![a](rgb.png)")).toBe(false);
+    expect(showsAlt("![a](missing.png)")).toBe(true);
+    // The file exists, but outside of the base directory.
+    expect(
+        showsAlt("![a](../../../../logo/slint-logo-square-light-128x128.png)"),
+    ).toBe(true);
+    expect(() => load("---")).toThrow(
+        "Markdown horizontal rules are not supported",
+    );
+});
+
 test("file loader", () => {
     const testSource = `export component Test {
        in-out property <string> text: "Hello World";
