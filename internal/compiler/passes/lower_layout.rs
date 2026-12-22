@@ -389,14 +389,8 @@ fn lower_element_layout(
 
     let mut elem = elem.borrow_mut();
     let elem = &mut *elem;
-    let is_dialog_layout = layout_type.as_deref() == Some("DialogLayout");
-    let new_base = if is_dialog_layout {
-        type_register.lookup_builtin_element("BackgroundRectangle").unwrap()
-    } else {
-        type_register.empty_type()
-    };
-    let prev_base = std::mem::replace(&mut elem.base_type, new_base);
-    let fill_parent = !is_dialog_layout;
+    let prev_base = std::mem::replace(&mut elem.base_type, type_register.empty_type());
+    let fill_parent = layout_type.as_deref() != Some("DialogLayout");
     elem.default_fill_parent.0 |= fill_parent;
     elem.default_fill_parent.1 |= fill_parent;
     // Create fake properties for the layout properties

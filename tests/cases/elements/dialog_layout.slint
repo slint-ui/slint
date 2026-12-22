@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore mainwidget
-import { StandardButton, Button, Palette } from "std-widgets.slint";
+import { StandardButton, Button } from "std-widgets.slint";
 
 export component TestCase inherits Window {
     width: 400px;
@@ -45,9 +45,8 @@ export component TestCase inherits Window {
     // A DialogLayout takes its preferred size instead of filling the window
     property <bool> size_ok: layout.width < root.width && layout.height < root.height;
     property <bool> fill_width_ok: fill-width.width == root.width && fill-width.height < root.height;
-    property <bool> background_ok: layout.background == Palette.background;
     out property <bool> test: mainwidget_ok && ok_ok && action_ok && cancel_ok && order_ok && size_ok
-        && fill_width_ok && background_ok;
+        && fill_width_ok;
 }
 
 /*
