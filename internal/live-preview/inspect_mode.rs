@@ -4,8 +4,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
+use i_slint_core::cursor::MouseCursorInner;
 use i_slint_core::input::{InputCapture, InternalKeyEvent, KeyEventType, MouseEvent, key_codes};
-use i_slint_core::items::ItemRc;
+use i_slint_core::items::{BuiltInMouseCursor, ItemRc};
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::platform::PointerEventButton;
 use i_slint_core::window::{WindowAdapter, WindowAdapterRc};
@@ -93,6 +94,10 @@ impl InspectMode {
 }
 
 impl InputCapture for InspectMode {
+    fn cursor(&self) -> MouseCursorInner {
+        MouseCursorInner::BuiltIn(BuiltInMouseCursor::Crosshair)
+    }
+
     fn pointer_event(&self, window: &WindowAdapterRc, event: &MouseEvent) {
         let position = match event {
             MouseEvent::Exit => return self.set_hover(None),

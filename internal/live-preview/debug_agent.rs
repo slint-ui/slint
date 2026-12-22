@@ -325,6 +325,7 @@ mod inspect_mode_tests {
                 y: 80px;
                 width: 100px;
                 height: 20px;
+                mouse-cursor: pointer;
                 clicked => { root.clicks += 1; }
             }
             popup := PopupWindow {
@@ -478,6 +479,12 @@ mod inspect_mode_tests {
             handle_at(&self.window_adapter(), x, y)
         }
 
+        fn cursor(&self) -> i_slint_core::cursor::MouseCursorInner {
+            i_slint_backend_testing::access_testing_window(self.instance().window(), |window| {
+                window.mouse_cursor()
+            })
+        }
+
         fn open_native_popup(&self) -> i_slint_core::window::WindowAdapterRc {
             let window = self.instance().window();
             i_slint_backend_testing::access_testing_window(window, |window| {
@@ -599,6 +606,23 @@ mod inspect_mode_tests {
         preview.inspect(false);
         preview.click(50., 90.);
         assert_eq!(preview.property("clicks"), Value::Number(1.));
+    }
+
+    /// The crosshair replaces the app's own cursor until the mode ends.
+    #[test]
+    fn the_cursor_is_a_crosshair_in_the_mode() {
+        use i_slint_core::cursor::MouseCursorInner;
+        use i_slint_core::items::BuiltInMouseCursor;
+        let mut preview = Preview::new();
+        preview.show();
+        preview.move_to(50., 90.);
+        assert_eq!(preview.cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer));
+        preview.inspect(true);
+        preview.move_to(50., 90.);
+        assert_eq!(preview.cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Crosshair));
+        preview.inspect(false);
+        preview.move_to(50., 90.);
+        assert_eq!(preview.cursor(), MouseCursorInner::BuiltIn(BuiltInMouseCursor::Pointer));
     }
 
     /// Escape ends the mode when it's released, tells the debugger once and never reaches the app.
