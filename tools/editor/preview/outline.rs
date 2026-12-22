@@ -352,14 +352,6 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     });
 }
 
-enum OutlineDrop {
-    Move(TextSize),
-    Insert {
-        component: Box<i_slint_editor_preview::component_catalog::ComponentInformation>,
-        size: Option<i_slint_core::lengths::LogicalSize>,
-    },
-}
-
 fn drop_edit(
     drag_item: DragItem,
     target_uri: SharedString,
@@ -403,6 +395,14 @@ fn drop_edit(
             &state.known_components,
         )
     })
+}
+
+enum OutlineDrop {
+    Move(TextSize),
+    Insert {
+        component: Box<i_slint_editor_preview::component_catalog::ComponentInformation>,
+        size: Option<i_slint_core::lengths::LogicalSize>,
+    },
 }
 
 impl OutlineDrop {
