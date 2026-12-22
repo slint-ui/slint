@@ -387,15 +387,20 @@ fn collect_all_element_nodes_covering(
         })
         .collect::<Vec<_>>();
 
-    if let Some((root, others)) = candidates.split_last_mut() {
-        root.is_in_root_component = true;
-        for candidate in others {
-            candidate.is_in_root_component = candidate.node.source_file.path()
-                == root.node.source_file.path()
-                && root.node.text_range().contains_range(candidate.node.text_range());
-        }
-    }
+    assign_is_in_root_component(&mut candidates);
     candidates
+}
+
+fn assign_is_in_root_component(candidates: &mut [SelectionCandidate]) {
+    // A child can extend beyond the preview root, so the root may be missing from the hits.
+    preview::PREVIEW_STATE.with_borrow(|state| {
+        let Some(root) = &state.preview_root else { return };
+        for candidate in candidates {
+            candidate.is_in_root_component = candidate.node.source_file.path()
+                == root.source_file.path()
+                && root.text_range().contains_range(candidate.node.text_range());
+        }
+    });
 }
 
 fn select_element_at_impl(
@@ -935,6 +940,24 @@ export component Demo inherits Window {{
 
         assert!(hovered.valid);
         assert_eq!(SourcePath::new(hovered.element_path.as_str()), main_path);
+    }
+
+    #[test]
+    fn picking_outside_the_root_respects_component_boundaries() {
+        let source = r#"
+component Child {
+    Rectangle { x: 200px; y: 0px; width: 200px; height: 200px; }
+}
+export component Root {
+    width: 200px;
+    height: 200px;
+    Child { x: 0px; y: 0px; }
+}"#;
+        let instance = crate::preview::test::interpret_test("fluent", source);
+        let position = LogicalPoint::new(250., 100.);
+        assert!(super::select_element_at_impl(&instance, position, false).is_none());
+        let child = super::select_element_at_impl(&instance, position, true).unwrap();
+        assert_eq!(u32::from(child.location().offset), source.find("Rectangle").unwrap() as u32);
     }
 
     #[test]
