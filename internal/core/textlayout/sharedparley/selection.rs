@@ -138,18 +138,19 @@ impl Layout {
                 continue;
             }
 
-            let local_start = selection_start - paragraph.range.start;
-            let local_end = selection_end - paragraph.range.start;
+            let local = paragraph.images.selection_to_layout(
+                selection_start - paragraph.range.start..selection_end - paragraph.range.start,
+            );
 
             let selection = parley::editing::Selection::new(
                 parley::editing::Cursor::from_byte_index(
                     &paragraph.layout,
-                    local_start,
+                    local.start,
                     Default::default(),
                 ),
                 parley::editing::Cursor::from_byte_index(
                     &paragraph.layout,
-                    local_end,
+                    local.end,
                     Default::default(),
                 ),
             );

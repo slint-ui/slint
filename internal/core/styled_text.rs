@@ -17,6 +17,25 @@ pub struct StyledText {
     pub(crate) paragraphs: crate::SharedVector<Paragraph>,
 }
 
+/// The image and the size that `inline_image` takes in a text layout,
+/// or `None` when its alt text shows instead.
+#[cfg(feature = "shared-parley")]
+pub(crate) fn inline_image_box(
+    inline_image: &i_slint_common::styled_text::InlineImage<crate::graphics::Image>,
+) -> Option<(&crate::graphics::Image, crate::graphics::IntSize)> {
+    let image = inline_image.image.as_ref()?;
+    // An SVG has a size before the browser loaded it, or failed to.
+    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+    if let crate::graphics::ImageInner::HTMLImage(html_image) =
+        <&crate::graphics::ImageInner>::from(image)
+        && !html_image.is_loaded()
+    {
+        return None;
+    }
+    let size = image.size();
+    (!size.is_empty()).then_some((image, size))
+}
+
 /// Error returned when [`StyledText::from_markdown`] cannot parse the provided markdown input.
 #[cfg(feature = "std")]
 #[derive(Debug, Clone, PartialEq, Eq)]

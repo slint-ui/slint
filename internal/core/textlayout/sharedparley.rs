@@ -161,6 +161,7 @@ pub use super::DEFAULT_FONT_SIZE;
 
 mod cache;
 mod draw;
+mod images;
 mod layout;
 mod selection;
 mod shaping;

@@ -9,7 +9,9 @@
 //! one function it happens through: measuring and drawing must register identical cache
 //! dependencies, so neither may shape through anything narrower.
 
+use super::images::InlineImages;
 use super::*;
+use alloc::borrow::Cow;
 
 /// Font size of inline `code` runs, as a fraction of the surrounding body
 /// text. Matches the convention used by GitHub-style markdown renderers — the
@@ -182,6 +184,7 @@ impl LayoutWithoutLineBreaksBuilder {
         text: &str,
         formatting: impl IntoIterator<Item = i_slint_common::styled_text::FormattedSpan>,
         link_color: Option<Color>,
+        boxes: impl IntoIterator<Item = parley::InlineBox>,
     ) -> parley::Layout<Brush> {
         use i_slint_common::styled_text::Style;
 
@@ -250,6 +253,10 @@ impl LayoutWithoutLineBreaksBuilder {
                         );
                     }
                 }
+            }
+
+            for inline_box in boxes {
+                builder.push_inline_box(inline_box);
             }
 
             builder.build(text)
@@ -368,11 +375,24 @@ struct ParagraphSource<'a> {
     styled: Option<&'a crate::styled_text::Paragraph>,
 }
 
-impl ParagraphSource<'_> {
-    fn build(&self, source: &TextSource, font_context: &mut FontContext) -> parley::Layout<Brush> {
-        let formatting = self.styled.into_iter().flat_map(|styled| styled.formatting.clone());
+impl<'a> ParagraphSource<'a> {
+    fn build(
+        &self,
+        source: &TextSource,
+        font_context: &mut FontContext,
+    ) -> (parley::Layout<Brush>, Cow<'a, str>, InlineImages) {
+        let images = self.styled.map_or(&[][..], |styled| &styled.images);
+        let (text, images) = InlineImages::new(self.text, images, source.builder.scale_factor);
+        let formatting =
+            self.styled.into_iter().flat_map(|styled| &styled.formatting).map(|span| {
+                let mut span = span.clone();
+                span.range = images.range_to_layout(span.range);
+                span
+            });
         let link_color = self.styled.map(|_| source.link_color);
-        source.builder.build(font_context, self.text, formatting, link_color)
+        let layout =
+            source.builder.build(font_context, &text, formatting, link_color, images.boxes());
+        (layout, text, images)
     }
 
     fn quote_depth(&self) -> u8 {
@@ -398,7 +418,7 @@ pub(super) fn create_text_paragraphs(
 ) -> Vec<TextParagraph> {
     let mut paragraphs =
         source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-            let layout = paragraph.build(source, font_context);
+            let (layout, layout_text, images) = paragraph.build(source, font_context);
             let (links, code_ranges) = paragraph
                 .styled
                 .map(|styled| {
@@ -406,14 +426,23 @@ pub(super) fn create_text_paragraphs(
                         .formatting
                         .iter()
                         .filter(|s| matches!(s.style, i_slint_common::styled_text::Style::Code))
-                        .map(|s| s.range.clone())
+                        .map(|s| images.range_to_layout(s.range.clone()))
                         .collect();
-                    (styled.links.clone(), code_ranges)
+                    let links = styled
+                        .links
+                        .iter()
+                        .enumerate()
+                        .map(|(index, (range, url))| {
+                            (images.link_to_layout(index, range.clone()), url.clone())
+                        })
+                        .collect();
+                    (links, code_ranges)
                 })
                 .unwrap_or_default();
             let quote_depth = paragraph.quote_depth();
             let mut shaped =
-                TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges);
+                TextParagraph::new(&layout_text, paragraph.range, layout, links, code_ranges);
+            shaped.images = images;
             shaped.quote_depth = quote_depth;
             shaped
         });
@@ -432,7 +461,7 @@ pub(super) fn paragraph_content_widths(
 ) -> Vec<parley::ContentWidths> {
     let quote_step = source.builder.quote_step();
     source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-        let mut widths = paragraph.build(source, font_context).calculate_content_widths();
+        let mut widths = paragraph.build(source, font_context).0.calculate_content_widths();
         let x = (quote_step * paragraph.quote_depth() as f32).get();
         widths.min += x;
         widths.max += x;
@@ -542,6 +571,9 @@ pub(super) struct TextParagraph {
     pub(super) unconstrained_size: Option<PhysicalSize>,
     /// See [`i_slint_common::styled_text::StyledTextParagraph::quote_depth`].
     pub(super) quote_depth: u8,
+    /// The offsets of `layout`, `links` and `code_ranges` are into the text with these images,
+    /// and `range` is into the raw text.
+    pub(super) images: InlineImages,
 }
 
 impl TextParagraph {
@@ -565,6 +597,7 @@ impl TextParagraph {
             broken_for: None,
             unconstrained_size: None,
             quote_depth: 0,
+            images: InlineImages::default(),
         }
     }
 

@@ -1,0 +1,22 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// An image taller than the element is clipped by it, and not scaled down.
+
+// Bitmap fonts show the alt text, so there is no image to clip.
+//ignore: software-embed-assets
+//SIZE=40x40
+
+export component TestCase inherits Window {
+    width: 40px;
+    height: 40px;
+    background: white;
+
+    StyledText {
+        x: 4px;
+        y: 4px;
+        width: 32px;
+        height: 12px;
+        text: @markdown("![](../image/border-image-rect.png)");
+    }
+}

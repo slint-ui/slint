@@ -1,9 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore bidi
+// cSpell: ignore bidi catend cdefghijk fffc seea
 
-use super::shaping::{create_text_paragraphs, paragraph_content_widths, paragraph_ranges};
+use super::shaping::{
+    content_widths_builder, create_text_paragraphs, paragraph_content_widths, paragraph_ranges,
+};
 use super::*;
 
 fn paragraphs(text: &str) -> Vec<&str> {
@@ -790,4 +792,408 @@ fn drawn_lines_skip_lines_clipped_off_the_top() {
     assert!(last >= 2);
     let everything = PhysicalLength::new(f32::MIN)..PhysicalLength::new(f32::MAX);
     assert_eq!(drawn_line_indices(&layout, &everything, last), [last]);
+}
+
+mod images {
+    use super::*;
+    use crate::graphics::{Image, Rgba8Pixel, SharedPixelBuffer};
+    use crate::items::TextCursorAffinity;
+    use crate::styled_text::{Paragraph, StyledText};
+    use crate::textlayout::sharedparley::shaping::{
+        LayoutWithoutLineBreaksBuilder, wrap_builder_for_tests,
+    };
+
+    fn blank(width: u32, height: u32) -> Image {
+        Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::new(width, height))
+    }
+
+    /// Parses `markdown`. An image with the source `40x60` loads at that size, any other fails.
+    fn styled(markdown: &str) -> StyledText {
+        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<_, &[Paragraph]>(
+            markdown,
+            &[],
+            &mut |_, src, _| {
+                let (width, height) = src.split_once('x')?;
+                Some(blank(width.parse().ok()?, height.parse().ok()?))
+            },
+        );
+        assert!(errors.is_empty(), "{errors:?}");
+        StyledText { paragraphs: paragraphs.as_slice().into() }
+    }
+
+    fn source(markdown: &str, builder: &LayoutWithoutLineBreaksBuilder) -> TextSource {
+        TextSource::new(
+            PlainOrStyledText::Styled(styled(markdown)),
+            builder.clone(),
+            Color::default(),
+        )
+    }
+
+    fn lay_out_with(
+        markdown: &str,
+        builder: LayoutWithoutLineBreaksBuilder,
+        options: LayoutOptions,
+    ) -> Layout {
+        let mut font_ctx = test_font_context();
+        let paragraphs = create_text_paragraphs(&source(markdown, &builder), &mut font_ctx, None);
+        let scale_factor = builder.scale_factor;
+        layout(&builder, &mut font_ctx, paragraphs, scale_factor, options, None)
+    }
+
+    fn width(width: f32) -> LayoutOptions {
+        LayoutOptions { max_width: Some(LogicalLength::new(width)), ..Default::default() }
+    }
+
+    fn lay_out(markdown: &str) -> Layout {
+        lay_out_with(markdown, wrap_builder_for_tests(), LayoutOptions::default())
+    }
+
+    /// The boxes of the first paragraph, as (line, rectangle in layout coordinates).
+    fn boxes(layout: &Layout) -> Vec<(usize, PhysicalRect)> {
+        let paragraph = &layout.paragraphs[0];
+        let x = paragraph.x(layout.quote_step).get();
+        let mut boxes = Vec::new();
+        for (index, line) in paragraph.layout.lines().enumerate() {
+            for item in line.items() {
+                if let parley::PositionedLayoutItem::InlineBox(b) = item {
+                    let rect = PhysicalRect::new(
+                        PhysicalPoint::new(x + b.x, b.y),
+                        PhysicalSize::new(b.width, b.height),
+                    );
+                    boxes.push((index, rect));
+                }
+            }
+        }
+        boxes
+    }
+
+    fn the_box(layout: &Layout) -> PhysicalRect {
+        let boxes = boxes(layout);
+        assert_eq!(boxes.len(), 1, "{boxes:?}");
+        boxes[0].1
+    }
+
+    fn line_count(layout: &Layout) -> usize {
+        layout.paragraphs.iter().map(|p| p.layout.lines().len()).sum()
+    }
+
+    /// The horizontal extents that selecting `range` of the raw text highlights.
+    fn highlight(layout: &Layout, range: Range<usize>) -> Vec<Range<f32>> {
+        let band = PhysicalLength::new(f32::NEG_INFINITY)..PhysicalLength::new(f32::INFINITY);
+        layout.selection_geometry(range, &band, |x| x).0.iter().map(|span| span.x()).collect()
+    }
+
+    fn covers(spans: &[Range<f32>], rect: PhysicalRect) -> bool {
+        spans.iter().any(|s| s.start <= rect.min_x() + 0.5 && s.end >= rect.max_x() - 0.5)
+    }
+
+    fn click(layout: &Layout, x: f32, rect: PhysicalRect) -> Option<std::string::String> {
+        link_in_layout(layout, PhysicalPoint::new(x, rect.center().y))
+    }
+
+    /// The bottom of an image sits on the baseline, and only a taller image than the text grows the line.
+    #[test]
+    fn image_sits_on_the_baseline_and_grows_the_line() {
+        let text_height = lay_out("ab").height.get();
+
+        let layout = lay_out("ab ![c](40x60) d");
+        let rect = the_box(&layout);
+        assert_eq!(rect.size, PhysicalSize::new(40., 60.));
+        let baseline = layout.paragraphs[0].layout.lines().next().unwrap().metrics().baseline;
+        assert!((rect.max_y() - baseline).abs() <= 0.5, "{rect:?} on {baseline}");
+        assert!(layout.height.get() >= 60.);
+
+        // A small image doesn't grow the line.
+        assert_eq!(lay_out("ab ![c](40x8) d").height.get(), text_height);
+    }
+
+    /// A line breaks before and after an image, also without spaces.
+    #[test]
+    fn image_wraps_like_a_word() {
+        let layout = lay_out_with("foo![c](40x20)bar", wrap_builder_for_tests(), width(50.));
+        assert_eq!(line_count(&layout), 3);
+        assert_eq!(boxes(&layout)[0].0, 1);
+    }
+
+    /// A narrow width shrinks an image and keeps its aspect ratio; a wider one restores its natural size.
+    #[test]
+    fn image_shrinks_to_the_width_and_never_enlarges() {
+        let builder = wrap_builder_for_tests();
+        let mut font_ctx = test_font_context();
+        let mut paragraphs =
+            create_text_paragraphs(&source("![c](200x100)", &builder), &mut font_ctx, None);
+        // The same paragraphs, as the cache reuses them.
+        for (max_width, expected) in [
+            (Some(400.), (200., 100.)),
+            (Some(120.), (120., 60.)),
+            (None, (200., 100.)),
+            (Some(50.), (50., 25.)),
+            (Some(300.), (200., 100.)),
+        ] {
+            let options = LayoutOptions {
+                max_width: max_width.map(LogicalLength::new),
+                ..Default::default()
+            };
+            let layout =
+                layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.), options, None);
+            let rect = the_box(&layout);
+            assert_eq!((rect.width(), rect.height()), expected, "at {max_width:?}");
+            assert_eq!(layout.height.get(), layout.paragraphs[0].layout.height());
+            assert!(layout.height.get() >= expected.1 && layout.height.get() < expected.1 + 10.);
+            paragraphs = layout.dismantle().0;
+        }
+    }
+
+    /// Without any width, an image has no size, also with a quote indent on top.
+    #[test]
+    fn image_at_width_zero() {
+        for markdown in ["a ![x](40x60) b", "> ![x](40x60)"] {
+            let layout = lay_out_with(markdown, wrap_builder_for_tests(), width(0.));
+            assert_eq!(the_box(&layout).size, PhysicalSize::zero(), "{markdown}");
+        }
+    }
+
+    /// The indent of a quote takes from the width that an image has.
+    #[test]
+    fn image_in_a_quote_shrinks_by_the_indent() {
+        let layout = lay_out_with("> ![c](200x100)", wrap_builder_for_tests(), width(120.));
+        assert_eq!(the_box(&layout).width(), 120. - quote_step(1.));
+    }
+
+    /// The height of the element does not scale an image.
+    #[test]
+    fn image_keeps_its_size_when_taller_than_the_element() {
+        let options = LayoutOptions { max_height: Some(LogicalLength::new(10.)), ..width(400.) };
+        let layout = lay_out_with("![c](40x60)", wrap_builder_for_tests(), options);
+        assert_eq!(the_box(&layout).size, PhysicalSize::new(40., 60.));
+    }
+
+    /// The box is the natural size in logical pixels.
+    #[test]
+    fn scale_factor_scales_the_box() {
+        let builder = LayoutWithoutLineBreaksBuilder::new(
+            None,
+            None,
+            TextWrap::WordWrap,
+            None,
+            ScaleFactor::new(2.),
+        );
+        let layout = lay_out_with("![c](40x60)", builder.clone(), width(400.));
+        assert_eq!(the_box(&layout).size, PhysicalSize::new(80., 120.));
+        let layout = lay_out_with("![c](40x60)", builder, width(20.));
+        assert_eq!(the_box(&layout).size, PhysicalSize::new(40., 60.));
+    }
+
+    /// The minimum width of a paragraph holds its widest image at its natural size.
+    #[test]
+    fn content_widths_hold_the_natural_width() {
+        let builder = content_widths_builder(FontRequest::default(), ScaleFactor::new(1.));
+        let widths = |markdown: &str| {
+            let source = source(markdown, &builder);
+            let widths = paragraph_content_widths(&source, &mut test_font_context(), None)[0];
+            (widths.min, widths.max)
+        };
+        let (min, max) = widths("abc ![c](100x10) def");
+        assert_eq!(min, 100.);
+        assert!(max > 140.);
+        assert_eq!(widths(">> ![c](100x10)").0, 100. + 2. * quote_step(1.));
+
+        // Without a width limit, the image adds no line break.
+        let layout = lay_out("abc ![c](100x10) def");
+        assert_eq!(line_count(&layout), 1);
+        assert_eq!(the_box(&layout).width(), 100.);
+    }
+
+    /// An image is clickable if it is in a link, also with an empty alt text, and not beside it.
+    #[test]
+    fn links_cover_their_images() {
+        let layout = lay_out("x [![c](40x40)](u) y");
+        let rect = the_box(&layout);
+        assert_eq!(click(&layout, rect.center().x, rect).as_deref(), Some("u"));
+        assert_eq!(click(&layout, rect.min_x() - 2., rect), None);
+        assert_eq!(click(&layout, rect.max_x() + 2., rect), None);
+
+        let layout = lay_out("[see ![c](40x40)](u)");
+        let rect = the_box(&layout);
+        assert_eq!(click(&layout, rect.center().x, rect).as_deref(), Some("u"));
+        assert_eq!(click(&layout, 2., rect).as_deref(), Some("u"));
+
+        for markdown in ["[![](40x40)](u)", "x [see ![](40x40)](u) y", "[![](40x40) see](u)"] {
+            let layout = lay_out(markdown);
+            let rect = the_box(&layout);
+            assert_eq!(click(&layout, rect.center().x, rect).as_deref(), Some("u"), "{markdown}");
+        }
+        for markdown in ["x ![](40x40)[a](u) y", "x [a](u)![](40x40) y"] {
+            let layout = lay_out(markdown);
+            let rect = the_box(&layout);
+            assert_eq!(click(&layout, rect.center().x, rect), None, "{markdown}");
+        }
+    }
+
+    /// An autolink inside a link opens its own target; what is beside it opens the outer one.
+    #[test]
+    fn autolink_inside_a_link_wins_the_click_on_it() {
+        // The raw text is "ia http://h z", with the alt text at 0..1.
+        let layout = lay_out("[![i](40x60)a <http://h> z](u)");
+        let rect = the_box(&layout);
+        let y = rect.max_y() - 2.;
+        let link_at = |x| link_in_layout(&layout, PhysicalPoint::new(x, y));
+        let text_x = |offset| {
+            let affinity = TextCursorAffinity::NextCharacter;
+            let width = PhysicalLength::new(1.);
+            layout.cursor_rect_for_byte_offset(offset, affinity, width).origin.x
+        };
+        let middle = |offset| (text_x(offset) + text_x(offset + 1)) / 2.;
+        assert_eq!(link_at(rect.center().x).as_deref(), Some("u"));
+        assert_eq!(link_at(middle(1)).as_deref(), Some("u"));
+        assert_eq!(link_at(middle(5)).as_deref(), Some("http://h"));
+        assert_eq!(link_at(middle(12)).as_deref(), Some("u"));
+    }
+
+    /// A selection takes an image only with a byte of its alt text.
+    #[test]
+    fn a_selection_takes_an_image_with_a_byte_of_its_alt_text() {
+        // The raw text is "seea catend", with the alt text at 3..8.
+        let layout = lay_out("see![a cat](40x20)end");
+        let rect = the_box(&layout);
+        for range in [0..3, 8..11] {
+            assert!(!covers(&highlight(&layout, range.clone()), rect), "{range:?}");
+        }
+        for range in [0..4, 7..11, 4..5, 3..8, 0..11] {
+            assert!(covers(&highlight(&layout, range.clone()), rect), "{range:?}");
+        }
+    }
+
+    /// The two halves of an image are the two ends of its alt text.
+    #[test]
+    fn hit_test_and_cursor_on_an_image() {
+        // The raw text is "ab a cat cd", with the alt text at 3..8.
+        let layout = lay_out("ab ![a cat](40x60) cd");
+        let rect = the_box(&layout);
+        let offset_at = |x| layout.byte_offset_from_point(PhysicalPoint::new(x, rect.center().y)).0;
+        assert_eq!(offset_at(rect.min_x() + 2.), 3);
+        assert_eq!(offset_at(rect.max_x() - 2.), 8);
+        assert_eq!(offset_at(1000.), 11);
+
+        let cursor_x = |offset| {
+            let affinity = TextCursorAffinity::NextCharacter;
+            layout.cursor_rect_for_byte_offset(offset, affinity, PhysicalLength::new(1.)).origin.x
+        };
+        assert_eq!(cursor_x(3), rect.min_x());
+        assert_eq!(cursor_x(8), rect.max_x());
+    }
+
+    /// In right-to-left text, the start of the alt text is on the right of the image.
+    #[test]
+    fn right_to_left_text() {
+        // "אב ", the alt text "x" at 5..6, " גד".
+        let layout = lay_out("\u{5d0}\u{5d1} ![x](40x20) \u{5d2}\u{5d3}");
+        let rect = the_box(&layout);
+        let offset_at = |x| layout.byte_offset_from_point(PhysicalPoint::new(x, rect.center().y)).0;
+        // The leading half is the right one.
+        assert_eq!(offset_at(rect.max_x() - 2.), 5);
+        assert_eq!(offset_at(rect.min_x() + 2.), 6);
+        assert!(covers(&highlight(&layout, 5..6), rect));
+        assert!(!covers(&highlight(&layout, 0..5), rect));
+        assert!(!covers(&highlight(&layout, 6..11), rect));
+
+        let affinity = TextCursorAffinity::NextCharacter;
+        let cursor = layout.cursor_rect_for_byte_offset(5, affinity, PhysicalLength::new(1.));
+        assert!((cursor.origin.x - rect.max_x()).abs() <= 1., "{cursor:?} {rect:?}");
+    }
+
+    /// An image with an empty alt text is selected with the text on both sides of it,
+    /// or at an edge with all of the text.
+    #[test]
+    fn selection_of_an_empty_alt_text() {
+        // The image at the start: raw "ab".
+        let layout = lay_out("![](40x20)ab");
+        let rect = the_box(&layout);
+        assert!(covers(&highlight(&layout, 0..2), rect));
+        assert!(!covers(&highlight(&layout, 0..1), rect));
+        assert!(!covers(&highlight(&layout, 1..2), rect));
+
+        // At the end.
+        let layout = lay_out("ab![](40x20)");
+        let rect = the_box(&layout);
+        assert!(covers(&highlight(&layout, 0..2), rect));
+        assert!(!covers(&highlight(&layout, 1..2), rect));
+        assert!(!covers(&highlight(&layout, 0..1), rect));
+
+        // In the middle, where the selection needs text on both sides.
+        let layout = lay_out("ab![](40x20)cd");
+        let rect = the_box(&layout);
+        assert!(covers(&highlight(&layout, 1..3), rect));
+        assert!(!covers(&highlight(&layout, 0..2), rect));
+        assert!(!covers(&highlight(&layout, 2..4), rect));
+
+        // Alone, nothing can select it.
+        let layout = lay_out("![](40x20)");
+        assert_eq!(the_box(&layout).width(), 40.);
+        assert!(highlight(&layout, 0..1).is_empty());
+    }
+
+    /// The line that `max-lines` cuts at ends at the right offset of the raw text.
+    #[test]
+    fn max_lines_with_images() {
+        // The image takes the second of three lines.
+        // Its alt text is longer than U+FFFC, so raw and layout offsets differ.
+        let options = LayoutOptions { max_lines: Some(2), ..width(105.) };
+        let layout =
+            lay_out_with("ab ![an alt](100x20) cdefghijk", wrap_builder_for_tests(), options);
+        assert_eq!(line_count(&layout), 3);
+        assert_eq!(layout.line_limit_cut, Some((0, 1)));
+        let below = PhysicalPoint::new(0., layout.height.get() + 5.);
+        assert_eq!(layout.byte_offset_from_point(below).0, "ab an alt ".len());
+    }
+
+    /// An image without a box leaves its alt text, with the styles around it.
+    #[test]
+    fn failed_image_shows_its_alt_text() {
+        for source in ["missing", "0x0"] {
+            let layout = lay_out(&std::format!("a [`b` ![alt]({source})](u)"));
+            let paragraph = &layout.paragraphs[0];
+            assert!(boxes(&layout).is_empty());
+            assert_eq!(paragraph.links[0].0, 2..7);
+            assert_eq!(layout.max_width, lay_out("a [`b` alt](u)").max_width);
+        }
+    }
+
+    /// A U+FFFC that is in the text is ordinary text, also next to an image.
+    #[test]
+    fn a_typed_object_replacement_character_gets_no_box() {
+        let layout = lay_out("a\u{fffc}b");
+        assert!(boxes(&layout).is_empty());
+
+        // The image is at the raw offset 3, between the two typed characters.
+        let layout = lay_out("\u{fffc}![c](40x20)\u{fffc}");
+        let rect = the_box(&layout);
+        assert!(rect.min_x() > 0.);
+        assert!(covers(&highlight(&layout, 3..4), rect));
+        assert!(!covers(&highlight(&layout, 0..3), rect));
+        assert!(!covers(&highlight(&layout, 4..7), rect));
+    }
+
+    /// A `@markdown` image whose file is broken or missing at run time, but had a header at build
+    /// time, leaves a gap of its size, as `@image-url` does.
+    #[cfg(all(feature = "image-decoders", not(target_arch = "wasm32")))]
+    #[test]
+    fn image_with_only_a_header_leaves_a_gap_of_its_size() {
+        let header = crate::graphics::ImageHeader { width: 60, height: 40, animated: false };
+        let image = crate::graphics::load_image_from_path(
+            std::path::Path::new("/no/such/file.png"),
+            Some(header),
+        )
+        .unwrap();
+        let text = crate::styled_text::parse_markdown("![c](x.png)", &[], &[image]);
+        let builder = wrap_builder_for_tests();
+        let mut font_ctx = test_font_context();
+        let source =
+            TextSource::new(PlainOrStyledText::Styled(text), builder.clone(), Color::default());
+        let paragraphs = create_text_paragraphs(&source, &mut font_ctx, None);
+        let options = LayoutOptions::default();
+        let layout =
+            layout(&builder, &mut font_ctx, paragraphs, ScaleFactor::new(1.), options, None);
+        assert_eq!(the_box(&layout).size, PhysicalSize::new(60., 40.));
+    }
 }

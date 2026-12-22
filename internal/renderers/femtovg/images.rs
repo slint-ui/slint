@@ -304,6 +304,15 @@ impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
         })
     }
 
+    pub(crate) fn get(&self, cache_key: &TextureCacheKey) -> Option<Rc<Texture<R>>> {
+        self.0.get(cache_key).cloned()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
     pub(crate) fn drain(&mut self) {
         self.0.retain(|_, cached_image| {
             // * Retain images that are used by elements, so that they can be effectively

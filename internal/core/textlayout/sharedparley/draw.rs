@@ -51,6 +51,19 @@ pub trait GlyphRenderer: crate::item_rendering::ItemRenderer {
         y.round()
     }
 
+    /// Draws `image` scaled to fill `physical_rect`, without colorizing it.
+    /// A scalable image is rasterized at the size of the rectangle.
+    fn draw_inline_image(&mut self, image: &crate::graphics::Image, physical_rect: PhysicalRect);
+
+    /// Called after drawing a text for each of its image boxes, also those that weren't drawn,
+    /// so that a renderer can keep what it made for them.
+    fn retain_inline_image(
+        &mut self,
+        _image: &crate::graphics::Image,
+        _physical_size: PhysicalSize,
+    ) {
+    }
+
     /// Draws the glyphs provided by glyphs_it with the specified font, font_size, and brush at the
     /// given y offset. The `normalized_coords` are F2Dot14 values in fvar axis order for variable
     /// font rendering. The `synthesis` contains design-space variation settings and faux
@@ -121,6 +134,18 @@ enum LineVisibility {
 }
 
 impl TextParagraph {
+    fn retain_inline_images<R: GlyphRenderer>(&self, item_renderer: &mut R) {
+        if self.images.is_empty() {
+            return;
+        }
+        for item in self.layout.lines().flat_map(|line| line.items()) {
+            if let parley::PositionedLayoutItem::InlineBox(inline_box) = item {
+                let size = PhysicalSize::new(inline_box.width, inline_box.height);
+                item_renderer.retain_inline_image(self.images.image(inline_box.id), size);
+            }
+        }
+    }
+
     /// Returns whether each glyph of `line` belongs to a control character, in the order its
     /// glyph runs yield them, or an empty vector when the line has no control character.
     /// Fonts have no glyph for control characters, so drawing them shows the missing-glyph box.
@@ -363,7 +388,15 @@ impl TextParagraph {
                             );
                         }
                     }
-                    parley::PositionedLayoutItem::InlineBox(_inline_box) => {}
+                    parley::PositionedLayoutItem::InlineBox(inline_box) => {
+                        let rect = PhysicalRect::new(
+                            origin + PhysicalPoint::new(inline_box.x, inline_box.y).to_vector(),
+                            PhysicalSize::new(inline_box.width, inline_box.height),
+                        );
+                        if !rect.is_empty() {
+                            item_renderer.draw_inline_image(self.images.image(inline_box.id), rect);
+                        }
+                    }
                 };
             }
         }
@@ -861,6 +894,10 @@ impl Layout {
                 default_text_color,
                 selection,
             );
+        }
+
+        for paragraph in self.visible_paragraphs() {
+            paragraph.retain_inline_images(item_renderer);
         }
     }
 }
