@@ -9,6 +9,7 @@ use crate::api::{
     CloseRequestResponse, LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize,
     PlatformError, Window, WindowPosition, WindowSize,
 };
+use crate::context::ModalWindow;
 use crate::cursor::{MouseCursorHandling, MouseCursorInner};
 use crate::input::{
     BackendDragEvent, ClickState, DragData, FocusEvent, FocusReason, InternalKeyEvent,
@@ -56,6 +57,8 @@ pub enum WindowKind {
     Popup,
     /// Popup Menu
     Menu,
+    /// A `Dialog` declared within another component and shown from Slint.
+    Dialog,
 }
 
 /// This trait represents the adaptation layer between the [`Window`] API and then
@@ -236,12 +239,14 @@ pub trait WindowAdapterInternal: core::any::Any {
     ) {
     }
 
-    /// Create a window for a popup.
+    /// Create a window for a popup or a dialog.
     /// This function will create only the window adapter but does not show the popup it self
     /// Use this window adapter to create a new popup window and show it with `show_popup()`
     ///
     /// If this function return None (the default implementation), then the
     /// popup will be rendered within the window itself.
+    /// For [`WindowKind::Dialog`], return a top-level window, such as from
+    /// [`crate::SlintContext::create_window_adapter`]: Slint shows it with this window as parent.
     fn create_child_window_adapter(
         &self,
         _window_kind: WindowKind,
@@ -350,6 +355,7 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
     /// Return [`PlatformError::Unsupported`] if the windowing system can't show a window with these options:
     /// Slint then shows the window with [`WindowAdapter::set_visible()`].
+    /// Slint blocks input to the windows that a modal window blocks itself, whether or not the windowing system does.
     fn show_with_options(&self, _options: &crate::api::WindowOptions) -> Result<(), PlatformError> {
         Err(PlatformError::Unsupported)
     }
@@ -465,6 +471,12 @@ impl WindowProperties<'_> {
     /// Returns true if the window should be shown fullscreen; false otherwise.
     pub fn is_fullscreen(&self) -> bool {
         self.0.is_fullscreen()
+    }
+
+    /// Returns true if the window's root element is a `Dialog`.
+    /// Backends can use this to show the window as a dialog of the platform.
+    pub fn is_dialog(&self) -> bool {
+        self.0.is_dialog()
     }
 
     /// true if the window is in a maximized state, otherwise false
@@ -592,7 +604,8 @@ impl ChildWindow {
     }
 }
 
-/// A popup that is drawn inside the nearest native window, in the tree of its window.
+/// A sub-window, such as a popup, that is drawn inside the nearest native window,
+/// in the tree of its window.
 pub struct EmbeddedWindow {
     component: ItemTreeRc,
     role: WindowRole,
@@ -608,14 +621,17 @@ pub enum WindowRole {
     Window,
     /// A popup, shown with [`WindowInner::show_popup`].
     Popup(Rc<PopupData>),
+    /// A dialog shown inside the window of the component that declares it,
+    /// with [`WindowInner::show_dialog_in_window`].
+    Dialog(Rc<DialogData>),
 }
 
 impl WindowRole {
     /// Returns the data of a popup.
     pub fn popup(&self) -> Option<&Rc<PopupData>> {
         match self {
-            WindowRole::Window => None,
             WindowRole::Popup(popup) => Some(popup),
+            WindowRole::Window | WindowRole::Dialog(_) => None,
         }
     }
 
@@ -624,6 +640,7 @@ impl WindowRole {
         match self {
             WindowRole::Window => None,
             WindowRole::Popup(popup) => Some(&popup.sub_window),
+            WindowRole::Dialog(dialog) => Some(&dialog.sub_window),
         }
     }
 
@@ -634,6 +651,7 @@ impl WindowRole {
                 close_policy: popup.close_policy,
                 window_kind: popup.window_kind,
             }),
+            WindowRole::Dialog(_) => Some(SubWindowRole::Dialog),
         }
     }
 }
@@ -674,6 +692,14 @@ impl SubWindowData {
     }
 }
 
+/// Where a `Dialog` declared within another component is shown.
+pub enum ShownDialog {
+    /// In a window of its own.
+    Window(Weak<dyn WindowAdapter>),
+    /// Inside the window of the component that declares it, as the sub-window with this ID.
+    InWindow(NonZeroU32),
+}
+
 /// The state of a popup shown with [`WindowInner::show_popup`].
 pub struct PopupData {
     /// The state that the popup has like every sub-window.
@@ -694,6 +720,12 @@ impl Drop for PopupData {
     }
 }
 
+/// The state of a dialog shown with [`WindowInner::show_dialog_in_window`].
+pub struct DialogData {
+    /// The state that the dialog has like every sub-window.
+    pub sub_window: SubWindowData,
+}
+
 /// The role of a sub-window in the list that [`WindowInner::sub_windows`] returns.
 #[derive(Clone, Copy, PartialEq)]
 pub enum SubWindowRole {
@@ -704,6 +736,8 @@ pub enum SubWindowRole {
         /// The kind of the popup.
         window_kind: WindowKind,
     },
+    /// A dialog, shown with [`WindowInner::show_dialog_in_window`].
+    Dialog,
 }
 
 /// A snapshot of a sub-window in the list that [`WindowInner::sub_windows`] returns.
@@ -747,6 +781,7 @@ impl SubWindow {
     pub fn close_policy(&self) -> PopupClosePolicy {
         match self.role {
             SubWindowRole::Popup { close_policy, .. } => close_policy,
+            SubWindowRole::Dialog => PopupClosePolicy::NoAutoClose,
         }
     }
 
@@ -754,6 +789,7 @@ impl SubWindow {
     pub fn window_kind(&self) -> Option<WindowKind> {
         match self.role {
             SubWindowRole::Popup { window_kind, .. } => Some(window_kind),
+            SubWindowRole::Dialog => None,
         }
     }
 
@@ -788,6 +824,19 @@ fn collect_native_children(
             ChildWindow::Embedded(window) => collect_native_children(&window.children, natives),
         }
     }
+}
+
+/// Returns the preferred size of the root of `component`, within its minimum and maximum size.
+fn preferred_size(component: &ItemTreeRc) -> crate::lengths::LogicalSize {
+    let component = ItemTreeRc::borrow_pin(component);
+    let size = |orientation| {
+        let info = component.as_ref().layout_info(orientation);
+        info.preferred.max(info.min).min(info.max)
+    };
+    crate::lengths::LogicalSize::new(
+        size(crate::layout::Orientation::Horizontal),
+        size(crate::layout::Orientation::Vertical),
+    )
 }
 
 /// Removes the entry for which `predicate` returns true from `children` or the in-window popups
@@ -964,6 +1013,9 @@ pub struct WindowInner {
     /// Bit mask of the buttons whose press an open menu blocked, indexed by `PointerEventButton as u8`.
     buttons_blocked_by_menu: Cell<u8>,
     close_requested: Callback<(), CloseRequestResponse>,
+    /// Set while the root `WindowItem`'s `rejected` callback runs, so that a handler closing the
+    /// window doesn't reject it again.
+    rejecting: Cell<bool>,
     click_state: ClickState,
     ctx: core::cell::OnceCell<crate::SlintContext>,
     /// The native drag we started, if one is in flight.
@@ -1084,6 +1136,7 @@ impl WindowInner {
             role: RefCell::new(WindowRole::Window),
             buttons_blocked_by_menu: Default::default(),
             close_requested: Default::default(),
+            rejecting: Default::default(),
             click_state: ClickState::default(),
             prevent_focus_change: Default::default(),
             focus_changing: Default::default(),
@@ -1105,6 +1158,46 @@ impl WindowInner {
     /// Returns true if this window is a native popup.
     pub fn is_popup(&self) -> bool {
         self.role.borrow().popup().is_some()
+    }
+
+    /// Check if this window is a direct or indirect parent of `child_wa`
+    pub fn is_parent_of(&self, child_wa: &WindowAdapterRc) -> bool {
+        self.children()
+            .iter()
+            .any(|child| Rc::ptr_eq(child, child_wa) || child.window().0.is_parent_of(child_wa))
+    }
+
+    /// Closes the popups that a press in this window would close,
+    /// for a press that a modal window keeps from reaching this window.
+    pub(crate) fn close_popups_on_blocked_press(&self) {
+        let mut to_close = Vec::new();
+        collect_popups_to_close(&self.window_adapter(), true, &mut to_close);
+        for (window_adapter, popup_id) in to_close {
+            WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
+        }
+    }
+
+    /// Returns whether a modal window blocks input to this window.
+    ///
+    /// A window-modal window blocks its ancestors.
+    /// The last application-modal window shown blocks every window except itself and its descendants.
+    pub fn is_blocked_by_modal_window(&self) -> bool {
+        let Some(ctx) = self.try_context() else { return false };
+        let modal_windows = ctx.platform_context().modal_windows();
+        let this = self.window_adapter();
+        let blocked_by_window_modal = modal_windows.iter().any(|modal| {
+            modal.modality == crate::items::WindowModality::WindowModal
+                && modal.window_adapter.upgrade().is_some_and(|modal| self.is_parent_of(&modal))
+        });
+        let topmost_application_modal = modal_windows
+            .iter()
+            .rev()
+            .find(|modal| modal.modality == crate::items::WindowModality::ApplicationModal)
+            .and_then(|modal| modal.window_adapter.upgrade());
+        blocked_by_window_modal
+            || topmost_application_modal.is_some_and(|modal| {
+                !(Rc::ptr_eq(&this, &modal) || modal.window().0.is_parent_of(&this))
+            })
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -1937,13 +2030,24 @@ impl WindowInner {
             let adapter = self.popups_window_adapter();
             let window = WindowInner::from_pub(adapter.window());
 
-            let close_on_escape = window.sub_windows().last().is_some_and(|popup| {
+            let top_popup = window.sub_windows().pop();
+            let close_on_escape = top_popup.as_ref().is_some_and(|popup| {
                 popup.close_policy() == PopupClosePolicy::CloseOnClick
                     || popup.close_policy() == PopupClosePolicy::CloseOnClickOutside
             });
 
             if close_on_escape {
                 window.close_top_popup();
+            } else if let Some(dialog) =
+                top_popup.filter(|popup| popup.role == SubWindowRole::Dialog)
+            {
+                window.reject_dialog_in_window(&dialog);
+            } else if !self.is_popup()
+                && self.window_item().is_some_and(|w| w.as_pin_ref().rejected.has_handler())
+                && self.request_close()
+            {
+                // Like QDialog, Esc rejects a dialog.
+                let _ = self.hide();
             }
             self.ensure_tree_instantiated();
             return crate::input::KeyEventResult::EventAccepted;
@@ -2616,8 +2720,9 @@ impl WindowInner {
         options: crate::api::WindowOptions,
     ) -> Result<(), PlatformError> {
         let parent = options.parent();
-        // Platforms decide the parent when the window is mapped.
-        if parent.is_some() && self.is_visible() {
+        let modality = options.modality();
+        // Platforms decide the parent and the modality when the window is mapped.
+        if (parent.is_some() || modality.is_some()) && self.is_visible() {
             return Err(PlatformError::Unsupported);
         }
         let adapter = self.window_adapter();
@@ -2635,6 +2740,18 @@ impl WindowInner {
                 .children
                 .borrow_mut()
                 .push(ChildWindow::Native(self.window_adapter_weak.clone()));
+        }
+        if let Some(modality) = modality {
+            let platform_context = self.context().platform_context();
+            platform_context.push_modal_window(ModalWindow {
+                modality,
+                window_adapter: Rc::downgrade(&adapter),
+            });
+            if let Some(pointer_window) = platform_context.pointer_window()
+                && pointer_window.window().0.is_blocked_by_modal_window()
+            {
+                pointer_window.window().dispatch_event(crate::platform::WindowEvent::PointerExited);
+            }
         }
         Ok(())
     }
@@ -2697,6 +2814,9 @@ impl WindowInner {
         self.close_all_popups();
         self.hiding.set(was_hiding);
         let result = self.window_adapter().set_visible(false);
+        if let Some(ctx) = self.try_context() {
+            ctx.platform_context().remove_modal_window(&self.window_adapter());
+        }
         self.strong_component_ref.take();
         self.set_parent(None);
         result
@@ -2805,6 +2925,50 @@ impl WindowInner {
         window_kind: WindowKind,
         is_open_setter: Box<dyn Fn(bool)>,
     ) -> NonZeroU32 {
+        if !self.hiding.get() {
+            // Close active popups before creating a new one.
+            // A dialog shares its parent item with the popups of its component.
+            let siblings: Vec<_> = self
+                .sub_windows()
+                .iter()
+                .filter(|p| {
+                    p.parent_item == parent_item.downgrade()
+                        && matches!(p.role, SubWindowRole::Popup { .. })
+                })
+                .map(|p| p.id)
+                .collect();
+            for sibling in siblings {
+                self.close_popup(sibling);
+            }
+        }
+        self.show_sub_window(
+            popup_componentrc,
+            parent_item,
+            popup_access_position,
+            window_kind != WindowKind::ToolTip,
+            |sub_window| {
+                WindowRole::Popup(Rc::new(PopupData {
+                    sub_window,
+                    close_policy,
+                    window_kind,
+                    is_open_setter,
+                }))
+            },
+        )
+    }
+
+    /// Shows `popup_componentrc` as a sub-window of `parent_item`, with the role that `make_role`
+    /// returns, and returns its ID.
+    /// `popup_access_position` returns the position of the sub-window, relative to `parent_item`.
+    /// With `take_focus`, the sub-window takes the focus, and returns it when it closes.
+    fn show_sub_window(
+        &self,
+        popup_componentrc: &ItemTreeRc,
+        parent_item: &ItemRc,
+        popup_access_position: Box<dyn Fn() -> LogicalPosition>,
+        take_focus: bool,
+        make_role: impl FnOnce(SubWindowData) -> WindowRole,
+    ) -> NonZeroU32 {
         let popup_component = ItemTreeRc::borrow_pin(popup_componentrc);
         let popup_root = popup_component.as_ref().get_item_ref(0);
 
@@ -2812,18 +2976,6 @@ impl WindowInner {
         self.next_sub_window_id.set(popup_id.checked_add(1).unwrap());
         if self.hiding.get() {
             return popup_id;
-        }
-
-        // Close active popups before creating a new one.
-        let siblings: Vec<_> = self
-            .sub_windows()
-            .iter()
-            .filter(|p| p.parent_item == parent_item.downgrade())
-            .map(|p| p.id)
-            .collect();
-
-        for sibling in siblings {
-            self.close_popup(sibling);
         }
 
         let root_of = |mut item_tree: ItemTreeRc| loop {
@@ -2861,26 +3013,22 @@ impl WindowInner {
 
         // A popup opened from a native popup is shown from that popup's own window.
         let shown_from_popup = self.is_popup();
-        let focus_item = if matches!(window_kind, WindowKind::ToolTip) {
-            Default::default()
-        } else {
+        let focus_item = if take_focus {
             self.take_focus_item(&FocusEvent::FocusOut(FocusReason::PopupActivation))
                 .map(|item| item.downgrade())
                 .unwrap_or_default()
+        } else {
+            Default::default()
         };
 
-        let popup = Rc::new(PopupData {
-            sub_window: SubWindowData::new(
-                popup_id,
-                self,
-                parent_item,
-                focus_item,
-                popup_access_position,
-            ),
-            close_policy,
-            window_kind,
-            is_open_setter,
-        });
+        let role = make_role(SubWindowData::new(
+            popup_id,
+            self,
+            parent_item,
+            focus_item,
+            popup_access_position,
+        ));
+        let sub_window = role.sub_window().expect("a sub-window role");
 
         // Instantiating the popup runs `init` callbacks, which may call `focus()` (#15408).
         // Focus changes need the popup's window to know its component, so set it already.
@@ -2889,15 +3037,14 @@ impl WindowInner {
         if is_native {
             let popup_window = WindowInner::from_pub(popup_window_adapter.window());
             popup_window.component.replace(ItemTreeRc::downgrade(popup_componentrc));
-            popup_window.role.replace(WindowRole::Popup(popup.clone()));
+            popup_window.role.replace(role.clone());
         }
 
         // Popups live in their own ItemTree, which was invisible to any
         // earlier instantiation pass; materialize it before the layout queries below.
         crate::item_tree::ensure_item_tree_instantiated(popup_componentrc);
         let position = parent_item.map_to_native_window(
-            parent_item.geometry().origin
-                + (popup.sub_window.position_access)().to_euclid().to_vector(),
+            parent_item.geometry().origin + (sub_window.position_access)().to_euclid().to_vector(),
         );
 
         let (mut w, mut h) = if let Some(window_item) =
@@ -2964,7 +3111,7 @@ impl WindowInner {
             self.window_adapter().request_redraw();
             ChildWindow::Embedded(Rc::new(EmbeddedWindow {
                 component: popup_componentrc.clone(),
-                role: WindowRole::Popup(popup.clone()),
+                role: role.clone(),
                 position: Cell::new(rect.origin),
                 children: Default::default(),
             }))
@@ -2985,7 +3132,9 @@ impl WindowInner {
 
         // Called before the popup is stored so we do not hold a borrow on the window tree while
         // running user-provided code.
-        (popup.is_open_setter)(true);
+        if let Some(popup) = role.popup() {
+            (popup.is_open_setter)(true);
+        }
 
         match parent_window {
             Some(parent_window) => parent_window.children.borrow_mut().push(window),
@@ -3152,6 +3301,96 @@ impl WindowInner {
     pub fn close_top_popup(&self) {
         if let Some(popup) = self.sub_windows().pop() {
             self.close_popup(popup.id);
+        }
+    }
+
+    /// Shows `component`, the item tree of a `Dialog` that uses this window, centered inside
+    /// this window and above its content, which it blocks input to.
+    /// `parent_item` is the root item of the component that declares the dialog.
+    /// Close the dialog with [`Self::close_popup`] and the returned ID.
+    pub fn show_dialog_in_window(
+        &self,
+        component: &ItemTreeRc,
+        parent_item: &ItemRc,
+    ) -> NonZeroU32 {
+        let window_adapter = self.window_adapter_weak.clone();
+        let dialog = ItemTreeRc::downgrade(component);
+        let parent = parent_item.downgrade();
+        let position = Box::new(move || {
+            let (Some(window_adapter), Some(dialog), Some(parent)) =
+                (window_adapter.upgrade(), dialog.upgrade(), parent.upgrade())
+            else {
+                return LogicalPosition::default();
+            };
+            let window_size =
+                WindowInner::from_pub(window_adapter.window()).window_item().map_or_else(
+                    || {
+                        window_adapter
+                            .size()
+                            .to_logical(window_adapter.window().scale_factor())
+                            .to_euclid()
+                    },
+                    |window_item| {
+                        let window_item = window_item.as_pin_ref();
+                        crate::lengths::LogicalSize::from_lengths(
+                            window_item.width(),
+                            window_item.height(),
+                        )
+                    },
+                );
+            let dialog_size = preferred_size(&dialog);
+            let centered = LogicalPoint::new(
+                (window_size.width - dialog_size.width) / 2 as crate::Coord,
+                (window_size.height - dialog_size.height) / 2 as crate::Coord,
+            );
+            let parent_origin = parent.map_to_native_window(parent.geometry().origin);
+            LogicalPosition::from_euclid((centered - parent_origin).to_point())
+        });
+        self.show_sub_window(component, parent_item, position, true, |sub_window| {
+            WindowRole::Dialog(Rc::new(DialogData { sub_window }))
+        })
+    }
+
+    /// Returns whether `dialog`, shown from this window, is still shown.
+    pub fn is_dialog_shown(&self, dialog: &ShownDialog) -> bool {
+        match dialog {
+            ShownDialog::Window(window_adapter) => {
+                window_adapter.upgrade().is_some_and(|w| w.window().is_visible())
+            }
+            ShownDialog::InWindow(popup_id) => self.find_sub_window(*popup_id).is_some(),
+        }
+    }
+
+    /// Hides `dialog`, shown from this window.
+    pub fn hide_dialog(&self, dialog: ShownDialog) {
+        match dialog {
+            ShownDialog::Window(window_adapter) => {
+                if let Some(window_adapter) = window_adapter.upgrade() {
+                    let _ = window_adapter.window().hide();
+                }
+            }
+            ShownDialog::InWindow(popup_id) => self.close_popup(popup_id),
+        }
+    }
+
+    /// Returns the ID of the dialog shown inside this window whose item tree is `item_tree`.
+    pub fn dialog_in_window(&self, item_tree: &ItemTreeRc) -> Option<NonZeroU32> {
+        self.sub_windows()
+            .into_iter()
+            .find(|p| {
+                p.role == SubWindowRole::Dialog && ItemTreeRc::ptr_eq(&p.component, item_tree)
+            })
+            .map(|p| p.id)
+    }
+
+    /// Calls the `rejected` callback of the in-window dialog `dialog` and closes it,
+    /// if the callback has a handler.
+    fn reject_dialog_in_window(&self, dialog: &SubWindow) {
+        let window_item = ItemRc::new_root(dialog.component.clone());
+        let Some(window_item) = window_item.downcast::<crate::items::WindowItem>() else { return };
+        if window_item.as_pin_ref().rejected.has_handler() {
+            window_item.as_pin_ref().rejected.call(&());
+            self.close_popup(dialog.id);
         }
     }
 
@@ -3346,10 +3585,24 @@ impl WindowInner {
     /// If the callback returns KeepWindowShown, this function returns false. That should prevent the Window from closing.
     /// Otherwise it returns true, which allows the Window to hide.
     pub fn request_close(&self) -> bool {
+        // Like QDialog::closeEvent(), closing a shown dialog rejects it.
+        if self.is_visible()
+            && !self.rejecting.get()
+            && let Some(window_item) = self.window_item()
+        {
+            self.rejecting.set(true);
+            window_item.as_pin_ref().rejected.call(&());
+            self.rejecting.set(false);
+        }
         match self.close_requested.call(&()) {
             CloseRequestResponse::HideWindow => true,
             CloseRequestResponse::KeepWindowShown => false,
         }
+    }
+
+    /// Returns whether the window's root element is a `Dialog`.
+    pub fn is_dialog(&self) -> bool {
+        self.window_item().is_some_and(|window_item| window_item.as_pin_ref().is_dialog())
     }
 
     /// Returns if the window is currently in fullscreen mode
@@ -3536,17 +3789,23 @@ pub mod ffi {
     pub struct WindowOptions {
         /// Null when the window has no parent.
         pub parent: *const WindowAdapterRcOpaque,
+        /// Null when the window isn't modal.
+        pub modality: *const crate::items::WindowModality,
     }
 
     impl WindowOptions {
         /// # Safety
-        /// `parent` must be null or point to a valid `WindowAdapterRcOpaque`.
+        /// `parent` and `modality` must be null or point to valid values.
         unsafe fn to_window_options(&self) -> crate::api::WindowOptions {
-            let options = crate::api::WindowOptions::default();
-            match unsafe { (self.parent as *const Rc<dyn WindowAdapter>).as_ref() } {
-                Some(parent) => options.with_parent(parent.window()),
-                None => options,
+            let mut options = crate::api::WindowOptions::default();
+            if let Some(parent) = unsafe { (self.parent as *const Rc<dyn WindowAdapter>).as_ref() }
+            {
+                options = options.with_parent(parent.window());
             }
+            if let Some(modality) = unsafe { self.modality.as_ref() } {
+                options = options.with_modality(*modality);
+            }
+            options
         }
     }
 
@@ -3593,7 +3852,7 @@ pub mod ffi {
         }
     }
 
-    /// Spins an event loop and renders the items of the provided component in this window.
+    /// Calls [`Window::show()`].
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_show(handle: *const WindowAdapterRcOpaque) {
         unsafe {
@@ -3604,7 +3863,7 @@ pub mod ffi {
     }
 
     /// Shows the window with the given options.
-    /// Returns false if the window is already shown and the options have a parent.
+    /// Returns false if the window is already shown and the options have a parent or a modality.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_show_with_options(
         handle: *const WindowAdapterRcOpaque,
@@ -3620,7 +3879,7 @@ pub mod ffi {
         }
     }
 
-    /// Spins an event loop and renders the items of the provided component in this window.
+    /// Calls [`Window::hide()`].
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_hide(handle: *const WindowAdapterRcOpaque) {
         unsafe {
@@ -3775,6 +4034,88 @@ pub mod ffi {
                     true
                 }
                 None => false,
+            }
+        }
+    }
+
+    /// A boxed [`ShownDialog`], or null while the dialog isn't shown.
+    #[repr(C)]
+    pub struct ShownDialogOpaque(*mut c_void);
+
+    impl ShownDialogOpaque {
+        /// # Safety
+        /// The pointer must be null or come from [`Self::set`].
+        unsafe fn take(&mut self) -> Option<ShownDialog> {
+            let ptr = core::mem::replace(&mut self.0, core::ptr::null_mut());
+            (!ptr.is_null()).then(|| *unsafe { Box::from_raw(ptr as *mut ShownDialog) })
+        }
+
+        /// # Safety
+        /// The pointer must be null or come from [`Self::set`].
+        unsafe fn set(&mut self, dialog: ShownDialog) {
+            drop(unsafe { self.take() });
+            self.0 = Box::into_raw(Box::new(dialog)) as *mut c_void;
+        }
+    }
+
+    /// Forgets where the dialog is shown, without hiding it.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_shown_dialog_drop(dialog: &mut ShownDialogOpaque) {
+        drop(unsafe { dialog.take() });
+    }
+
+    /// Records that the dialog is shown in `dialog_window`, a window of its own.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_shown_dialog_set_window(
+        dialog: &mut ShownDialogOpaque,
+        dialog_window: *const WindowAdapterRcOpaque,
+    ) {
+        unsafe {
+            let dialog_window = &*(dialog_window as *const Rc<dyn WindowAdapter>);
+            dialog.set(ShownDialog::Window(Rc::downgrade(dialog_window)));
+        }
+    }
+
+    /// Calls [`WindowInner::is_dialog_shown`]. Returns false if `dialog` is null.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_is_dialog_shown(
+        handle: *const WindowAdapterRcOpaque,
+        dialog: &ShownDialogOpaque,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            (dialog.0 as *const ShownDialog).as_ref().is_some_and(|dialog| {
+                WindowInner::from_pub(window_adapter.window()).is_dialog_shown(dialog)
+            })
+        }
+    }
+
+    /// Calls [`WindowInner::show_dialog_in_window`] and records the dialog in `dialog`.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_show_dialog_in_window(
+        handle: *const WindowAdapterRcOpaque,
+        component: &ItemTreeRc,
+        parent_item: &ItemRc,
+        dialog: &mut ShownDialogOpaque,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            let id = WindowInner::from_pub(window_adapter.window())
+                .show_dialog_in_window(component, parent_item);
+            dialog.set(ShownDialog::InWindow(id));
+        }
+    }
+
+    /// Calls [`WindowInner::hide_dialog`] and resets `dialog` to null. Does nothing if it's null.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_hide_dialog(
+        handle: *const WindowAdapterRcOpaque,
+        dialog: &mut ShownDialogOpaque,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            if let Some(dialog) = dialog.take() {
+                WindowInner::from_pub(window_adapter.window()).hide_dialog(dialog);
             }
         }
     }

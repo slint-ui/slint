@@ -312,3 +312,32 @@ With edition 1.20, it's an error:
   Set `row` and `col` on every cell, or on none.
 - Declaring a property, callback, or function with the name of a builtin member added in Slint 1.17, 1.18, or 1.19.
   Rename your member.
+
+#### A Dialog Inside a Component Opens in Its Own Window
+
+Before 1.20, a `Dialog` declared within another component was laid out in place, like a layout.
+Calling `show()` or `show-modal(modality)` on it opens it in its own window in any edition.
+
+With edition 1.20, such a `Dialog` is always its own window, and the compiler warns when nothing shows it.
+To keep laying out content and buttons in place, for example within a `PopupWindow`, replace the `Dialog` with a `DialogLayout`:
+
+```slint
+import { StandardButton } from "std-widgets.slint";
+
+export component Example inherits Window {
+    width: 300px;
+    height: 200px;
+
+    confirm-popup := PopupWindow {
+        DialogLayout {
+            Text { text: "Discard changes?"; }
+            StandardButton { kind: ok; clicked => { confirm-popup.close(); } }
+            StandardButton { kind: cancel; clicked => { confirm-popup.close(); } }
+        }
+    }
+
+    TouchArea {
+        clicked => { confirm-popup.show(); }
+    }
+}
+```

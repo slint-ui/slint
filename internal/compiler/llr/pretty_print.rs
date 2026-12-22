@@ -302,16 +302,26 @@ impl PrettyPrinter<'_> {
         for (i, w) in sc.sub_windows.iter().enumerate() {
             self.indent()?;
             let parent = ParentScope::new(&ctx, None);
-            let crate::llr::SubWindowKind::Popup { position, is_tooltip } = &w.kind;
-            // The position is evaluated in the popup's own scope.
-            let popup_ctx =
-                EvaluationContext::new_sub_component(root, w.item_tree.root, (), Some(&parent));
-            write!(
-                self.writer,
-                "{} at {} : /*@popup({i})*/ ",
-                if *is_tooltip { "tooltip" } else { "popup" },
-                DisplayExpression(&position.borrow(), &popup_ctx)
-            )?;
+            match &w.kind {
+                crate::llr::SubWindowKind::Popup { position, is_tooltip } => {
+                    // The position is evaluated in the popup's own scope.
+                    let popup_ctx = EvaluationContext::new_sub_component(
+                        root,
+                        w.item_tree.root,
+                        (),
+                        Some(&parent),
+                    );
+                    write!(
+                        self.writer,
+                        "{} at {} : /*@sub_window({i})*/ ",
+                        if *is_tooltip { "tooltip" } else { "popup" },
+                        DisplayExpression(&position.borrow(), &popup_ctx)
+                    )?;
+                }
+                crate::llr::SubWindowKind::Dialog => {
+                    write!(self.writer, "dialog : /*@sub_window({i})*/ ")?
+                }
+            }
             self.print_component(root, w.item_tree.root, Some(&parent))?
         }
         self.indentation -= 1;
