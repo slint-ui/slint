@@ -45,6 +45,9 @@ pub struct InlineImage<I> {
     pub range: Range<usize>,
     /// The loaded image, or `None` when the image is not loaded
     pub image: Option<I>,
+    /// The index in [`StyledTextParagraph::links`] of the link around the image.
+    /// The ranges alone can't tell it for an empty alt text.
+    pub link: Option<usize>,
 }
 
 /// A section of styled text, split up by a linebreak
@@ -220,6 +223,7 @@ fn append_paragraph<I: Clone>(
         f.range.end += offset;
         f
     }));
+    let link_offset = target.links.len();
     target.links.extend(source.links.iter().cloned().map(|(mut range, link)| {
         range.start += offset;
         range.end += offset;
@@ -228,6 +232,7 @@ fn append_paragraph<I: Clone>(
     target.images.extend(source.images.iter().cloned().map(|mut image| {
         image.range.start += offset;
         image.range.end += offset;
+        image.link = image.link.map(|link| link + link_offset);
         image
     }));
 }
@@ -272,6 +277,21 @@ fn substitute<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
         pos = p;
     }
     paragraph.text.push_str(&string[pos..]);
+}
+
+#[cfg(feature = "markdown")]
+/// Adds the images that interpolation appended from `first_image` on to `link_images`.
+/// An image that is already in a link keeps it.
+fn record_link_images<I>(
+    link_images: &mut Vec<(usize, usize)>,
+    paragraph_index: usize,
+    paragraph: &StyledTextParagraph<I>,
+    first_image: usize,
+) {
+    let images = paragraph.images.iter().enumerate().skip(first_image);
+    link_images.extend(
+        images.filter(|(_, image)| image.link.is_none()).map(|(i, _)| (paragraph_index, i)),
+    );
 }
 
 #[cfg(feature = "markdown")]
@@ -470,6 +490,8 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
 
     let mut image_count = 0;
     let mut open_image: Option<OpenImage> = None;
+    // Images inside the open link, as (paragraph index, image index).
+    let mut link_images: Vec<(usize, usize)> = Vec::new();
     let mut current_paragraph: Option<StyledTextParagraph<I>> = None;
 
     for (event, event_range) in parser.into_offset_iter() {
@@ -518,7 +540,10 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                     let range = start..paragraph.text.len();
                     let loaded = load_image(image_count, &src, event_range.clone());
                     image_count += 1;
-                    paragraph.images.push(InlineImage { range, image: loaded });
+                    if !open_urls.is_empty() {
+                        link_images.push((paragraphs.len(), paragraph.images.len()));
+                    }
+                    paragraph.images.push(InlineImage { range, image: loaded, link: None });
                 }
                 _ => {}
             }
@@ -645,7 +670,11 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                     &event_range,
                 );
 
+                let first_image = paragraph.images.len();
                 substitute(paragraph, &text, args, &mut arg_index, &mut errors, &event_range);
+                if !open_urls.is_empty() {
+                    record_link_images(&mut link_images, paragraphs.len(), paragraph, first_image);
+                }
             }
             pulldown_cmark::Event::End(tag_end) => {
                 let (style, start, pieces) = if let Some(value) = style_stack.pop() {
@@ -674,8 +703,25 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                     &event_range,
                 );
                 let end = paragraph.text.len();
+                let is_link = url.is_some();
+                // The first paragraph that the span gets a link in.
+                let linked_from = pieces.first().map_or(paragraphs.len(), |(index, _)| *index);
 
                 close_span(&mut paragraphs, paragraph, pieces, start..end, style, url);
+                // An autolink inside a link holds no image, so they're all for the outer link.
+                if is_link && open_urls.is_empty() {
+                    let current_index = paragraphs.len();
+                    // With unclosed HTML in the link, the span that ends here starts after it.
+                    for (index, image) in link_images.drain(..).filter(|(i, _)| *i >= linked_from) {
+                        let paragraph = if index == current_index {
+                            &mut *paragraph
+                        } else {
+                            &mut paragraphs[index]
+                        };
+                        // `close_span` pushed the link last.
+                        paragraph.images[image].link = Some(paragraph.links.len() - 1);
+                    }
+                }
             }
             pulldown_cmark::Event::Code(text) => {
                 let paragraph = get_or_create_paragraph(
@@ -686,7 +732,11 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                 );
                 let start = paragraph.text.len();
 
+                let first_image = paragraph.images.len();
                 substitute(paragraph, &text, args, &mut arg_index, &mut errors, &event_range);
+                if !open_urls.is_empty() {
+                    record_link_images(&mut link_images, paragraphs.len(), paragraph, first_image);
+                }
                 push_span(paragraph, start..paragraph.text.len(), Style::Code, None);
             }
             pulldown_cmark::Event::InlineHtml(html) => {
@@ -1528,7 +1578,11 @@ mod image_tests {
     }
 
     fn image(range: Range<usize>, index: usize) -> InlineImage<usize> {
-        InlineImage { range, image: Some(index) }
+        InlineImage { range, image: Some(index), link: None }
+    }
+
+    fn linked_image(range: Range<usize>, index: usize, link: usize) -> InlineImage<usize> {
+        InlineImage { link: Some(link), ..image(range, index) }
     }
 
     #[test]
@@ -1644,7 +1698,7 @@ mod image_tests {
             parse_interpolated::<usize, &[Paragraph]>("![alt](x.png)", &[], &mut |_, _, _| None);
         assert!(errors.is_empty());
         assert_eq!(paragraphs[0].text, "alt");
-        assert_eq!(paragraphs[0].images, [InlineImage { range: 0..3, image: None }]);
+        assert_eq!(paragraphs[0].images, [InlineImage { range: 0..3, image: None, link: None }]);
     }
 
     #[test]
@@ -1653,7 +1707,7 @@ mod image_tests {
         let (paragraphs, _) = parse_images("[**![a](x.png)**](http://l)", &[]);
         let paragraph = &paragraphs[0];
         assert_eq!(paragraph.text, "a");
-        assert_eq!(paragraph.images, [image(0..1, 0)]);
+        assert_eq!(paragraph.images, [linked_image(0..1, 0, 0)]);
         assert_eq!(paragraph.links, [(0..1, "http://l".into())]);
         assert!(
             paragraph.formatting.contains(&FormattedSpan { range: 0..1, style: Style::Strong })
@@ -1676,6 +1730,91 @@ mod image_tests {
         assert_eq!(paragraphs[0].formatting.len(), 1);
         assert_eq!(paragraphs[0].formatting[0].range, 0..1);
         assert!(matches!(paragraphs[0].formatting[0].style, Style::Color(_)));
+    }
+
+    #[test]
+    /// An image records the link around it, which its range can't tell for an empty alt text.
+    fn image_records_its_link() {
+        let (paragraphs, _) = parse_images("[![](x.png)](u)", &[]);
+        assert_eq!(paragraphs[0].images, [linked_image(0..0, 0, 0)]);
+        assert_eq!(paragraphs[0].links, [(0..0, "u".into())]);
+
+        let (paragraphs, _) = parse_images("[a](v) x [see ![](x.png)](u) y", &[]);
+        assert_eq!(paragraphs[0].images, [linked_image(8..8, 0, 1)]);
+
+        // Beside a link, the ranges are the same as inside it.
+        let (paragraphs, _) = parse_images("x ![](x.png)[a](u)![](y.png) y", &[]);
+        assert_eq!(paragraphs[0].images, [image(2..2, 0), image(3..3, 1)]);
+
+        // Each paragraph of a link has its own copy of it.
+        let (paragraphs, _) = parse_images("[a](v) [![](1.png)\nb ![](2.png)](u)", &[]);
+        assert_eq!(paragraphs[0].images, [linked_image(2..2, 0, 1)]);
+        assert_eq!(paragraphs[1].images, [linked_image(2..2, 1, 0)]);
+    }
+
+    /// An image beside an autolink in a link belongs to the outer link, before and after it.
+    #[test]
+    fn images_beside_an_autolink() {
+        for (markdown, ranges) in [
+            ("[![](x.png) <http://h>](u)", &[0..0][..]),
+            ("[![a](x.png) <a@b.cd>](u)", &[0..1][..]),
+            ("[![](x.png)<http://h>![](y.png) after](u)", &[0..0, 8..8][..]),
+            ("[<http://h> ![a](y.png)](u)", &[9..10][..]),
+        ] {
+            let (paragraphs, _) = parse_images(markdown, &[]);
+            let paragraph = &paragraphs[0];
+            let images: Vec<_> = paragraph.images.iter().map(|i| i.range.clone()).collect();
+            assert_eq!(images, ranges, "{markdown}");
+            for image in &paragraph.images {
+                assert_eq!(paragraph.links[image.link.unwrap()].1, "u", "{markdown}");
+            }
+        }
+    }
+
+    #[test]
+    /// An image of an interpolated argument takes the link around the placeholder,
+    /// and keeps its own link otherwise.
+    fn interpolated_image_links() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let (plain, _) = parse_images("![](q.png)", &[]);
+        let (linked, _) = parse_images("[![](q.png)](in)", &[]);
+
+        let (paragraphs, _) = parse_images(&format!("[{placeholder}](out)"), &[&plain]);
+        assert_eq!(paragraphs[0].images, [linked_image(0..0, 0, 0)]);
+
+        let (paragraphs, _) = parse_images(&format!("[a](v) {placeholder}"), &[&linked]);
+        assert_eq!(paragraphs[0].images, [linked_image(2..2, 0, 1)]);
+        assert_eq!(paragraphs[0].links[1], (2..2, "in".into()));
+
+        let (paragraphs, _) = parse_images(&format!("[`{placeholder}`](out)"), &[&plain]);
+        assert_eq!(paragraphs[0].images, [linked_image(0..0, 0, 0)]);
+    }
+
+    /// No link leaves an image without the paragraph's own link to point to.
+    #[test]
+    fn linked_images_point_into_their_paragraph() {
+        for markdown in [
+            "[![](x.png)\n**b**](u)",
+            "[![](x.png)\n<u>b](u)",
+            "[![](x.png)\n<u>b</u>](u)",
+            "> [![](x.png)\n> b](u)",
+            "- [![](x.png)\n  b](u)\n- ![](y.png)",
+            "[](u)![](x.png)",
+            "[![](x.png)]()",
+        ] {
+            // Some of these are errors, and none may panic.
+            let (paragraphs, _) =
+                parse_interpolated::<usize, &[Paragraph]>(markdown, &[], &mut |index, _, _| {
+                    Some(index)
+                });
+            for paragraph in &paragraphs {
+                for image in &paragraph.images {
+                    assert!(image.link.is_none_or(|l| l < paragraph.links.len()), "{markdown}");
+                }
+            }
+        }
+        let (paragraphs, _) = parse_images("[![](x.png)\n**b**](u)", &[]);
+        assert_eq!(paragraphs[0].images, [linked_image(0..0, 0, 0)]);
     }
 
     #[test]
