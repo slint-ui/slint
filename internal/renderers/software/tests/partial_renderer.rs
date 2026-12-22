@@ -2042,3 +2042,141 @@ fn hidden_parent_of_overflowing_child_changes_during_full_walk() {
     assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), BLACK, "drawn at the old position");
     assert_eq!(buffer[45 * 200 + 55], RED, "not drawn at the new position");
 }
+
+#[test]
+/// Moving a parent and then removing an `if` nested two levels inside it erases the `if`
+/// at its new position, and repaints nothing else.
+fn removed_item_in_moved_parent_is_erased() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 10px;
+            in property <bool> cond: true;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 10px;
+                width: 60px;
+                height: 60px;
+                background: #010101;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 50px;
+                    height: 50px;
+                    background: #020202;
+                    if root.cond: Rectangle {
+                        x: 5px; y: 5px; width: 10px; height: 10px; background: #f00;
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 20, 20), RED);
+    ui.set_pos(110.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 120, 20), RED);
+
+    ui.set_cond(false);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 115, 15, 125, 25);
+    }));
+}
+
+#[test]
+/// Removing the rows of a moved parent also erases the items of the nested `for`,
+/// which reach outside their row.
+fn removed_rows_in_moved_parent_erase_nested_rows() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 10px;
+            in property <int> rows: 2;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 10px;
+                width: 80px;
+                height: 80px;
+                background: #010101;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 80px;
+                    height: 80px;
+                    background: #020202;
+                    for row in root.rows: Rectangle {
+                        x: 0px;
+                        y: row * 20px;
+                        width: 10px;
+                        height: 10px;
+                        background: #f00;
+                        for column in 3: Rectangle {
+                            x: 20px + column * 20px; y: 0px; width: 10px; height: 10px; background: #f00;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_pos(110.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 175, 35), RED);
+
+    const PAGE: slint::Rgb8Pixel = slint::Rgb8Pixel::new(2, 2, 2);
+    ui.set_rows(1);
+    assert_eq!(draw_and_read(&window, &mut buffer, 175, 35), PAGE, "the last row is still there");
+    assert_eq!(buffer[15 * 200 + 175], RED, "the first row is gone");
+    ui.set_rows(0);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    assert!(!buffer.contains(&RED), "the first row is still there");
+}
+
+#[test]
+/// Growing a clip and then removing an `if` inside it erases the part that the clip revealed.
+fn removed_item_in_grown_clip_is_erased() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> w: 20px;
+            in property <bool> cond: true;
+            background: black;
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: root.w;
+                height: 20px;
+                clip: true;
+                if root.cond: Rectangle {
+                    x: 0px; y: 0px; width: 100px; height: 10px; background: #f00;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 60, 15), BLACK);
+    ui.set_w(80.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 60, 15), RED);
+
+    ui.set_cond(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 60, 15), BLACK, "the revealed part remains");
+}
