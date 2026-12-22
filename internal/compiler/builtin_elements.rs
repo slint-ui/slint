@@ -1342,8 +1342,8 @@ fn build(l: &mut Loader) {
         /// In `@markdown`, the source resolves like the one of `@image-url`.
         /// An image that can't be loaded shows its alt text, as every image from `from_markdown` does.
         /// Every image also shows its alt text when fonts are embedded as bitmaps for the software renderer.
-        /// Like with `@image-url`, a raster image with broken contents,
-        /// or removed after a build that didn't embed it, leaves a gap instead.
+        /// Like with `@image-url`, a raster image with a valid header but broken contents leaves a gap instead.
+        /// So does a PNG, JPEG, GIF, or WebP image that's removed after a build that didn't embed it.
         ///
         /// Block quotes are indented, with a bar for each nesting level.
         /// When fonts are embedded as bitmaps for the software renderer, a quote shows as a `> ` prefix instead.
