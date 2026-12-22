@@ -455,7 +455,8 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
 
     let mut list_state_stack: Vec<Option<u64>> = Vec::new();
     let mut style_stack: Vec<OpenSpan> = Vec::new();
-    let mut current_url = None;
+    // pulldown-cmark reports an autolink inside a link as a link inside it.
+    let mut open_urls = Vec::new();
     let mut arg_index = 0;
     let mut paragraphs = Vec::new();
     let mut errors = Vec::new();
@@ -601,7 +602,7 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                     pulldown_cmark::Tag::Emphasis => Style::Emphasis,
                     pulldown_cmark::Tag::Strikethrough => Style::Strikethrough,
                     pulldown_cmark::Tag::Link { dest_url, .. } => {
-                        current_url = Some(dest_url);
+                        open_urls.push(dest_url);
                         Style::Link
                     }
 
@@ -646,7 +647,7 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
 
                 substitute(paragraph, &text, args, &mut arg_index, &mut errors, &event_range);
             }
-            pulldown_cmark::Event::End(_) => {
+            pulldown_cmark::Event::End(tag_end) => {
                 let (style, start, pieces) = if let Some(value) = style_stack.pop() {
                     value
                 } else if skip_end_count > 0 {
@@ -657,7 +658,8 @@ pub fn parse_interpolated<I: Clone, S: AsRef<[StyledTextParagraph<I>]>>(
                     continue;
                 };
 
-                let url = current_url.take().map(|url| {
+                let link_ends = tag_end == pulldown_cmark::TagEnd::Link;
+                let url = link_ends.then(|| open_urls.pop()).flatten().map(|url| {
                     if url.contains(MARKDOWN_INTERPOLATION_PLACEHOLDER) {
                         substitute_in_string(&url, args, &mut arg_index, &mut errors, &event_range)
                     } else {
@@ -1794,6 +1796,68 @@ mod image_tests {
             assert_eq!(links, expected_links, "{markdown}");
             assert_eq!(errors, expected_errors, "{markdown}");
         }
+    }
+
+    /// A link covers all its content, also past the styles and images inside it.
+    #[test]
+    fn link_covers_its_styled_content() {
+        let link = |range| (range, String::from("u"));
+        for (markdown, text, links) in [
+            ("[**a** b](u)", "a b", alloc::vec![link(0..3)]),
+            ("[a *b* ~~c~~ `d` e](u) f", "a b c d e f", alloc::vec![link(0..9)]),
+            ("[<u>a</u> b](u)", "a b", alloc::vec![link(0..3)]),
+            ("[**x** ![a](y.png)](u)", "x a", alloc::vec![link(0..3)]),
+            ("[![a](x.png) **b**](u)", "a b", alloc::vec![link(0..3)]),
+            ("[![](x.png)\n**b**](u)", "|b", alloc::vec![link(0..0), link(0..1)]),
+            ("[**a**\nb](u)", "a|b", alloc::vec![link(0..1), link(0..1)]),
+            ("> [**a**\n> b](u)", "a|b", alloc::vec![link(0..1), link(0..1)]),
+            ("- [**a**\n  b](u)\n- c", "• a|b|• c", alloc::vec![link(4..5), link(0..1)]),
+            ("[](u)a", "a", alloc::vec![link(0..0)]),
+            ("[**a** b]()", "a b", alloc::vec![(0..3, String::new())]),
+        ] {
+            let (actual_text, actual_links, errors, _) = parse_all(markdown, &[]);
+            assert!(errors.is_empty(), "{markdown}: {errors:?}");
+            assert_eq!(actual_text, text, "{markdown}");
+            assert_eq!(actual_links, links, "{markdown}");
+        }
+    }
+
+    /// An autolink inside a link opens its own target, and the rest of the link the outer one.
+    /// The autolink comes first, so that it wins a click on it.
+    #[test]
+    fn autolink_inside_a_link() {
+        let link = |range, url: &str| (range, String::from(url));
+        for (markdown, links) in [
+            ("[**a** <http://h>](u)", [link(2..10, "http://h"), link(0..10, "u")]),
+            ("[<http://h> **a**](u)", [link(0..8, "http://h"), link(0..10, "u")]),
+            ("[![](x.png) <http://h>](u)", [link(1..9, "http://h"), link(0..9, "u")]),
+            ("[![a](x.png) <a@b.cd>](u)", [link(2..8, "a@b.cd"), link(0..8, "u")]),
+        ] {
+            let (_, actual, errors, _) = parse_all(markdown, &[]);
+            assert!(errors.is_empty(), "{markdown}: {errors:?}");
+            assert_eq!(actual, links, "{markdown}");
+        }
+    }
+
+    /// The arguments of a styled link text and of its target keep their source order.
+    #[test]
+    fn styled_link_takes_its_arguments_in_order() {
+        let placeholder = MARKDOWN_INTERPOLATION_PLACEHOLDER;
+        let arg = |text: &str| alloc::vec![paragraph_from_plain_text::<usize>(text.into())];
+        let (a, b, url) = (arg("A"), arg("B"), arg("url"));
+        let markdown = format!("[**{placeholder}** {placeholder}]({placeholder})");
+        let (text, links, errors, _) = parse_all(&markdown, &[&a, &b, &url]);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(text, "A B");
+        assert_eq!(links, [(0..3, String::from("url"))]);
+
+        // An autolink with a placeholder takes one for its text and one for its target.
+        let markdown = format!("[{placeholder} <http://{placeholder}>]({placeholder})");
+        let (inner, target) = (arg("inner"), arg("target"));
+        let (_, links, errors, _) = parse_all(&markdown, &[&a, &b, &inner, &target]);
+        assert!(errors.is_empty(), "{errors:?}");
+        let urls: Vec<_> = links.iter().map(|(_, url)| url.as_str()).collect();
+        assert_eq!(urls, ["http://inner", "target"]);
     }
 
     /// A placeholder in an inline source goes to the loader as it is, and the text after the image takes the next argument.
