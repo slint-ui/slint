@@ -34,6 +34,7 @@ See [Legacy Software Text Layout](#legacy-software-text-layout) below.
 | `internal/core/textlayout/sharedparley/accessibility.rs` | AccessKit text runs from the rendered input layout |
 | `internal/core/font_collection.rs` | Per-context Fontique collection initialization |
 | `internal/core/styled_text.rs` | Public `StyledText` API and FFI |
+| `internal/core/styled_text/image_loader.rs` | Image loading confined to a base directory |
 | `internal/common/styled_text.rs` | Markdown/HTML parsing and styled paragraph data |
 | `internal/core/textlayout.rs` | Legacy `TextLayout` and `TextParagraphLayout` |
 
@@ -165,6 +166,11 @@ Raw text, selection offsets, copy, and renderers without parley therefore need n
 `parse_interpolated` asks its loader callback for each image.
 `StyledText::from_markdown()` returns none.
 `parse_markdown`, the runtime side of `@markdown`, takes the next image of the array that the compiled code passes in.
+`StyledText::from_markdown_with_images()` loads each source with `ImageLoader` in `styled_text/image_loader.rs`.
+The loader treats the Markdown as untrusted: it loads only raster files whose real path is inside the base directory, and no SVG.
+An SVG can name other files, so confining its own path isn't enough.
+It decodes each file, so that a broken file shows its alt text instead of leaving a gap.
+A file that several images name is loaded once per call.
 
 An image gets a box in the layout if it's loaded and has a size; see `inline_image_box` in `internal/core/styled_text.rs`.
 On the web, the browser must also have loaded it.

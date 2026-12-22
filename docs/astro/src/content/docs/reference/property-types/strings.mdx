@@ -236,20 +236,75 @@ As with `@image-url`, two cases leave an empty gap of the image's size instead o
 - A PNG, JPEG, GIF, or WebP file is removed after a build that didn't embed it.
 
 Create styled text at runtime by parsing markdown with the `StyledText` API.
-This reads no image file, so every image shows its alt text:
+`from_markdown()` reads no image file, so every image shows its alt text.
+To load images, use `from_markdown_with_images()`, which also takes a folder for the image files.
+
+:::caution
+`from_markdown_with_images()` reads and decodes the files on the calling thread.
+It limits neither the size of a file nor the number of images.
+Limit the size and the number of files from a source that you don't trust before you call it.
+A very large file can end the app.
+A hard link in the folder loads the file that it points to, wherever that file is.
+So don't use a folder where people you don't trust can create files.
+A file that they swap during the call can also reach outside the folder, or block the app.
+If files come from strangers, copy their contents into a folder that only your app can change.
+:::
+
+The source of an image is a path relative to that folder, and only files inside the folder load.
+A relative folder path is relative to the working directory of the app.
+The files can be in any raster [image format](../images/) that your build of Slint decodes.
+The files are read during the call, so later changes to them don't affect the styled text.
+
+The alt text shows in place of an image in these cases:
+
+- The file is missing or can't be decoded.
+- The source is empty, absolute, or has a URL scheme, `data:` included.
+- The source leaves the folder through `..` or a symbolic link.
+- The file is an SVG image.
+- The image needs more than 512 MiB at four bytes per pixel.
+
+An image never causes an error: the call fails only for Markdown that `from_markdown()` rejects too.
 
 <Tabs syncKey="dev-language">
 <TabItem label="Rust" icon="seti:rust">
 In Rust, parse markdown into styled text with <LangRefLink lang="rust-slint" relpath="struct.StyledText.html">`slint::StyledText`</LangRefLink>.
+
+```rust
+let text = slint::StyledText::from_markdown_with_images(
+    "![Logo](logo.png)",
+    std::path::Path::new("help"),
+)?;
+```
+
+In a Rust app on the web, no image loads.
 </TabItem>
 <TabItem label="C++" icon="seti:cpp">
 In C++, parse markdown into styled text with <LangRefLink lang="cpp" relpath="api/slint/styledtext/">`slint::StyledText`</LangRefLink>.
+The folder path is UTF-8 encoded.
+
+```cpp
+std::optional<slint::StyledText> text =
+    slint::StyledText::from_markdown_with_images("![Logo](logo.png)", "help");
+```
 </TabItem>
 <TabItem label="NodeJS" icon="node">
 In JavaScript, parse markdown into styled text with the <LangRefLink lang="nodejs" relpath="api/classes/styledtext/">`StyledText`</LangRefLink> class.
+To load images, call `StyledText.fromMarkdownWithImages()`.
+
+```js
+import { StyledText } from "slint-ui";
+
+const text = StyledText.fromMarkdownWithImages("![Logo](logo.png)", "help");
+```
 </TabItem>
 <TabItem label="Python" icon="seti:python">
 In Python, parse markdown into styled text with the <LangRefLink lang="python" relpath="api/classes/styledtext/">`StyledText`</LangRefLink> class.
+
+```python
+from slint import StyledText
+
+text = StyledText.from_markdown_with_images("![Logo](logo.png)", "help")
+```
 </TabItem>
 </Tabs>
 
