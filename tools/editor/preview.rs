@@ -299,6 +299,7 @@ pub struct PreviewState {
     pending_documents: HashSet<Url>,
     workspace_edit_timeout: slint::Timer,
     known_components: std::sync::Arc<[ComponentInformation]>,
+    catalog_pending: bool,
     preview_loading_delay_timer: Option<slint::Timer>,
     initial_live_data: preview_data::PreviewDataMap,
     current_live_data: preview_data::PreviewDataMap,
@@ -428,6 +429,7 @@ impl PreviewState {
         self.selected = None;
         self.select_root_element = true;
         self.known_components = Default::default();
+        self.catalog_pending = false;
         self.initial_live_data.clear();
         self.current_live_data.clear();
         self.inspector_edit = None;
@@ -2026,6 +2028,7 @@ fn finish_parsing() {
 fn load_project_sources(
     document_cache: &mut i_slint_editor_preview::DocumentCache,
     source_code: &SourceCodeCache,
+    mut between_files: impl FnMut(&i_slint_editor_preview::DocumentCache),
 ) {
     for (url, cache_entry) in source_code {
         if SourcePath::from_url(url).file_name() == Some(i_slint_compiler::project_file::FILE_NAME)
@@ -2034,6 +2037,7 @@ fn load_project_sources(
         }
         let mut diag = diagnostics::BuildDiagnostics::default();
         if document_cache.get_document(url).is_none() {
+            between_files(document_cache);
             i_slint_editor_preview::util::poll_once(document_cache.load_url(
                 url,
                 cache_entry.version,
@@ -2046,10 +2050,7 @@ fn load_project_sources(
 
 fn collect_components(
     document_cache: &i_slint_editor_preview::DocumentCache,
-    previewed_url: &Url,
-) -> (bool, Vec<ComponentInformation>) {
-    let uses_widgets = document_cache.uses_widgets(previewed_url);
-
+) -> Vec<ComponentInformation> {
     let mut components = Vec::new();
     component_catalog::builtin_components(document_cache, &mut components);
     component_catalog::all_exported_components(
@@ -2067,27 +2068,94 @@ fn collect_components(
         component_catalog::file_local_components(document_cache, &url, &mut components);
     }
 
-    (uses_widgets, components)
+    components
+}
+
+fn publish_catalog(state: &mut PreviewState, components: std::sync::Arc<[ComponentInformation]>) {
+    state.known_components = components;
+    if let Some(api) = state.api.upgrade() {
+        ui::ui_set_project_components(&api, &state.known_components);
+    }
+}
+
+fn refresh_catalog(model: Model) -> Model {
+    let input_revision = PREVIEW_STATE.with_borrow(|state| state.input_revision);
+    if let Some(cache) = model.local_cache() {
+        let mut cache = cache.snapshot().unwrap();
+        let sources = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
+        load_project_sources(&mut cache, &sources, |_| {});
+        let components = collect_components(&cache);
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.catalog_pending = false;
+            publish_catalog(state, components.into());
+        });
+        return Model::local(Rc::new(cache));
+    }
+
+    PREVIEW_STATE.with_borrow_mut(|state| {
+        state.catalog_pending = true;
+        // The first selection needs the interaction flags of built-in elements.
+        if state.known_components.is_empty() {
+            state.known_components =
+                model.query(|cache| {
+                    let mut builtins = Vec::new();
+                    component_catalog::builtin_components(cache, &mut builtins);
+                    builtins.extend(element_catalog::WIDGETS.iter().map(|widget| {
+                        component_catalog::std_widgets_info(widget.type_name, false)
+                    }));
+                    builtins.into()
+                });
+        }
+    });
+    let revision = model.revision();
+    // Finish synchronous preview installation before queuing the project-wide scan.
+    slint::spawn_local(async move {
+        let Some(catalog) = PREVIEW_STATE.with_borrow(|state| {
+            let model = state.model.as_ref()?;
+            if model.revision() != revision {
+                return None;
+            }
+            model.request_catalog()
+        }) else {
+            return;
+        };
+        let catalog = catalog.await;
+        let reload = PREVIEW_STATE.with_borrow_mut(|state| {
+            if state.model.as_ref().map(Model::revision) != Some(revision) {
+                return None;
+            }
+            state.catalog_pending = false;
+            if state.input_revision != input_revision {
+                return state
+                    .current_component()
+                    .filter(|_| state.loading_state == PreviewFutureState::Pending);
+            }
+            if let Ok(catalog) = catalog {
+                state.dependencies.extend(catalog.reads);
+                publish_catalog(state, catalog.components);
+            }
+            None
+        });
+        if let Some(component) = reload {
+            load_preview(component, LoadBehavior::Reload);
+        }
+    })
+    .unwrap();
+    model
 }
 
 fn previewed_component_changed() {
     let Some(preview) = PREVIEW_STATE.with_borrow(PreviewState::current_component) else { return };
     let previewed_url = preview.url;
     let preview_component = preview.component;
-    if let Some(mut model) = model() {
-        if let Some(cache) = model.local_cache() {
-            let mut cache = cache.snapshot().unwrap();
-            let sources = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
-            load_project_sources(&mut cache, &sources);
-            model = Model::local(Rc::new(cache));
-        }
+    if let Some(model) = model() {
+        let model = refresh_catalog(model);
         let url = previewed_url.clone();
-        let (uses_widgets, components) = model.query(move |cache| collect_components(cache, &url));
+        let uses_widgets = model.query(move |cache| cache.uses_widgets(&url));
 
         apply_live_preview_data();
 
         let root_element = PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.known_components = components.into();
             preview_state.model = Some(model.clone());
 
             let preview_data = preview_state
@@ -2106,7 +2174,6 @@ fn previewed_component_changed() {
                     ui::palette::set_palette(&properties_api, palettes);
                 }
                 ui::ui_set_uses_widgets(&api, uses_widgets);
-                ui::ui_set_project_components(&api, &preview_state.known_components);
                 let root = preview_state
                     .preview_root
                     .as_ref()
