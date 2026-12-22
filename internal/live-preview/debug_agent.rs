@@ -136,7 +136,16 @@ impl DebugAgent {
             #[cfg(feature = "system-testing")]
             PreviewSessionEvent::DebuggerNotification(
                 DebuggerToPreviewNotification::SetInspectMode { enabled },
-            ) => self.inspect_mode.set_enabled(enabled),
+            ) => {
+                use slint_interpreter::ComponentHandle as _;
+                let changed = self.inspect_mode.set_enabled(enabled);
+                if let Some(shown) = shown.filter(|_| changed && enabled)
+                    && let Err(error) =
+                        i_slint_core::window::WindowInner::from_pub(shown.window()).bring_to_front()
+                {
+                    tracing::warn!("Cannot bring the preview to the front: {error}");
+                }
+            }
             #[cfg(not(feature = "system-testing"))]
             PreviewSessionEvent::DebuggerNotification(
                 DebuggerToPreviewNotification::SetInspectMode { .. },

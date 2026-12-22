@@ -42,25 +42,26 @@ impl InspectMode {
         *self.overlay.borrow_mut() = overlay;
     }
 
-    pub(crate) fn set_enabled(self: &Rc<Self>, enabled: bool) {
-        self.set_capture(enabled.then(|| self.clone() as Rc<dyn InputCapture>));
+    pub(crate) fn set_enabled(self: &Rc<Self>, enabled: bool) -> bool {
+        self.set_capture(enabled.then(|| self.clone() as Rc<dyn InputCapture>))
     }
 
-    fn set_capture(&self, capture: Option<Rc<dyn InputCapture>>) {
+    fn set_capture(&self, capture: Option<Rc<dyn InputCapture>>) -> bool {
         let enabled = capture.is_some();
         if self.enabled.get() == enabled {
-            return;
+            return false;
         }
         self.pressed_window.take();
         self.escape_pressed.set(false);
         if let Err(error) = i_slint_core::context::set_input_capture(capture) {
             tracing::warn!("Cannot change the input capture of inspect mode: {error}");
-            return;
+            return false;
         }
         self.enabled.set(enabled);
         if !enabled {
             self.set_hover(None);
         }
+        true
     }
 
     pub(crate) fn clear_hover(&self) {
