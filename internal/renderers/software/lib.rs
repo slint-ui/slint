@@ -1829,10 +1829,11 @@ fn process_rectangle_impl(
         euclid::point2(g.min.x as i16, g.min.y as i16),
         euclid::point2(g.max.x as i16, g.max.y as i16),
     );
-    let inner = euclid::Box2D::new(
-        euclid::point2(outer.min.x.saturating_add(b), outer.min.y.saturating_add(b)),
-        euclid::point2(outer.max.x.saturating_sub(b), outer.max.y.saturating_sub(b)),
-    );
+    let inner_min =
+        euclid::point2(outer.min.x.saturating_add(b), outer.min.y.saturating_add(b)).min(outer.max);
+    let inner_max =
+        euclid::point2(outer.max.x.saturating_sub(b), outer.max.y.saturating_sub(b)).max(inner_min);
+    let inner = euclid::Box2D::new(inner_min, inner_max);
     let clip = clip.to_box2d();
     let mut fill = |r: euclid::Box2D<i16, PhysicalPx>, color| {
         if let Some(r) = r.intersection(&clip) {
@@ -4253,6 +4254,33 @@ fn rounded_rectangle_partial_render_is_identical() {
         assert_partial_render_is_identical(screen_size, clip, &region, |raster_commands, clip| {
             raster_commands.push(RasterCommand::Rectangle { args: args.clone(), clip: *clip }, &[])
         });
+    }
+}
+
+/// A border that covers half of the rectangle or more fills it, blends each pixel only once,
+/// and stays inside.
+#[test]
+fn wide_border_fills_only_its_rectangle() {
+    let screen_size = PhysicalSize::new(60, 60);
+    let screen = PhysicalRect::from_size(screen_size);
+    let scale_factor = ScaleFactor::new(1.);
+    let border = Brush::SolidColor(Color::from_argb_u8(100, 200, 100, 0));
+    for (width, height) in [(20., 6.), (6., 20.), (7., 7.), (12.5, 5.5), (5.3, 12.8), (0.7, 9.)] {
+        let geometry = euclid::rect(20.3, 22.6, width, height);
+        let render = |args: target_pixel_buffer::DrawRectangleArgs| {
+            render_region(screen_size, &[screen], scale_factor, |raster_commands| {
+                raster_commands.push(RasterCommand::Rectangle { args, clip: screen }, &[])
+            })
+        };
+        let filled =
+            render(target_pixel_buffer::DrawRectangleArgs::from_rect(geometry, border.clone()));
+        for border_width in [10., 12.3, 30., 40000.] {
+            let mut args =
+                target_pixel_buffer::DrawRectangleArgs::from_rect(geometry, Brush::default());
+            args.border_width = border_width;
+            args.border = border.clone();
+            assert!(render(args) == filled, "{width}x{height}, border {border_width}");
+        }
     }
 }
 
