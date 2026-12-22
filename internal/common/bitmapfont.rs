@@ -44,7 +44,9 @@ pub struct BitmapGlyph<S: Storage> {
     /// This is a fixed point number that is shifted by 6 bits
     pub x_advance: i16,
     /// The 8-bit alpha map that's to be blended with the current text color
-    /// or 8-bit signed distance field depending on `BitmapFont::sdf`
+    /// or 8-bit signed distance field depending on `BitmapFont::sdf`.
+    /// Unless empty, a signed distance field ends with an extra byte,
+    /// which interpolating the last pixel reads.
     pub data: S::Slice<u8>,
 }
 
