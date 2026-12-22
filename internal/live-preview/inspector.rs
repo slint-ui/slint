@@ -77,20 +77,22 @@ impl InspectorOverlay {
                 };
                 let geometries = match highlight {
                     Highlight::Source(location) => instance.component_positions(location),
-                    Highlight::Item(item) => item
-                        .upgrade()
-                        // An item of another window, such as a popup's, has other coordinates.
-                        .filter(|item| {
-                            item.window_adapter().is_some_and(|adapter| {
-                                std::rc::Rc::ptr_eq(
-                                    &adapter,
-                                    &WindowInner::from_pub(instance.window()).window_adapter(),
-                                )
+                    Highlight::Item(item) => {
+                        item.track_existence();
+                        item.upgrade()
+                            // An item of another window, such as a native popup's, has other coordinates.
+                            .filter(|item| {
+                                item.window_adapter().is_some_and(|adapter| {
+                                    std::rc::Rc::ptr_eq(
+                                        &adapter,
+                                        &WindowInner::from_pub(instance.window()).window_adapter(),
+                                    )
+                                })
                             })
-                        })
-                        .and_then(|item| instance.item_position(&item, InternalToken))
-                        .into_iter()
-                        .collect(),
+                            .and_then(|item| instance.item_position(&item, InternalToken))
+                            .into_iter()
+                            .collect()
+                    }
                 };
                 let highlights: Vec<Value> = geometries
                     .into_iter()
@@ -107,5 +109,103 @@ impl InspectorOverlay {
                 Value::Model(ModelRc::new(VecModel::from(highlights)))
             })
             .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use i_slint_core::items::ItemRc;
+
+    impl InspectorOverlay {
+        /// Returns the rectangles on screen, as `[x, y, width, height]`.
+        pub(crate) fn drawn(&self) -> Vec<[f32; 4]> {
+            i_slint_core::item_tree::ensure_item_tree_instantiated(&self.item_tree);
+            let root = ItemRc::new_root(self.item_tree.clone());
+            std::iter::successors(root.first_child(), |item| item.next_sibling())
+                .map(|item| {
+                    let geometry = item.geometry();
+                    [
+                        geometry.origin.x,
+                        geometry.origin.y,
+                        geometry.size.width,
+                        geometry.size.height,
+                    ]
+                })
+                .collect()
+        }
+    }
+
+    const SOURCE: &str = r#"
+        import { ListView } from "std-widgets.slint";
+        export component App inherits Window {
+            width: 100px;
+            height: 100px;
+            in property <bool> shown: true;
+            in property <[int]> rows: [1, 2, 3];
+            if root.shown: Rectangle { x: 10px; y: 20px; width: 30px; height: 40px; }
+            ListView {
+                x: 0;
+                y: 60px;
+                width: 40px;
+                height: 40px;
+                for row in root.rows: list-row := Rectangle { height: 10px; }
+            }
+        }
+    "#;
+
+    fn preview() -> (slint_interpreter::ComponentInstance, InspectorOverlay) {
+        i_slint_backend_testing::init_no_event_loop();
+        let result = i_slint_compiler::poll_ready(
+            slint_interpreter::Compiler::default()
+                .build_from_source(SOURCE.into(), "app.slint".into()),
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+        let app = result.component("App").unwrap().create().unwrap();
+        app.show().unwrap();
+        let overlay = i_slint_compiler::poll_ready(InspectorOverlay::new(app.window())).unwrap();
+        overlay.attach().unwrap();
+        (app, overlay)
+    }
+
+    fn first_child(item_tree: ItemTreeRc) -> ItemWeak {
+        i_slint_core::item_tree::ensure_item_tree_instantiated(&item_tree);
+        ItemRc::new_root(item_tree).first_child().unwrap().downgrade()
+    }
+
+    /// The highlight goes with its element, without a new `update`.
+    #[test]
+    fn a_removed_element_is_not_highlighted() {
+        let (app, overlay) = preview();
+        let element = first_child(app.as_item_tree(InternalToken));
+        overlay.update(Some(&app), Some(&Highlight::Item(element)));
+        assert_eq!(overlay.drawn(), [[10., 20., 30., 40.]]);
+        app.set_property("shown", Value::Bool(false)).unwrap();
+        assert!(overlay.drawn().is_empty());
+    }
+
+    /// Instantiating a `ListView` doesn't depend on its model, so its rows need their own tracking.
+    #[test]
+    fn a_removed_list_view_row_is_not_highlighted() {
+        let (app, overlay) = preview();
+        let rows = std::rc::Rc::new(VecModel::from(vec![Value::Number(1.), Value::Number(2.)]));
+        app.set_property("rows", Value::Model(ModelRc::from(rows.clone()))).unwrap();
+        let row = find_row(app.as_item_tree(InternalToken)).unwrap();
+        overlay.update(Some(&app), Some(&Highlight::Item(row)));
+        assert_eq!(overlay.drawn().len(), 1);
+        rows.remove(0);
+        assert!(overlay.drawn().is_empty());
+    }
+
+    /// Returns the first item that is 10px high.
+    fn find_row(item_tree: ItemTreeRc) -> Option<ItemWeak> {
+        fn find(item: ItemRc) -> Option<ItemRc> {
+            if item.geometry().size.height == 10. {
+                return Some(item);
+            }
+            std::iter::successors(item.first_child(), |child| child.next_sibling()).find_map(find)
+        }
+        i_slint_core::item_tree::ensure_item_tree_instantiated(&item_tree);
+        find(ItemRc::new_root(item_tree)).map(|item| item.downgrade())
     }
 }
