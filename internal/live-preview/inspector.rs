@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use i_slint_compiler::object_tree::ElementLocation;
 use i_slint_core::InternalToken;
 use i_slint_core::item_tree::{ItemTreeRc, ItemWeak};
+use i_slint_core::items::ItemRc;
+use i_slint_core::lengths::{LogicalPoint, LogicalVector};
 use i_slint_core::model::{ModelRc, VecModel};
 use i_slint_core::window::{WindowAdapterRc, WindowInner};
 use slint_interpreter::{ComponentHandle as _, Struct, Value};
@@ -17,6 +19,11 @@ pub enum Highlight {
     Source(ElementLocation),
     /// A single item.
     Item(ItemWeak),
+}
+
+fn popup_offset(item: &ItemRc) -> LogicalVector {
+    let origin = LogicalPoint::default();
+    item.map_to_native_window(origin) - item.map_to_window(origin)
 }
 
 pub struct InspectorOverlay {
@@ -89,7 +96,11 @@ impl InspectorOverlay {
                                     )
                                 })
                             })
-                            .and_then(|item| instance.item_position(&item, InternalToken))
+                            .and_then(|item| {
+                                let mut position = instance.item_position(&item, InternalToken)?;
+                                position.rect.origin += popup_offset(&item);
+                                Some(position)
+                            })
                             .into_iter()
                             .collect()
                     }
@@ -115,7 +126,6 @@ impl InspectorOverlay {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use i_slint_core::items::ItemRc;
 
     impl InspectorOverlay {
         /// Returns the rectangles on screen, as `[x, y, width, height]`.
@@ -142,6 +152,7 @@ mod tests {
             width: 100px;
             height: 100px;
             in property <bool> shown: true;
+            in property <length> popup-x: 50px;
             in property <[int]> rows: [1, 2, 3];
             if root.shown: Rectangle { x: 10px; y: 20px; width: 30px; height: 40px; }
             ListView {
@@ -151,6 +162,16 @@ mod tests {
                 height: 40px;
                 for row in root.rows: list-row := Rectangle { height: 10px; }
             }
+            popup := PopupWindow {
+                x: root.popup-x;
+                y: 60px;
+                width: 30px;
+                height: 30px;
+                close-policy: no-auto-close;
+                Rectangle { x: 5px; y: 6px; width: 10px; height: 12px; }
+            }
+            public function open() { popup.show(); }
+            public function close() { popup.close(); }
         }
     "#;
 
@@ -181,6 +202,21 @@ mod tests {
         overlay.update(Some(&app), Some(&Highlight::Item(element)));
         assert_eq!(overlay.drawn(), [[10., 20., 30., 40.]]);
         app.set_property("shown", Value::Bool(false)).unwrap();
+        assert!(overlay.drawn().is_empty());
+    }
+
+    /// A popup shown inside the main window offsets the highlight of its elements.
+    #[test]
+    fn an_element_of_a_popup_is_highlighted_in_place() {
+        let (app, overlay) = preview();
+        app.invoke("open", &[]).unwrap();
+        let popup = WindowInner::from_pub(app.window()).sub_windows()[0].component.clone();
+        overlay.update(Some(&app), Some(&Highlight::Item(first_child(popup))));
+        assert_eq!(overlay.drawn(), [[55., 66., 10., 12.]]);
+        app.set_property("popup-x", Value::Number(20.)).unwrap();
+        i_slint_backend_testing::mock_elapsed_time(1);
+        assert_eq!(overlay.drawn(), [[25., 66., 10., 12.]]);
+        app.invoke("close", &[]).unwrap();
         assert!(overlay.drawn().is_empty());
     }
 
