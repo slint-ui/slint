@@ -365,7 +365,7 @@ impl TextSource {
 struct ParagraphSource<'a> {
     text: &'a str,
     range: Range<usize>,
-    styled: Option<&'a i_slint_common::styled_text::StyledTextParagraph>,
+    styled: Option<&'a crate::styled_text::Paragraph>,
 }
 
 impl ParagraphSource<'_> {

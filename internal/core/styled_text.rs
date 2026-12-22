@@ -1,14 +1,20 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+pub(crate) type Paragraph =
+    i_slint_common::styled_text::StyledTextParagraph<crate::graphics::Image>;
+
 /// Styled text that has been parsed and separated into paragraphs
 ///
 /// Clones of a StyledText share the same underlying data, so cloning is cheap.
+///
+/// On the web (`wasm32` without `emscripten`), `StyledText` is not `Send` or `Sync`,
+/// because an image it holds is not.
 #[repr(transparent)]
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct StyledText {
     /// Paragraphs of styled text
-    pub(crate) paragraphs: crate::SharedVector<i_slint_common::styled_text::StyledTextParagraph>,
+    pub(crate) paragraphs: crate::SharedVector<Paragraph>,
 }
 
 /// Error returned when [`StyledText::from_markdown`] cannot parse the provided markdown input.
@@ -55,10 +61,11 @@ impl StyledText {
     ///
     /// An image shows its alt text, and no file is read.
     pub fn from_markdown(markdown: &str) -> Result<Self, StyledTextFromMarkdownError> {
-        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
-            (),
-            &[i_slint_common::styled_text::StyledTextParagraph],
-        >(markdown, &[], &mut |_, _| None);
+        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<_, &[Paragraph]>(
+            markdown,
+            &[],
+            &mut |_, _| None,
+        );
 
         if errors.is_empty() {
             Ok(Self { paragraphs: paragraphs.as_slice().into() })
@@ -117,7 +124,7 @@ pub fn raw_text_len(styled_text: &StyledText) -> usize {
 pub(crate) fn paragraph_at(
     styled_text: &StyledText,
     offset: usize,
-) -> Option<(&i_slint_common::styled_text::StyledTextParagraph, core::ops::Range<usize>)> {
+) -> Option<(&Paragraph, core::ops::Range<usize>)> {
     styled_text
         .paragraphs
         .iter()
