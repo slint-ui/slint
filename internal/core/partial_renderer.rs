@@ -929,6 +929,7 @@ pub struct PartialRenderingState {
     force_dirty: RefCell<DirtyRegion>,
     /// Force a redraw in the next frame, no matter what's dirty. Use only as a last resort.
     force_screen_refresh: Cell<bool>,
+    last_scale_factor: Cell<f32>,
 }
 
 impl PartialRenderingState {
@@ -967,7 +968,9 @@ impl PartialRenderingState {
         partial_renderer.dirty_region =
             partial_renderer.dirty_region.union(&self.force_dirty.take());
 
-        if self.force_screen_refresh.take() {
+        let scale_factor = partial_renderer.scale_factor().get();
+        let scale_factor_changed = self.last_scale_factor.replace(scale_factor) != scale_factor;
+        if self.force_screen_refresh.take() || scale_factor_changed {
             partial_renderer.dirty_region = screen_region.into();
         }
 
