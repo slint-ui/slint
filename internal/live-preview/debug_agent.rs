@@ -345,6 +345,13 @@ mod inspect_mode_tests {
     const ABOVE: [f32; 4] = [20., 20., 60., 60.];
 
     impl CaptureToEditor {
+        fn modes_left(&self) -> usize {
+            let left = PreviewToLspMessage::DebuggerNotification(
+                PreviewToDebuggerNotification::InspectModeLeft,
+            );
+            self.0.borrow().iter().filter(|message| **message == left).count()
+        }
+
         fn selections(&self) -> Vec<SystemTestHandle> {
             self.0
                 .borrow()
@@ -592,6 +599,48 @@ mod inspect_mode_tests {
         preview.inspect(false);
         preview.click(50., 90.);
         assert_eq!(preview.property("clicks"), Value::Number(1.));
+    }
+
+    /// Escape ends the mode when it's released, tells the debugger once and never reaches the app.
+    #[test]
+    fn escape_in_the_preview_leaves_the_mode() {
+        let mut preview = Preview::new();
+        preview.show();
+        let below = preview.handle_at(10., 10.);
+        preview.notify(DebuggerToPreviewNotification::HighlightItem { handle: Some(below) });
+        preview.inspect(true);
+        preview.move_to(40., 40.);
+        let escape = i_slint_core::SharedString::from(i_slint_core::platform::Key::Escape);
+        preview.dispatch(WindowEvent::KeyPressed { text: escape.clone() });
+        preview.dispatch(WindowEvent::KeyPressRepeated { text: escape.clone() });
+        assert_eq!(preview.recorder.modes_left(), 0);
+        preview.dispatch(WindowEvent::KeyReleased { text: escape });
+        assert_eq!(preview.recorder.modes_left(), 1);
+        assert_eq!(preview.drawn(), [BELOW]);
+        assert_eq!(preview.property("key-presses"), Value::Number(0.));
+        assert_eq!(preview.property("key-releases"), Value::Number(0.));
+        preview.click(50., 90.);
+        assert_eq!(preview.property("clicks"), Value::Number(1.));
+        assert!(preview.recorder.selections().is_empty());
+        preview.inspect(true);
+        preview.click(40., 40.);
+        assert_eq!(preview.recorder.selections().len(), 1);
+    }
+
+    /// Only an Escape pressed in the mode ends it,
+    /// so repeats and the release of an earlier one don't.
+    #[test]
+    fn an_escape_held_from_before_keeps_the_mode() {
+        let mut preview = Preview::new();
+        preview.show();
+        let escape = i_slint_core::SharedString::from(i_slint_core::platform::Key::Escape);
+        preview.dispatch(WindowEvent::KeyPressed { text: escape.clone() });
+        preview.inspect(true);
+        preview.dispatch(WindowEvent::KeyPressRepeated { text: escape.clone() });
+        preview.dispatch(WindowEvent::KeyReleased { text: escape });
+        assert_eq!(preview.recorder.modes_left(), 0);
+        preview.click(50., 90.);
+        assert_eq!(preview.property("clicks"), Value::Number(0.));
     }
 
     /// A reload keeps the mode on, and clears the hover until the next move.

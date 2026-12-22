@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use i_slint_core::input::{InputCapture, InternalKeyEvent, MouseEvent};
+use i_slint_core::input::{InputCapture, InternalKeyEvent, KeyEventType, MouseEvent, key_codes};
 use i_slint_core::items::ItemRc;
 use i_slint_core::lengths::LogicalPoint;
 use i_slint_core::platform::PointerEventButton;
@@ -17,11 +17,13 @@ use crate::protocol::{
 
 /// The debugger's inspect mode: while enabled, it takes the app's pointer and key input,
 /// highlights the element under the pointer and sends each left click as a selection.
+/// Escape leaves it.
 pub(crate) struct InspectMode {
     to_editor: Weak<dyn PreviewToLsp>,
     overlay: RefCell<Weak<InspectorOverlay>>,
     enabled: Cell<bool>,
     pressed_window: RefCell<Option<Weak<dyn WindowAdapter>>>,
+    escape_pressed: Cell<bool>,
 }
 
 impl InspectMode {
@@ -31,6 +33,7 @@ impl InspectMode {
             overlay: RefCell::default(),
             enabled: Cell::new(false),
             pressed_window: RefCell::default(),
+            escape_pressed: Cell::new(false),
         })
     }
 
@@ -39,11 +42,16 @@ impl InspectMode {
     }
 
     pub(crate) fn set_enabled(self: &Rc<Self>, enabled: bool) {
+        self.set_capture(enabled.then(|| self.clone() as Rc<dyn InputCapture>));
+    }
+
+    fn set_capture(&self, capture: Option<Rc<dyn InputCapture>>) {
+        let enabled = capture.is_some();
         if self.enabled.get() == enabled {
             return;
         }
         self.pressed_window.take();
-        let capture = enabled.then(|| self.clone() as Rc<dyn InputCapture>);
+        self.escape_pressed.set(false);
         if let Err(error) = i_slint_core::context::set_input_capture(capture) {
             tracing::warn!("Cannot change the input capture of inspect mode: {error}");
             return;
@@ -78,13 +86,9 @@ impl InspectMode {
         })
     }
 
-    fn select(&self, handle: SystemTestHandle) {
+    fn notify(&self, notification: PreviewToDebuggerNotification) {
         let Some(to_editor) = self.to_editor.upgrade() else { return };
-        to_editor
-            .send(&PreviewToLspMessage::DebuggerNotification(
-                PreviewToDebuggerNotification::InspectSelected { handle, source: None },
-            ))
-            .ok();
+        to_editor.send(&PreviewToLspMessage::DebuggerNotification(notification)).ok();
     }
 }
 
@@ -109,12 +113,27 @@ impl InputCapture for InspectMode {
                     .take()
                     .is_some_and(|pressed| pressed.ptr_eq(&Rc::downgrade(window)));
                 if let Some((handle, _)) = element.filter(|_| pressed_here) {
-                    self.select(handle);
+                    self.notify(PreviewToDebuggerNotification::InspectSelected {
+                        handle,
+                        source: None,
+                    });
                 }
             }
             _ => {}
         }
     }
 
-    fn key_event(&self, _window: &WindowAdapterRc, _event: &InternalKeyEvent) {}
+    fn key_event(&self, _window: &WindowAdapterRc, event: &InternalKeyEvent) {
+        if !event.key_event.text.starts_with(key_codes::Escape) {
+            return;
+        }
+        match event.event_type {
+            KeyEventType::KeyPressed if !event.key_event.repeat => self.escape_pressed.set(true),
+            KeyEventType::KeyReleased if self.escape_pressed.get() => {
+                self.set_capture(None);
+                self.notify(PreviewToDebuggerNotification::InspectModeLeft);
+            }
+            _ => {}
+        }
+    }
 }
