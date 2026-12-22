@@ -86,6 +86,17 @@ pub extern "C" fn slint_testing_use_native_popup(window_adapter: &WindowAdapterR
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn slint_testing_use_native_dialog(window_adapter: &WindowAdapterRc, native: bool) {
+    window_adapter
+        .internal(i_slint_core::InternalToken)
+        .and_then(|wa| {
+            (wa as &dyn core::any::Any).downcast_ref::<crate::testing_backend::TestingWindow>()
+        })
+        .map(|testing_window| testing_window.use_native_dialog(native))
+        .expect("slint_testing_use_native_dialog called without testing backend/adapter");
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn slint_testing_active_popup_count(window_adapter: &WindowAdapterRc) -> usize {
     WindowInner::from_pub(window_adapter.window()).sub_windows().len()
 }

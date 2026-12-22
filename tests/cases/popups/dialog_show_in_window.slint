@@ -157,4 +157,38 @@ instance.show().unwrap();
 instance.invoke_open();
 assert_eq!(instance.get_dialog_inits(), 6, "it was hidden");
 ```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+slint_testing::set_use_native_dialog(&instance, false);
+handle->show();
+instance.window().set_size(slint::LogicalSize({300., 300.}));
+
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 1);
+assert_eq(slint_testing::active_popup_count(&instance), 1);
+
+// Showing it again while it's shown does nothing
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 1);
+
+// The dialog blocks input to the rest of the window
+slint_testing::send_mouse_click(&instance, 10., 10.);
+assert_eq(instance.get_background_clicks(), 0);
+
+// hide() from within the dialog, which is centered
+slint_testing::send_mouse_click(&instance, 150., 120.);
+assert_eq(instance.get_answers(), 1);
+assert_eq(slint_testing::active_popup_count(&instance), 0);
+slint_testing::send_mouse_click(&instance, 10., 10.);
+assert_eq(instance.get_background_clicks(), 1);
+
+// A new instance is created when showing it again, and hide() from the enclosing component
+instance.invoke_open();
+assert_eq(instance.get_dialog_inits(), 2);
+assert_eq(slint_testing::active_popup_count(&instance), 1);
+instance.invoke_close_dialog();
+assert_eq(slint_testing::active_popup_count(&instance), 0);
+```
 */

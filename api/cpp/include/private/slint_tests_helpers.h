@@ -78,6 +78,12 @@ inline void set_use_native_popup(const Component *component, bool native)
 }
 
 template<typename Component>
+inline void set_use_native_dialog(const Component *component, bool native)
+{
+    cbindgen_private::slint_testing_use_native_dialog(&component->window().window_handle(), native);
+}
+
+template<typename Component>
 inline size_t active_popup_count(const Component *component)
 {
     return cbindgen_private::slint_testing_active_popup_count(&component->window().window_handle());

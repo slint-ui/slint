@@ -82,6 +82,20 @@ T optional_or_default(const std::optional<T> &o)
     return o.value_or(T {});
 }
 
+/// Where a `Dialog` declared within another component is shown, if it's shown.
+class ShownDialog
+{
+public:
+    ShownDialog() = default;
+    ~ShownDialog() { cbindgen_private::slint_shown_dialog_drop(&inner); }
+    ShownDialog(const ShownDialog &) = delete;
+    ShownDialog &operator=(const ShownDialog &) = delete;
+
+private:
+    friend class WindowAdapterRc;
+    cbindgen_private::ShownDialogOpaque inner { nullptr };
+};
+
 class WindowAdapterRc
 {
 public:
@@ -217,6 +231,51 @@ public:
         if (popup_id > 0) {
             cbindgen_private::slint_windowrc_close_popup(&inner, popup_id);
         }
+    }
+
+    /// Shows the dialog `Component`, declared within `parent_component`, unless `shown` is shown.
+    /// It gets a window of its own with this window as parent,
+    /// or is shown inside this window if the backend can't create one.
+    /// `parent_item` is the root item of `parent_component`.
+    template<typename Component, typename Parent>
+    void show_dialog(const Parent *parent_component, ShownDialog &shown,
+                     cbindgen_private::ItemRc parent_item,
+                     std::optional<cbindgen_private::WindowModality> modality) const
+    {
+        if (cbindgen_private::slint_windowrc_is_dialog_shown(&inner, &shown.inner)) {
+            return;
+        }
+        if (auto dialog_window =
+                    create_child_window_adapter(cbindgen_private::WindowKind::Dialog)) {
+            auto dialog = Component::create(
+                    parent_component,
+                    std::make_shared<std::remove_cvref_t<decltype(*parent_component->globals)>>(
+                            *parent_component->globals, *dialog_window));
+            auto dialog_dyn = dialog.into_dyn();
+            // The window only keeps a weak reference until it's shown.
+            cbindgen_private::slint_windowrc_set_component(&dialog_window->inner, &dialog_dyn);
+            dialog->user_init();
+            cbindgen_private::slint_shown_dialog_set_window(&shown.inner, &dialog_window->inner);
+            cbindgen_private::WindowOptions options {
+                .parent = &inner,
+                .modality = modality ? &*modality : nullptr,
+            };
+            dialog_window->show_with_options(options);
+        } else {
+            auto dialog = Component::create(
+                    parent_component,
+                    std::to_address(parent_component->globals)->shared_from_this());
+            auto dialog_dyn = dialog.into_dyn();
+            cbindgen_private::slint_windowrc_show_dialog_in_window(&inner, &dialog_dyn,
+                                                                   &parent_item, &shown.inner);
+            dialog->user_init();
+        }
+    }
+
+    /// Hides the dialog that `shown` refers to, if it's shown.
+    void hide_dialog(ShownDialog &shown) const
+    {
+        cbindgen_private::slint_windowrc_hide_dialog(&inner, &shown.inner);
     }
 
     /// Try to create a window adapter for a popup window.
