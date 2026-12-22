@@ -4038,6 +4038,88 @@ pub mod ffi {
         }
     }
 
+    /// A boxed [`ShownDialog`], or null while the dialog isn't shown.
+    #[repr(C)]
+    pub struct ShownDialogOpaque(*mut c_void);
+
+    impl ShownDialogOpaque {
+        /// # Safety
+        /// The pointer must be null or come from [`Self::set`].
+        unsafe fn take(&mut self) -> Option<ShownDialog> {
+            let ptr = core::mem::replace(&mut self.0, core::ptr::null_mut());
+            (!ptr.is_null()).then(|| *unsafe { Box::from_raw(ptr as *mut ShownDialog) })
+        }
+
+        /// # Safety
+        /// The pointer must be null or come from [`Self::set`].
+        unsafe fn set(&mut self, dialog: ShownDialog) {
+            drop(unsafe { self.take() });
+            self.0 = Box::into_raw(Box::new(dialog)) as *mut c_void;
+        }
+    }
+
+    /// Forgets where the dialog is shown, without hiding it.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_shown_dialog_drop(dialog: &mut ShownDialogOpaque) {
+        drop(unsafe { dialog.take() });
+    }
+
+    /// Records that the dialog is shown in `dialog_window`, a window of its own.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_shown_dialog_set_window(
+        dialog: &mut ShownDialogOpaque,
+        dialog_window: *const WindowAdapterRcOpaque,
+    ) {
+        unsafe {
+            let dialog_window = &*(dialog_window as *const Rc<dyn WindowAdapter>);
+            dialog.set(ShownDialog::Window(Rc::downgrade(dialog_window)));
+        }
+    }
+
+    /// Calls [`WindowInner::is_dialog_shown`]. Returns false if `dialog` is null.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_is_dialog_shown(
+        handle: *const WindowAdapterRcOpaque,
+        dialog: &ShownDialogOpaque,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            (dialog.0 as *const ShownDialog).as_ref().is_some_and(|dialog| {
+                WindowInner::from_pub(window_adapter.window()).is_dialog_shown(dialog)
+            })
+        }
+    }
+
+    /// Calls [`WindowInner::show_dialog_in_window`] and records the dialog in `dialog`.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_show_dialog_in_window(
+        handle: *const WindowAdapterRcOpaque,
+        component: &ItemTreeRc,
+        parent_item: &ItemRc,
+        dialog: &mut ShownDialogOpaque,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            let id = WindowInner::from_pub(window_adapter.window())
+                .show_dialog_in_window(component, parent_item);
+            dialog.set(ShownDialog::InWindow(id));
+        }
+    }
+
+    /// Calls [`WindowInner::hide_dialog`] and resets `dialog` to null. Does nothing if it's null.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_hide_dialog(
+        handle: *const WindowAdapterRcOpaque,
+        dialog: &mut ShownDialogOpaque,
+    ) {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            if let Some(dialog) = dialog.take() {
+                WindowInner::from_pub(window_adapter.window()).hide_dialog(dialog);
+            }
+        }
+    }
+
     /// Close the popup by the given ID.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_close_popup(

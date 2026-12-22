@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! Runtime side of the `ShowPopupWindow` / `ClosePopupWindow` /
+//! Runtime side of the `ShowPopupWindow` / `ClosePopupWindow` / `ShowDialog` / `HideDialog` /
 //! `SetupMenuBar` / `ShowPopupMenu` builtins: build the popup `Instance`,
 //! register it with the window, and wire the menu callbacks.
 
@@ -54,7 +54,7 @@ pub(crate) fn show_popup_window(ctx: &mut EvalContext, arguments: &[Expression])
         None => return Value::Void,
     };
     let i_slint_compiler::llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind else {
-        unimplemented!("interpreter: ShowPopupWindow on a Dialog")
+        return Value::Void;
     };
 
     let popup_vrc = new_popup_for(&owner, &popup.item_tree);
@@ -165,6 +165,99 @@ pub(crate) fn close_popup_window(ctx: &mut EvalContext, arguments: &[Expression]
         && let Some(adapter) = root_inst.window_adapter_or_default()
     {
         i_slint_core::window::WindowInner::from_pub(adapter.window()).close_popup(id);
+    }
+    Value::Void
+}
+
+/// `ShowDialog` and `ShowDialogModal`, with the arguments `(dialog_index, [modality,] owner)`.
+pub(crate) fn show_dialog(ctx: &mut EvalContext, arguments: &[Expression]) -> Value {
+    let (dialog_index, modality, owner_ref) = match arguments {
+        [Expression::NumberLiteral(i), Expression::PropertyReference(o)] => (*i, None, o),
+        [Expression::NumberLiteral(i), m, Expression::PropertyReference(o)] => (*i, Some(m), o),
+        _ => return Value::Void,
+    };
+    let MemberReference::Relative { parent_level, local_reference } = owner_ref else {
+        return Value::Void;
+    };
+    let Some(owner) = try_walk_to(ctx, *parent_level, local_reference) else {
+        return Value::Void;
+    };
+    let cu = owner.compilation_unit.clone();
+    let Some(dialog) =
+        cu.sub_components[owner.sub_component_idx].sub_windows.get(dialog_index as usize)
+    else {
+        return Value::Void;
+    };
+    let Some(shown) = owner.shown_dialogs.get(dialog_index as usize) else { return Value::Void };
+    let Some(parent_adapter) = owner
+        .root
+        .get()
+        .and_then(|w| w.upgrade())
+        .and_then(|root| root.window_adapter_or_default())
+    else {
+        return Value::Void;
+    };
+    let parent_window = i_slint_core::window::WindowInner::from_pub(parent_adapter.window());
+    if shown.borrow().as_ref().is_some_and(|dialog| parent_window.is_dialog_shown(dialog)) {
+        return Value::Void;
+    }
+    let modality: Option<i_slint_core::items::WindowModality> =
+        modality.map(|m| eval_expression(ctx, m).try_into().unwrap_or_default());
+
+    let dialog_vrc = new_popup_for(&owner, &dialog.item_tree);
+    if let Some(dialog_adapter) =
+        parent_window.create_child_window_adapter(i_slint_core::window::WindowKind::Dialog)
+    {
+        let _ = dialog_vrc.window_adapter.set(dialog_adapter.clone());
+        crate::instance::init_items_and_bindings(&dialog_vrc);
+        let dialog_window = i_slint_core::window::WindowInner::from_pub(dialog_adapter.window());
+        // The window only keeps a weak reference until it's shown.
+        dialog_window.set_component(&VRc::into_dyn(dialog_vrc.clone()));
+        crate::instance::finalize_instance(&dialog_vrc);
+        *shown.borrow_mut() =
+            Some(i_slint_core::window::ShownDialog::Window(Rc::downgrade(&dialog_adapter)));
+        let mut options =
+            i_slint_core::api::WindowOptions::default().with_parent(parent_adapter.window());
+        if let Some(modality) = modality {
+            options = options.with_modality(modality);
+        }
+        // While shown, the window keeps the dialog instance alive.
+        let _ = dialog_adapter.window().show_with_options(options);
+    } else {
+        let Some((owner_instance, owner_item)) = resolve_item_rc_from_ref(ctx, owner_ref) else {
+            return Value::Void;
+        };
+        let owner_item =
+            i_slint_core::items::ItemRc::new(VRc::into_dyn(owner_instance), owner_item as u32);
+        crate::instance::init_items_and_bindings(&dialog_vrc);
+        let id =
+            parent_window.show_dialog_in_window(&VRc::into_dyn(dialog_vrc.clone()), &owner_item);
+        *shown.borrow_mut() = Some(i_slint_core::window::ShownDialog::InWindow(id));
+        crate::instance::finalize_instance(&dialog_vrc);
+    }
+    Value::Void
+}
+
+/// `HideDialog`, with the arguments `(dialog_index, owner)`.
+pub(crate) fn hide_dialog(ctx: &mut EvalContext, arguments: &[Expression]) -> Value {
+    let [Expression::NumberLiteral(dialog_index), Expression::PropertyReference(owner_ref)] =
+        arguments
+    else {
+        return Value::Void;
+    };
+    let MemberReference::Relative { parent_level, local_reference } = owner_ref else {
+        return Value::Void;
+    };
+    let Some(owner) = try_walk_to(ctx, *parent_level, local_reference) else {
+        return Value::Void;
+    };
+    let dialog = owner.shown_dialogs.get(*dialog_index as usize).and_then(|d| d.take());
+    if let Some(dialog) = dialog
+        && let Some(adapter) =
+            owner.root.get().and_then(|w| w.upgrade()).and_then(|r| r.window_adapter_or_default())
+    {
+        // Releases the dialog instance, which its window kept alive.
+        i_slint_core::window::WindowInner::from_pub(adapter.window()).hide_dialog(dialog);
     }
     Value::Void
 }

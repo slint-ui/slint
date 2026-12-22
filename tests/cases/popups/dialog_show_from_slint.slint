@@ -164,4 +164,73 @@ instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform
 assert_eq!(instance.get_cancels(), 2);
 assert!(instance.window().is_visible());
 ```
+
+```cpp
+auto windows_before = slint_testing::live_window_count();
+{
+    auto handle = TestCase::create();
+    const TestCase &instance = *handle;
+    handle->show();
+    assert_eq(instance.get_dialog_inits(), 0);
+    auto windows_shown = slint_testing::live_window_count();
+
+    // The dialog opens in a window of its own
+    instance.invoke_open_modal();
+    assert_eq(instance.get_dialog_inits(), 1);
+    assert_eq(slint_testing::live_window_count(), windows_shown + 1);
+
+    // Showing it again while it's shown does nothing
+    instance.invoke_open_modal();
+    assert_eq(instance.get_dialog_inits(), 1);
+    assert_eq(slint_testing::live_window_count(), windows_shown + 1);
+
+    // hide() releases the dialog and its window
+    instance.invoke_close_dialog();
+    assert_eq(slint_testing::live_window_count(), windows_shown);
+
+    // A new instance is created when showing it again
+    instance.invoke_open();
+    assert_eq(instance.get_dialog_inits(), 2);
+    instance.invoke_open();
+    assert_eq(instance.get_dialog_inits(), 2);
+
+    // Hiding the window hides its dialog
+    handle->hide();
+    assert_eq(slint_testing::live_window_count(), windows_shown);
+    handle->show();
+    instance.invoke_open_modal();
+    assert_eq(instance.get_dialog_inits(), 3);
+    handle->hide();
+}
+// Dropping the hidden window releases the dialog's window too
+assert_eq(slint_testing::live_window_count(), windows_before);
+```
+
+```js
+const instance = new slint.TestCase({});
+instance.show();
+assert.equal(instance.dialog_inits, 0, "the dialog isn't instantiated with the window");
+instance.open_modal();
+assert.equal(instance.dialog_inits, 1);
+instance.open_modal();
+assert.equal(instance.dialog_inits, 1, "it's already shown");
+instance.close_dialog();
+instance.open();
+assert.equal(instance.dialog_inits, 2, "it was hidden");
+instance.hide();
+```
+
+```python
+instance = TestCase()
+instance.show()
+assert instance.dialog_inits == 0, "the dialog isn't instantiated with the window"
+instance.open_modal()
+assert instance.dialog_inits == 1
+instance.open_modal()
+assert instance.dialog_inits == 1, "it's already shown"
+instance.close_dialog()
+instance.open()
+assert instance.dialog_inits == 2, "it was hidden"
+instance.hide()
+```
 */
