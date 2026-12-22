@@ -11,10 +11,10 @@
 //! the case of `native` runs in a separate thread at this time.
 
 use crate::preview::element_selection::ElementSelection;
+use i_slint_compiler::diagnostics;
 use i_slint_compiler::object_tree::{ElementLocation, ElementProperty};
 use i_slint_compiler::parser::{TextSize, syntax_nodes};
 use i_slint_compiler::source_path::SourcePath;
-use i_slint_compiler::{EmbedResourcesKind, diagnostics};
 use i_slint_core::DataTransfer;
 use i_slint_core::component_factory::FactoryContext;
 use i_slint_core::lengths::{
@@ -34,12 +34,15 @@ use i_slint_live_preview::protocol::{
 use lsp_types::Url;
 use slint::{LogicalPosition, LogicalSize, PlatformError, SharedString, ToSharedString};
 use slint_interpreter::{ComponentDefinition, ComponentHandle, ComponentInstance};
-use std::borrow::BorrowMut;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
+mod compile;
+#[cfg(test)]
+use compile::parse_source;
+use compile::{Build, Compilation, Compiled, Model};
 mod debug_hooks;
 use debug_hooks::{DebugHookOverride, DebugHookOverrides};
 mod displays;
@@ -277,7 +280,7 @@ enum PreviewFutureState {
 struct SourceCodeCacheEntry {
     // None when read from disk!
     version: SourceFileVersion,
-    code: Rc<str>,
+    code: std::sync::Arc<str>,
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
@@ -290,7 +293,7 @@ pub struct PreviewState {
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
     preview_factory_generation: Rc<()>,
-    document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
+    model: Option<Model>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     preview_root: Option<syntax_nodes::Element>,
     selected: Option<element_selection::ElementSelection>,
@@ -371,7 +374,8 @@ impl PreviewState {
 
     fn reset_preview_overrides(&mut self) {
         self.inspector_edit = None;
-        let scheme_hook = document_cache_from(self).and_then(|cache| cache.color_scheme_hook_id());
+        let scheme_hook =
+            self.model().and_then(|model| model.query(|cache| cache.color_scheme_hook_id()));
         self.debug_hook_overrides.reset_except(scheme_hook.as_ref());
         if let Some(instance) = self.component_instance() {
             instance.window().request_redraw();
@@ -404,19 +408,24 @@ impl PreviewState {
         self.set_preview_availability(ui::PreviewAvailability::Stale);
     }
 
-    fn install_preview_documents(&mut self, cache: Rc<i_slint_editor_preview::DocumentCache>) {
+    fn model(&self) -> Option<Model> {
+        self.model.clone()
+    }
+
+    fn install_preview_documents(&mut self, model: Model) {
+        let cache = &model.cache;
         self.preview_root = self
             .current_previewed_component
             .as_ref()
             .and_then(|preview| cache.component(&preview.url, preview.component.as_deref()))
             .and_then(|component| component.node.as_ref().map(|node| node.Element()));
-        self.document_cache.replace(Some(cache));
+        self.model = Some(model);
     }
 
     fn reset_previewed_component(&mut self) {
         self.inspector_selection = None;
         self.handle.replace(None);
-        self.document_cache.replace(None);
+        self.model = None;
         self.preview_root = None;
         self.selected = None;
         self.select_root_element = true;
@@ -439,10 +448,7 @@ impl PreviewState {
     }
 
     pub fn format(&self) -> i_slint_editor_preview::ByteFormat {
-        self.document_cache
-            .borrow()
-            .as_ref()
-            .map_or(i_slint_editor_preview::ByteFormat::Utf8, |dc| dc.format)
+        self.model.as_ref().map_or(i_slint_editor_preview::ByteFormat::Utf8, Model::format)
     }
 }
 
@@ -2187,7 +2193,7 @@ fn previewed_component_changed() {
             preview_state.known_components = components;
 
             let document_cache = Rc::new(document_cache);
-            preview_state.document_cache.borrow_mut().replace(Some(document_cache.clone()));
+            preview_state.model = Some(Model::local(document_cache.clone()));
 
             let preview_data = preview_state
                 .component_instance()
@@ -2476,113 +2482,6 @@ pub fn load_preview(preview_component: PreviewComponent, behavior: LoadBehavior)
     });
 }
 
-/// A successful compilation of the previewed component.
-struct Compiled {
-    definition: ComponentDefinition,
-    /// The tree as the user wrote it, which the `DocumentCache` of the preview is built from.
-    raw_type_loader: i_slint_compiler::typeloader::TypeLoader,
-    /// The files other than `.slint` documents that the compilation read.
-    resources: HashSet<Url>,
-}
-
-async fn parse_source(
-    config: PreviewConfig,
-    path: SourcePath,
-    version: SourceFileVersion,
-    source_code: Option<String>,
-    style: String,
-    component: Option<String>,
-    file_loader_fallback: impl Fn(
-        SourcePath,
-    ) -> core::pin::Pin<
-        Box<
-            dyn core::future::Future<Output = Option<std::io::Result<(SourceFileVersion, String)>>>,
-        >,
-    > + 'static,
-) -> (
-    Vec<diagnostics::Diagnostic>,
-    Option<Compiled>,
-    Option<i_slint_editor_preview::document_cache::OpenImportCallback>,
-    Rc<RefCell<i_slint_editor_preview::document_cache::SourceFileVersionMap>>,
-    bool,
-) {
-    let mut builder = slint_interpreter::Compiler::default();
-    let named_component = component.is_some();
-
-    let cc = builder.compiler_configuration(i_slint_core::InternalToken);
-    i_slint_editor_preview::document_cache::configure_preview(cc, component);
-    cc.resource_url_mapper = resource_url_mapper();
-    cc.embed_resources = EmbedResourcesKind::ListAllResources;
-    cc.debug_hooks = true;
-
-    let (open_file_fallback, source_file_versions) =
-        i_slint_editor_preview::document_cache::document_cache_parts_setup(
-            cc,
-            Some(Rc::new(file_loader_fallback)),
-            i_slint_editor_preview::document_cache::SourceFileVersionMap::from([(
-                path.clone(),
-                version,
-            )]),
-        );
-
-    tracing::debug!(%path, "Preview: compiling source");
-    let mut overrides = config.overrides;
-    if !style.is_empty() {
-        overrides.style = Some(style);
-    }
-    builder.set_overrides(overrides, i_slint_core::InternalToken);
-    builder.set_project_root(
-        PREVIEW_STATE.with_borrow(|preview_state| {
-            preview_state.current_project_root.as_ref().map(SourcePath::from_url)
-        }),
-        i_slint_core::InternalToken,
-    );
-    let project_loader = open_file_fallback.clone();
-    let project_versions = source_file_versions.clone();
-    builder.set_project_file_loader(
-        Rc::new(move |path| {
-            let project_loader = project_loader.clone();
-            let project_versions = project_versions.clone();
-            Box::pin(async move {
-                match project_loader {
-                    Some(loader) => Some(match loader(path.clone()).await {
-                        Some(result) => result.map(|(version, contents)| {
-                            project_versions.as_ref().borrow_mut().insert(path, version);
-                            contents
-                        }),
-                        None => Err(std::io::ErrorKind::NotFound.into()),
-                    }),
-                    None => Some(Err(std::io::ErrorKind::NotFound.into())),
-                }
-            })
-        }),
-        i_slint_core::InternalToken,
-    );
-    let (result, raw_type_loader) = builder
-        .build_with_raw_type_loader(
-            source_code,
-            path,
-            slint_interpreter::AnimationMode::Static,
-            i_slint_core::InternalToken,
-        )
-        .await;
-
-    let compiled = result.components().next().zip(raw_type_loader).map(|(definition, raw)| {
-        let resources = result
-            .watch_paths(i_slint_core::InternalToken)
-            .iter()
-            .filter(|path| raw.get_document(path).is_none())
-            .filter_map(|path| path.to_url())
-            .collect();
-        Compiled { definition, raw_type_loader: raw, resources }
-    });
-    let diagnostics = result.diagnostics().collect::<Vec<_>>();
-    let no_component = !named_component
-        && compiled.is_none()
-        && ui::diagnostics::has_only_no_component_error(&diagnostics);
-    (diagnostics, compiled, open_file_fallback, source_file_versions, no_component)
-}
-
 fn record_compilation(
     component: &PreviewComponent,
     compiled: Option<&Compiled>,
@@ -2645,12 +2544,6 @@ async fn reload_preview_impl(
         }
     };
 
-    let format = if config.format_utf8 {
-        i_slint_editor_preview::ByteFormat::Utf8
-    } else {
-        i_slint_editor_preview::ByteFormat::Utf16
-    };
-
     let target = source
         .as_deref()
         .and_then(|contents| {
@@ -2659,26 +2552,13 @@ async fn reload_preview_impl(
         })
         .or_else(|| component.component.clone());
     let compile_inputs = Rc::downgrade(&inputs);
-    let (mut diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
-        parse_source(
-            config,
-            path,
-            version,
-            source,
-            style,
-            target,
-            move |path| {
+    let Compilation { mut diagnostics, compiled, versions, no_component } =
+        Build::new(config, path, version, source, style, target)
+            .run(Rc::new(move |path| {
                 let inputs = compile_inputs.upgrade();
-                Box::pin(async move {
-                    // Always return Some to stop the compiler from trying to load itself...
-                    // All loading is done by the LSP for us!
-                    let result = load_compile_source(&path, inputs.as_deref());
-                    tracing::debug!(%path, loaded = result.is_ok(), "Preview: loading import from cache");
-                    Some(result)
-                })
-            },
-        )
-        .await;
+                Box::pin(async move { Some(load_compile_source(&path, inputs.as_deref())) })
+            }))
+            .await;
 
     if !is_current_project_generation(project_generation) {
         tracing::debug!("Discarding preview compiled for an inactive project");
@@ -2690,19 +2570,14 @@ async fn reload_preview_impl(
     {
         return Ok(());
     }
-    record_compilation(
-        &component,
-        compiled.as_ref(),
-        &inputs.borrow(),
-        &source_file_versions.borrow(),
-    );
+    record_compilation(&component, compiled.as_ref(), &inputs.borrow(), &versions);
     let success = compiled.is_some();
     let loaded_component_name = compiled.as_ref().map(|c| c.definition.name().to_string());
 
     // Reflect the style the compiler actually used (after resolving the default,
     // SLINT_STYLE, and "native") in the ComboBox.
     if let Some(compiled) = &compiled {
-        set_current_style(compiled.raw_type_loader.resolved_style.clone());
+        set_current_style(compiled.resolved_style.clone());
     }
 
     tracing::debug!(
@@ -2713,12 +2588,12 @@ async fn reload_preview_impl(
         diagnostics.len()
     );
 
-    let diags = convert_diagnostics(&diagnostics, &source_file_versions.borrow());
+    let diags = convert_diagnostics(&diagnostics, &versions);
     ui::diagnostics::set_compilation_diagnostics(&mut diagnostics, no_component, success);
     let lsp = PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone().unwrap());
     lsp.notify_diagnostics(diags).unwrap();
 
-    update_preview_area(compiled, behavior, open_import_callback, source_file_versions, format)?;
+    update_preview_area(compiled, behavior)?;
 
     if let Some(loaded_component_name) = loaded_component_name {
         let current_preview_loaded = PREVIEW_STATE.with_borrow_mut(|preview_state| {
@@ -3086,10 +2961,12 @@ fn component_instance() -> Option<ComponentInstance> {
     PREVIEW_STATE.with_borrow(move |preview_state| preview_state.component_instance())
 }
 
-/// This is a *read-only* snapshot of the raw type loader, use this when you
-/// need to know the exact state the compiled resources were in.
+fn model() -> Option<Model> {
+    PREVIEW_STATE.with_borrow(PreviewState::model)
+}
+
 fn document_cache() -> Option<Rc<i_slint_editor_preview::DocumentCache>> {
-    PREVIEW_STATE.with_borrow(document_cache_from)
+    model().map(|model| model.cache)
 }
 
 /// This is a *read-only* snapshot of the raw type loader, use this when you
@@ -3097,7 +2974,7 @@ fn document_cache() -> Option<Rc<i_slint_editor_preview::DocumentCache>> {
 fn document_cache_from(
     preview_state: &PreviewState,
 ) -> Option<Rc<i_slint_editor_preview::DocumentCache>> {
-    preview_state.document_cache.borrow().as_ref().map(|dc| dc.clone())
+    preview_state.model().map(|model| model.cache)
 }
 
 fn set_show_preview_ui(show_preview_ui: bool) {
@@ -3140,9 +3017,6 @@ pub fn get_current_style() -> String {
 fn update_preview_area(
     compiled: Option<Compiled>,
     behavior: LoadBehavior,
-    open_import_callback: Option<i_slint_editor_preview::document_cache::OpenImportCallback>,
-    source_file_versions: Rc<RefCell<i_slint_editor_preview::document_cache::SourceFileVersionMap>>,
-    format: i_slint_editor_preview::ByteFormat,
 ) -> Result<(), PlatformError> {
     let compiled_successfully = compiled.is_some();
     let previous_instance = component_instance();
@@ -3154,16 +3028,9 @@ fn update_preview_area(
         let weak_api = preview_state.api.clone();
         let generation = Rc::downgrade(&preview_state.preview_factory_generation);
 
-        if let Some(Compiled { definition, raw_type_loader, resources }) = compiled {
+        if let Some(Compiled { definition, model, resources, .. }) = compiled {
             preview_state.resources = resources;
-            let document_cache =
-                Rc::new(i_slint_editor_preview::DocumentCache::new_from_raw_parts(
-                    raw_type_loader,
-                    open_import_callback,
-                    source_file_versions,
-                    format,
-                ));
-            let scheme_hook = document_cache.color_scheme_hook_id();
+            let scheme_hook = model.query(|cache| cache.color_scheme_hook_id());
             api.set_focus_previewed_element(behavior == LoadBehavior::BringWindowToFront);
             // Keep the inspector mounted until reselection, so edits retain keyboard focus.
 
@@ -3173,7 +3040,7 @@ fn update_preview_area(
                 definition,
                 Box::new(move |instance| {
                     PREVIEW_STATE.with_borrow_mut(|state| {
-                        state.install_preview_documents(document_cache.clone());
+                        state.install_preview_documents(model.clone());
                     });
                     shared_overrides.install_for_instance(
                         &instance,
@@ -3254,9 +3121,8 @@ pub mod test {
 
         let path = main_test_file_name();
         let source_code = code.get(&path).unwrap().clone();
-        let (diagnostics, compiled, _, versions, _) =
+        let super::Compilation { diagnostics, compiled, .. } =
             i_slint_compiler::poll_ready(super::parse_source(
-                Default::default(),
                 path.clone(),
                 Some(24),
                 Some(source_code.to_string()),
@@ -3280,20 +3146,13 @@ pub mod test {
 
         assert!(diagnostics.is_empty());
 
-        // Register the compilation the way `update_preview_area` does.
         let compiled = compiled.unwrap();
-        let document_cache = i_slint_editor_preview::DocumentCache::new_from_raw_parts(
-            compiled.raw_type_loader,
-            None,
-            versions,
-            i_slint_editor_preview::ByteFormat::Utf8,
-        );
         super::PREVIEW_STATE.with_borrow_mut(|state| {
             state.set_current_component(super::PreviewComponent {
                 url: path.to_url().unwrap(),
                 component: None,
             });
-            state.install_preview_documents(Rc::new(document_cache));
+            state.install_preview_documents(compiled.model);
         });
         compiled.definition.create().unwrap()
     }
@@ -3310,7 +3169,7 @@ mod tests {
     use super::*;
     use i_slint_editor_preview::{PreviewToLsp, editing::text_edit};
     use i_slint_live_preview::protocol::PreviewToLspMessage;
-    use slint::Model;
+    use slint::Model as _;
     use std::assert_matches;
     use std::fs;
     use std::path::PathBuf;
@@ -3430,8 +3289,7 @@ mod tests {
                 state.set_current_component(original.clone());
             });
             let switched_target = replacement.clone();
-            let (diagnostics, _, _, _, _) = i_slint_compiler::poll_ready(parse_source(
-                Default::default(), SourcePath::from_url(&original.url), None,
+            let Compilation { diagnostics, .. } = i_slint_compiler::poll_ready(parse_source( SourcePath::from_url(&original.url), None,
                 Some(r#"import { Dependency } from "dependency.slint"; export component Main inherits Dependency {}"#.into()),
                 String::new(), None,
                 move |path| {
@@ -3458,9 +3316,8 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         for file_name in ["main.slint", "main.rs"] {
             let path = SourcePath::new(directory.path().join(file_name));
-            let (diagnostics, compiled, _, versions, _) =
+            let super::Compilation { diagnostics, compiled, versions, .. } =
                 i_slint_compiler::poll_ready(parse_source(
-                    Default::default(),
                     path.clone(),
                     None,
                     None,
@@ -3472,7 +3329,7 @@ mod tests {
             assert!(diagnostics[0].message().contains("File not found"), "{diagnostics:?}");
             assert!(compiled.is_none());
             let url = path.to_url().unwrap();
-            let converted = convert_diagnostics(&diagnostics, &versions.borrow());
+            let converted = convert_diagnostics(&diagnostics, &versions);
             let lsp_diagnostics = &converted[&url].1;
             assert_eq!(lsp_diagnostics.len(), 1, "{converted:?}");
             assert_eq!(lsp_diagnostics[0].range, lsp_types::Range::default());
@@ -3535,15 +3392,15 @@ mod tests {
                     state.source_code.remove(&manifest);
                 }
             });
-            let (diagnostics, compiled, _, _, _) = i_slint_compiler::poll_ready(parse_source(
-                Default::default(),
-                source.clone(),
-                Some(3),
-                Some(code.into()),
-                String::new(),
-                None,
-                |path| Box::pin(async move { Some(load_compile_source(&path, None)) }),
-            ));
+            let Compilation { diagnostics, compiled, .. } =
+                i_slint_compiler::poll_ready(parse_source(
+                    source.clone(),
+                    Some(3),
+                    Some(code.into()),
+                    String::new(),
+                    None,
+                    |path| Box::pin(async move { Some(load_compile_source(&path, None)) }),
+                ));
             let diagnostics = test::without_info(diagnostics);
             assert_eq!(!diagnostics.is_empty(), has_errors, "{diagnostics:?}");
             assert_eq!(compiled.is_some(), !has_errors);
@@ -3574,7 +3431,7 @@ mod tests {
                 url: main.clone(),
                 component: Some("Main".into()),
             });
-            state.document_cache.replace(Some(Rc::new(cache)));
+            state.model = Some(Model::local(Rc::new(cache)));
             for (url, source) in [
                 (manifest.clone(), r#"{"edition":"1.20"}"#),
                 (extra.clone(), "export component Extra {}"),
@@ -3611,7 +3468,7 @@ mod tests {
                     url: main.clone(),
                     component: Some("Main".into()),
                 });
-                state.document_cache.replace(Some(Rc::new(cache)));
+                state.model = Some(Model::local(Rc::new(cache)));
             });
             for _ in 0..2 {
                 previewed_component_changed();
@@ -3706,9 +3563,8 @@ mod tests {
                 );
             });
         }
-        let (diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
+        let Compilation { diagnostics, compiled, versions, no_component } =
             i_slint_compiler::poll_ready(parse_source(
-                Default::default(),
                 path,
                 Some(24),
                 source_available.then(|| source.into()),
@@ -3717,7 +3573,7 @@ mod tests {
                 |_| Box::pin(async { Some(Err(std::io::ErrorKind::NotFound.into())) }),
             ));
         let inputs = PREVIEW_STATE.with_borrow(|state| state.source_code.clone());
-        record_compilation(&requested, compiled.as_ref(), &inputs, &source_file_versions.borrow());
+        record_compilation(&requested, compiled.as_ref(), &inputs, &versions);
         let mut diagnostics = test::without_info(diagnostics);
         let loaded_component_name =
             compiled.as_ref().map(|compiled| compiled.definition.name().to_string());
@@ -3726,14 +3582,7 @@ mod tests {
             no_component,
             compiled.is_some(),
         );
-        update_preview_area(
-            compiled,
-            LoadBehavior::Reload,
-            open_import_callback,
-            source_file_versions,
-            i_slint_editor_preview::ByteFormat::Utf8,
-        )
-        .unwrap();
+        update_preview_area(compiled, LoadBehavior::Reload).unwrap();
         i_slint_core::window::WindowInner::from_pub(editor.window()).draw_contents(|_, _| ());
         if let Some(name) = loaded_component_name {
             PREVIEW_STATE.with_borrow_mut(|state| {
@@ -3883,7 +3732,7 @@ mod tests {
                 });
                 assert!(state.dependencies.contains(&url));
                 assert_eq!(state.component_instance().is_some(), retain);
-                assert_eq!(state.document_cache.borrow().is_some(), retain);
+                assert_eq!(state.model.is_some(), retain);
                 assert_eq!(state.selected.is_some(), retain);
             });
             assert_ne!(editor.global::<ui::Api>().get_preview_area(), Default::default());
@@ -4495,7 +4344,7 @@ export component Main inherits Rectangle {
                 let messages = Rc::new(RefCell::new(Vec::new()));
                 reset_preview_state(messages.clone());
                 PREVIEW_STATE.with_borrow_mut(|state| {
-                    state.document_cache.replace(Some(document_cache.clone()));
+                    state.model = Some(Model::local(document_cache.clone()));
                     if case == "pending" {
                         state.pending_documents.insert(url.clone());
                     }
@@ -4788,7 +4637,7 @@ export component Main {
         let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
         let messages = inspector_test_messages();
         // A live edit needs the document cache only when it commits to source.
-        let cache = PREVIEW_STATE.with_borrow(|state| state.document_cache.take());
+        let cache = PREVIEW_STATE.with_borrow_mut(|state| state.model.take());
         for (name, value) in [
             ("transform-rotation", inspector_number(45., "deg")),
             ("border-width", inspector_number(3., "px")),
@@ -4796,7 +4645,7 @@ export component Main {
         ] {
             assert!(inspector::preview_property(name.into(), value));
         }
-        PREVIEW_STATE.with_borrow(|state| state.document_cache.replace(cache));
+        PREVIEW_STATE.with_borrow_mut(|state| state.model = cache);
         let instance = component_instance().unwrap();
         assert_eq!(
             instance.component_positions(&ElementLocation {
@@ -5347,7 +5196,7 @@ export component Main {
 
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.selected = Some(selection_of("inner"));
-            state.document_cache.replace(None);
+            state.model = None;
         });
         let before = geometry_of(&instance, "inner");
         let result = override_selected_element_geometry(
