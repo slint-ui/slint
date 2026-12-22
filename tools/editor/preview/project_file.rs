@@ -365,9 +365,9 @@ pub(super) fn setup(editor: &ui::EditorUi) {
     project.on_save_project_file(move |main| {
         let Some(editor) = weak.upgrade() else { return };
         let project = editor.global::<ui::Project>();
-        match save_project_file(&main) {
-            Ok(()) => project.set_setup_error(Default::default()),
-            Err(error) => project.set_setup_error(error.into()),
+        project.set_setup_error(Default::default());
+        if let Err(error) = save_project_file(&main) {
+            project.set_setup_error(error.into());
         }
     });
 }
@@ -424,9 +424,23 @@ fn save_project_file(main: &str) -> Result<(), String> {
     let edit = setup_edit(source.as_ref().map(|(file, _)| file), &main, format)?;
     if let Some((_, version)) = source {
         let edit = editing::create_workspace_edit(url, version, vec![edit]);
-        if !workspace_edit::send("Update project file".into(), edit, true) {
-            return Err(tr::tr!("Could not submit project file changes."));
-        }
+        workspace_edit::send_with_callback(
+            "Update project file".into(),
+            edit,
+            true,
+            Default::default(),
+            |sent| {
+                if !sent {
+                    super::PREVIEW_STATE.with_borrow(|state| {
+                        if let Some(editor) = &state.editor_ui {
+                            editor.global::<ui::Project>().set_setup_error(
+                                tr::tr!("Could not submit project file changes.").into(),
+                            );
+                        }
+                    });
+                }
+            },
+        );
     } else {
         let main_url =
             lsp_types::Url::from_file_path(root.join(&main)).map_err(|_| "Invalid main file")?;
@@ -521,7 +535,10 @@ pub(super) fn refresh(url: &lsp_types::Url, received_pending: bool) {
     displays::publish(&editor.global::<ui::Displays>(), false, displays);
 }
 
-pub(super) fn update(displays: &[Display]) -> Result<(), String> {
+pub(super) fn update(
+    displays: &[Display],
+    accepted: impl FnOnce() + 'static,
+) -> Result<(), String> {
     let (url, version, source) = super::PREVIEW_STATE
         .with_borrow(|state| {
             let editor = state.editor_ui.as_ref()?;
@@ -548,9 +565,20 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
     if edited.iter().all(|edited| source_file.source() == Some(edited.contents.as_str())) {
+        accepted();
         return Ok(());
     }
-    if !workspace_edit::send("Update displays".into(), edit, true) {
+    if !workspace_edit::send_with_callback(
+        "Update displays".into(),
+        edit,
+        true,
+        Default::default(),
+        move |sent| {
+            if sent {
+                accepted();
+            }
+        },
+    ) {
         return Err("Could not submit display changes".into());
     }
     Ok(())
@@ -614,7 +642,9 @@ mod tests {
         publish_file(root, contents(&[720, 1920]));
         assert_eq!(project.get_project_file_state(), ui::ProjectFileState::Available);
         assert!(displays.invoke_add_project_display(display(800, 600)));
+        assert_eq!(displays.get_project_edit_generation(), 1);
         assert!(!displays.invoke_add_project_display(display(800, 600)));
+        assert_eq!(displays.get_project_edit_generation(), 1);
         assert_eq!(displays.get_project_displays().row_count(), 2);
         for invalid in
             ["{", r#"{"unknown":true}"#, r#"{"main":42}"#, r#"{"metadata":{"visual-editor":null}}"#]
@@ -763,12 +793,12 @@ mod tests {
             directory.path(),
             format!(r#"{{"edition":"1.20","metadata":{{"visual-editor":{json}}}}}"#),
         );
-        assert!(update(&displays).is_ok());
+        assert!(update(&displays, || {}).is_ok());
         assert!(!workspace_edit::is_pending());
 
-        assert!(update(&[]).is_ok());
+        assert!(update(&[], || {}).is_ok());
         assert!(workspace_edit::is_pending());
-        assert!(update(&[]).is_err());
+        assert!(update(&[], || {}).is_err());
 
         publish_file(directory.path(), contents(&[]));
         assert!(!workspace_edit::is_pending());

@@ -123,6 +123,25 @@ impl Model {
         }
     }
 
+    pub fn request<T: Send + 'static>(
+        &self,
+        query: impl FnOnce(&DocumentCache) -> T + Send + 'static,
+    ) -> oneshot::Receiver<T> {
+        let (send, receive) = oneshot::channel();
+        let job = move |cache: &DocumentCache| {
+            if !send.is_closed() {
+                let _ = send.send(query(cache));
+            }
+        };
+        match &*self.storage {
+            Storage::Local(cache) => job(cache),
+            Storage::Worker { jobs, .. } => {
+                let _ = jobs.send(Job::Query(Box::new(job)));
+            }
+        }
+        receive
+    }
+
     pub fn document_syntax(&self, path: &SourcePath) -> Option<syntax_nodes::Document> {
         match &*self.storage {
             Storage::Local(cache) => cache.get_document_by_path(path)?.node.clone(),

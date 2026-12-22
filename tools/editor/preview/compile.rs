@@ -327,6 +327,7 @@ async fn worker_keeps_the_compiled_source_model() {
         (std::thread::current().id(), ElementLocation::of(&root.node.as_ref().unwrap().Element()))
     });
     assert_ne!(thread, std::thread::current().id());
+    assert_eq!(model.request(|_| std::thread::current().id()).await.unwrap(), thread);
     assert_eq!(model.element_syntax(&location).unwrap().source_file.source(), Some(code));
     assert!(model.document_syntax(&extra).is_none());
     let catalog = model.request_catalog().unwrap().await.unwrap();
