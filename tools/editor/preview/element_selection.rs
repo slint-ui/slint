@@ -5,12 +5,17 @@ use std::{cell::RefCell, pin::Pin, rc::Rc};
 
 use i_slint_compiler::{
     object_tree::{ElementLocation, ElementRc},
-    parser::SyntaxKind,
+    parser::{SyntaxKind, SyntaxNode, TextSize, syntax_nodes},
     source_path::SourcePath,
 };
-use i_slint_core::{lengths::LogicalPoint, properties::ChangeTracker};
+use i_slint_core::{
+    InternalToken,
+    items::ItemRc,
+    lengths::{LogicalPoint, LogicalRect},
+    properties::ChangeTracker,
+};
 use slint::{Model, ModelTracker, VecModel};
-use slint_interpreter::{ComponentHandle, ComponentInstance, highlight::HighlightedRect};
+use slint_interpreter::{ComponentHandle, ComponentInstance, highlight::ElementCandidate};
 
 use crate::preview::{self, SelectionNotification, ext::ElementRcNodeExt, ui};
 
@@ -39,22 +44,19 @@ impl ElementSelection {
 }
 
 fn lsp_element_node_position(
-    element: &i_slint_editor_preview::ElementRcNode,
+    element: &syntax_nodes::Element,
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<(lsp_types::Url, lsp_types::Range)> {
-    let (f, sl, sc, el, ec) = element.with_element_node(|n| {
-        n.parent()
-            .filter(|p| p.kind() == i_slint_compiler::parser::SyntaxKind::SubElement)
-            .map_or_else(
-                || n.source_file.text_size_to_file_line_column(n.text_range().start(), format),
-                |p| p.source_file.text_size_to_file_line_column(p.text_range().start(), format),
-            )
-    });
-
-    use lsp_types::{Position, Range};
-    let start = Position::new((sl as u32).saturating_sub(1), (sc as u32).saturating_sub(1));
-    let end = Position::new((el as u32).saturating_sub(1), (ec as u32).saturating_sub(1));
-    Some((f.to_url()?, Range::new(start, end)))
+    let start = element
+        .parent()
+        .filter(|parent| parent.kind() == SyntaxKind::SubElement)
+        .map_or_else(|| element.text_range().start(), |parent| parent.text_range().start());
+    let position = i_slint_editor_preview::util::text_size_to_lsp_position(
+        &element.source_file,
+        start,
+        format,
+    );
+    Some((element.source_file.path().to_url()?, lsp_types::Range::new(position, position)))
 }
 
 pub fn unselect_element(editor_notification: SelectionNotification) {
@@ -247,21 +249,22 @@ pub fn highlight_positions(
 
 fn select_element_node(
     component_instance: &ComponentInstance,
-    selected_element: &i_slint_editor_preview::ElementRcNode,
-    position: Option<LogicalPoint>,
+    selected_element: &syntax_nodes::Element,
+    position: LogicalPoint,
 ) {
     select_element_at_source_code_position_impl(
         component_instance,
-        selected_element.location(),
-        position,
-        SelectionNotification::Never, // We update directly;-)
+        ElementLocation::of(selected_element),
+        Some(position),
+        SelectionNotification::Never,
     );
 
-    let format = preview::PREVIEW_STATE.with_borrow(|ps| ps.format());
+    let format = preview::PREVIEW_STATE.with_borrow(|state| state.format());
 
-    if let Some(document_position) = lsp_element_node_position(selected_element, format) {
-        let to_lsp = preview::PREVIEW_STATE.with_borrow(|ps| ps.to_lsp.borrow().clone().unwrap());
-        to_lsp.ask_editor_to_show_document(document_position.0, document_position.1, false).ok();
+    if let Some((url, range)) = lsp_element_node_position(selected_element, format) {
+        let to_lsp =
+            preview::PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone().unwrap());
+        to_lsp.ask_editor_to_show_document(url, range, false).ok();
     }
 }
 
@@ -276,57 +279,97 @@ pub fn root_element(component_instance: &ComponentInstance) -> Option<ElementRc>
     })
 }
 
-fn element_geometries(
-    component_instance: &ComponentInstance,
-    element: &ElementRc,
-) -> Vec<HighlightedRect> {
-    let element = element.borrow();
-    let Some(debug_info) = element.debug.first() else { return Vec::new() };
-    component_instance.component_positions(&ElementLocation::of(&debug_info.node))
+fn element_syntax(path: &SourcePath, offset: TextSize) -> Option<syntax_nodes::Element> {
+    let cache = super::document_cache()?;
+    let document = cache.get_document_by_path(path)?.node.as_ref()?;
+    canvas_element_at(document, offset)
 }
 
-#[derive(Clone)]
-pub struct SelectionCandidate {
-    pub selection: ElementSelection,
-    pub geometry: HighlightedRect,
-    pub is_in_root_component: bool,
+fn canvas_element_at(document: &SyntaxNode, offset: TextSize) -> Option<syntax_nodes::Element> {
+    if !document.text_range().contains(offset) {
+        return None;
+    }
+    let token = document.token_at_offset(offset).right_biased()?;
+    let mut ancestors = token.parent_ancestors();
+    let element = ancestors
+        .find(|node| node.kind() == SyntaxKind::Element && node.text_range().start() == offset)?;
+    // Slot defaults can render under a different parent than the one the inspector resolves.
+    if ancestors.any(|node| node.kind() == SyntaxKind::SlotDeclaration) {
+        return None;
+    }
+    Some(element.into())
+}
+
+fn is_component_root(node: &syntax_nodes::Element) -> bool {
+    node.parent().is_some_and(|parent| parent.kind() == SyntaxKind::Component)
+}
+
+struct SelectionCandidate {
+    item: ElementCandidate,
+    node: syntax_nodes::Element,
+    is_in_root_component: bool,
 }
 
 impl SelectionCandidate {
-    pub fn is_selected_element_node(
-        &self,
-        selection: &i_slint_editor_preview::ElementRcNode,
-    ) -> bool {
-        self.selection.location == selection.location()
+    fn location(&self) -> ElementLocation {
+        ElementLocation::of(&self.node)
     }
-}
 
-impl std::fmt::Debug for SelectionCandidate {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "SelectionCandidate {{ {:?} }}@({:?})", self.selection, self.geometry)
+    fn type_name(&self) -> slint::SharedString {
+        self.node
+            .QualifiedName()
+            .map(|name| name.text().to_string().trim().into())
+            .unwrap_or_default()
     }
-}
 
-fn assign_is_in_root_component(candidates: &mut [SelectionCandidate]) {
-    let mut root_anchor: Option<(SourcePath, i_slint_compiler::parser::TextRange)> = None;
-    for candidate in candidates.iter_mut().rev() {
-        let Some(element) = candidate.selection.as_element_node() else {
-            continue;
-        };
+    fn matches_selection(&self, selection: &ElementSelection) -> bool {
+        self.item.instance_index == selection.instance_index
+            && self.location() == selection.location
+    }
 
-        let (node_path, node_text_range) =
-            element.with_element_node(|node| (node.source_file.path().clone(), node.text_range()));
-        if let Some((root_path, root_text_range)) = &root_anchor {
-            candidate.is_in_root_component =
-                &node_path == root_path && root_text_range.contains_range(node_text_range);
-        } else {
-            root_anchor = Some((node_path, node_text_range));
-            candidate.is_in_root_component = true;
+    fn stack_frame(&self, root: LogicalRect, is_selected: bool) -> ui::SelectionStackFrame {
+        let ElementLocation { path, offset } = self.location();
+        let rect = self.item.geometry.rect;
+        let type_name = self.type_name();
+        let id = self
+            .node
+            .parent()
+            .filter(|parent| parent.kind() == SyntaxKind::SubElement)
+            .and_then(|parent| parent.child_token(SyntaxKind::Identifier))
+            .map(|id| id.text().into())
+            .unwrap_or_default();
+        let (is_layout, is_interactive) = preview::PREVIEW_STATE.with_borrow(|state| {
+            state
+                .known_components
+                .iter()
+                .find(|component| component.name == type_name.as_str())
+                .map(|component| (component.is_layout, component.is_interactive))
+                .unwrap_or_default()
+        });
+        let path: slint::SharedString = path.to_string().into();
+        ui::SelectionStackFrame {
+            width: rect.width() / root.width() * 100.0,
+            height: rect.height() / root.height() * 100.0,
+            x: (rect.origin.x + root.origin.x) / root.width() * 100.0,
+            y: (rect.origin.y + root.origin.y) / root.height() * 100.0,
+            is_in_root_component: self.is_in_root_component,
+            is_selected,
+            is_layout,
+            is_interactive,
+            type_name,
+            file_name: path.clone(),
+            element_path: path,
+            element_offset: u32::from(offset) as i32,
+            id,
         }
     }
+
+    fn selectable(&self, enter_component: bool) -> bool {
+        (self.is_in_root_component || enter_component) && !is_component_root(&self.node)
+    }
 }
 
-pub fn collect_all_element_nodes_covering(
+fn collect_all_element_nodes_covering(
     position: LogicalPoint,
     component_instance: &ComponentInstance,
 ) -> Vec<SelectionCandidate> {
@@ -334,45 +377,35 @@ pub fn collect_all_element_nodes_covering(
         .element_candidates_at(position)
         .into_iter()
         .filter_map(|candidate| {
-            let source_file = candidate.source_location.source_file.as_ref()?;
-            if source_file.path().is_builtin() {
+            let path = candidate.source_location.source_file.as_ref()?.path();
+            if path.is_builtin() {
                 return None;
             }
             let offset = u32::try_from(candidate.source_location.span.offset).ok()?.into();
-            let selection = ElementSelection {
-                location: ElementLocation { path: source_file.path().clone(), offset },
-                instance_index: candidate.instance_index,
-                editing_text: false,
-            };
-            selection.as_element_node()?;
-            Some(SelectionCandidate {
-                selection,
-                is_in_root_component: false,
-                geometry: candidate.geometry,
-            })
+            let node = element_syntax(path, offset)?;
+            Some(SelectionCandidate { item: candidate, node, is_in_root_component: false })
         })
         .collect::<Vec<_>>();
-    assign_is_in_root_component(&mut candidates);
-    candidates
-}
 
-fn selection_candidate_at_impl(
-    component_instance: &ComponentInstance,
-    position: LogicalPoint,
-    enter_component: bool,
-) -> Option<SelectionCandidate> {
-    collect_all_element_nodes_covering(position, component_instance)
-        .into_iter()
-        .find(|candidate| filter_nodes_for_selection(candidate, enter_component).is_some())
+    if let Some((root, others)) = candidates.split_last_mut() {
+        root.is_in_root_component = true;
+        for candidate in others {
+            candidate.is_in_root_component = candidate.node.source_file.path()
+                == root.node.source_file.path()
+                && root.node.text_range().contains_range(candidate.node.text_range());
+        }
+    }
+    candidates
 }
 
 fn select_element_at_impl(
     component_instance: &ComponentInstance,
     position: LogicalPoint,
     enter_component: bool,
-) -> Option<i_slint_editor_preview::ElementRcNode> {
-    selection_candidate_at_impl(component_instance, position, enter_component)
-        .and_then(|candidate| candidate.selection.as_element_node())
+) -> Option<SelectionCandidate> {
+    collect_all_element_nodes_covering(position, component_instance)
+        .into_iter()
+        .find(|candidate| candidate.selectable(enter_component))
 }
 
 pub fn select_element_at(x: f32, y: f32, enter_component: bool) {
@@ -382,38 +415,13 @@ pub fn select_element_at(x: f32, y: f32, enter_component: bool) {
 
     let position = LogicalPoint::new(x, y);
 
-    let Some(en) = select_element_at_impl(&component_instance, position, enter_component) else {
+    let Some(candidate) = select_element_at_impl(&component_instance, position, enter_component)
+    else {
         unselect_element(SelectionNotification::Now);
         return;
     };
 
-    select_element_node(&component_instance, &en, Some(position));
-}
-
-fn type_name(element_node: &i_slint_editor_preview::ElementRcNode) -> String {
-    element_node.with_element_debug(|debug_info| {
-        debug_info
-            .node
-            .parent()
-            .and_then(|parent| {
-                if parent.kind() == SyntaxKind::Component {
-                    parent
-                        .child_node(SyntaxKind::DeclaredIdentifier)
-                        .map(|identifier| identifier.text().to_string())
-                } else {
-                    None
-                }
-            })
-            .or_else(|| {
-                debug_info
-                    .node
-                    .QualifiedName()
-                    .map(|qualified_name| qualified_name.text().to_string().trim().to_string())
-            })
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    })
+    select_element_node(&component_instance, &candidate.node, position);
 }
 
 fn hovered_element_at_impl(
@@ -422,21 +430,16 @@ fn hovered_element_at_impl(
     enter_component: bool,
     selected: Option<&ElementSelection>,
 ) -> ui::HoveredElement {
-    let Some(candidate) =
-        selection_candidate_at_impl(component_instance, position, enter_component)
+    let Some(candidate) = select_element_at_impl(component_instance, position, enter_component)
     else {
         return Default::default();
     };
-    let Some(element_node) = candidate.selection.as_element_node() else {
-        return Default::default();
-    };
-
-    let location = &candidate.selection.location;
-    let ElementLocation { path, offset } = location;
-    let is_selected =
-        selected.is_some_and(|selection| selection.same_element(&candidate.selection));
+    let location = candidate.location();
+    let ElementLocation { path, offset } = &location;
     let is_over_selected_element = selected.is_some_and(|selection| {
-        !selection.as_element_node().is_some_and(|node| node.parent().is_none())
+        !element_syntax(&selection.location.path, selection.location.offset)
+            .as_ref()
+            .is_some_and(is_component_root)
             && component_instance
                 .component_positions(&selection.location)
                 .get(selection.instance_index)
@@ -445,13 +448,13 @@ fn hovered_element_at_impl(
 
     ui::HoveredElement {
         valid: true,
-        is_selected,
+        is_selected: selected.is_some_and(|s| candidate.matches_selection(s)),
         is_over_selected_element,
         source_uri: path.to_url().map(|uri| uri.to_string().into()).unwrap_or_default(),
         element_path: path.to_string().into(),
         element_offset: i32::try_from(u32::from(*offset)).unwrap_or_default(),
-        type_name: type_name(&element_node).into(),
-        geometry: Rc::new(VecModel::from(selection_rectangles(component_instance, location)))
+        type_name: candidate.type_name(),
+        geometry: Rc::new(VecModel::from(selection_rectangles(component_instance, &location)))
             .into(),
     }
 }
@@ -470,121 +473,33 @@ pub fn hovered_element_at(x: f32, y: f32, enter_component: bool) -> ui::HoveredE
 }
 
 pub fn selection_stack_at(x: f32, y: f32) -> slint::ModelRc<ui::SelectionStackFrame> {
-    let Some(component_instance) = &super::component_instance() else {
+    let Some(instance) = super::component_instance() else {
         return Default::default();
     };
-    let Some(root_element) = root_element(component_instance) else {
+    let root = ItemRc::new_root(instance.as_item_tree(InternalToken));
+    let Some(root_geometry) = instance.item_position(&root, InternalToken) else {
         return Default::default();
     };
-    let Some(root_geometry) =
-        element_geometries(component_instance, &root_element).first().cloned()
-    else {
+    let root = root_geometry.rect;
+    if root.is_empty() {
         return Default::default();
-    };
+    }
 
     let position = LogicalPoint::new(x, y);
+    let candidates = collect_all_element_nodes_covering(position, &instance);
+    let selected = super::selected_element()
+        .and_then(|selection| candidates.iter().position(|c| c.matches_selection(&selection)))
+        .or_else(|| {
+            let index = candidates.iter().position(|c| c.selectable(true))?;
+            select_element_node(&instance, &candidates[index].node, position);
+            Some(index)
+        });
 
-    let (known_components, mut selected) = preview::PREVIEW_STATE.with(|preview_state| {
-        let preview_state = preview_state.borrow();
-
-        let known_components = preview_state.known_components.clone();
-        let selected =
-            preview_state.selected.as_ref().and_then(|s| s.as_element_node()).filter(|en| {
-                en.geometries(component_instance).iter().any(|gr| gr.contains(position))
-            });
-
-        (known_components, selected)
-    });
-
-    let mut result = collect_all_element_nodes_covering(position, component_instance)
+    let mut result = candidates
         .iter()
-        .filter(|candidate| filter_nodes_for_selection(candidate, true).is_some())
-        .map(|sc| {
-            let (type_name, id, is_layout, is_selected, path, offset) = sc
-                .selection
-                .as_element_node()
-                .map(|en| {
-                    let ElementLocation { path, offset } = en.location();
-                    let path = path.to_string();
-                    let offset: u32 = offset.into();
-
-                    let is_selected = if selected.is_none() {
-                        select_element_node(component_instance, &en, Some(position));
-                        selected = Some(en.clone());
-                        true
-                    } else {
-                        selected.as_ref() == Some(&en)
-                    };
-
-                    let is_layout = en.layout_kind() != ui::LayoutKind::None;
-                    let (type_name, id) = en.with_element_node(|node| {
-                        let id = node
-                            .parent()
-                            .and_then(|p| {
-                                if p.kind() == SyntaxKind::SubElement {
-                                    p.child_token(SyntaxKind::Identifier)
-                                        .map(|t| t.text().to_string())
-                                } else {
-                                    None
-                                }
-                            })
-                            .unwrap_or_default();
-
-                        let type_name = {
-                            node.parent()
-                                .and_then(|p| {
-                                    if p.kind() == SyntaxKind::Component {
-                                        p.child_node(SyntaxKind::DeclaredIdentifier)
-                                            .map(|t| t.text().to_string())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .or_else(|| {
-                                    node.QualifiedName()
-                                        .map(|qn| qn.text().to_string().trim().to_string())
-                                })
-                                .unwrap_or_default()
-                                .trim()
-                                .to_string()
-                        };
-
-                        (type_name, id)
-                    });
-
-                    (type_name, id, is_layout, is_selected, path, offset)
-                })
-                .unwrap_or_default();
-
-            let root_geo = root_geometry.rect;
-            let sc_geom = sc.geometry.rect;
-            let width = (sc_geom.size.width / root_geo.size.width) * 100.0;
-            let height = (sc_geom.size.height / root_geo.size.height) * 100.0;
-            let x = ((sc_geom.origin.x + root_geo.origin.x) / root_geo.size.width) * 100.0;
-            let y = ((sc_geom.origin.y + root_geo.origin.y) / root_geo.size.height) * 100.0;
-
-            let is_interactive = known_components
-                .iter()
-                .position(|kc| kc.name.as_str() == type_name.as_str())
-                .map(|index| known_components.get(index).unwrap().is_interactive)
-                .unwrap_or_default();
-
-            ui::SelectionStackFrame {
-                width,
-                height,
-                x,
-                y,
-                is_in_root_component: sc.is_in_root_component,
-                is_selected,
-                is_layout,
-                is_interactive,
-                type_name: type_name.into(),
-                file_name: path.as_str().into(),
-                element_path: path.into(),
-                element_offset: offset as i32,
-                id: id.into(),
-            }
-        })
+        .enumerate()
+        .filter(|(_, candidate)| candidate.selectable(true))
+        .map(|(index, candidate)| candidate.stack_frame(root, selected == Some(index)))
         .collect::<Vec<_>>();
 
     let common_directory = i_slint_editor_preview::util::common_directory(
@@ -653,57 +568,26 @@ pub fn parent_layout_kind(element: &i_slint_editor_preview::ElementRcNode) -> ui
     element.parent().map(|p| p.layout_kind()).unwrap_or(ui::LayoutKind::None)
 }
 
-fn filter_nodes_for_selection(
-    selection_candidate: &SelectionCandidate,
-    enter_component: bool,
-) -> Option<i_slint_editor_preview::ElementRcNode> {
-    if !selection_candidate.is_in_root_component && !enter_component {
-        return None;
-    }
-
-    selection_candidate.selection.as_element_node().filter(|element| {
-        element.with_element_node(|node| {
-            node.parent().is_none_or(|parent| parent.kind() != SyntaxKind::Component)
-        })
-    })
-}
-
-pub fn select_element_behind_impl(
+fn select_element_behind_impl(
     component_instance: &ComponentInstance,
-    selected_element_node: &i_slint_editor_preview::ElementRcNode,
+    selected: &ElementLocation,
     position: LogicalPoint,
     enter_component: bool,
     reverse: bool,
-) -> Option<i_slint_editor_preview::ElementRcNode> {
-    let elements = collect_all_element_nodes_covering(position, component_instance);
-    let current_selection_position = elements
-        .iter()
-        .position(|candidate| candidate.is_selected_element_node(selected_element_node))?;
-
-    let (start_position, iterations) = if reverse {
-        let start_position = current_selection_position.saturating_sub(1);
-        (start_position, current_selection_position)
+) -> Option<SelectionCandidate> {
+    let candidates = collect_all_element_nodes_covering(position, component_instance);
+    let current = candidates.iter().position(|candidate| candidate.location() == *selected)?;
+    if reverse {
+        candidates
+            .into_iter()
+            .take(current)
+            .rfind(|candidate| candidate.selectable(enter_component))
     } else {
-        let start_position = current_selection_position + 1;
-        (start_position, elements.len().saturating_sub(current_selection_position + 1))
-    };
-
-    for i in 0..iterations {
-        let mapped_index = if reverse {
-            assert!(i <= start_position);
-            start_position - i
-        } else {
-            assert!(i + start_position < elements.len());
-            start_position + i
-        };
-        if let Some(en) =
-            filter_nodes_for_selection(elements.get(mapped_index).unwrap(), enter_component)
-        {
-            return Some(en);
-        }
+        candidates
+            .into_iter()
+            .skip(current + 1)
+            .find(|candidate| candidate.selectable(enter_component))
     }
-
-    None
 }
 
 pub fn select_element_behind(x: f32, y: f32, enter_component: bool, reverse: bool) {
@@ -711,15 +595,13 @@ pub fn select_element_behind(x: f32, y: f32, enter_component: bool, reverse: boo
         return;
     };
     let position = LogicalPoint::new(x, y);
-    let Some(selected_element_node) =
-        super::selected_element().and_then(|sel| sel.as_element_node())
-    else {
+    let Some(selected) = super::selected_element() else {
         return;
     };
 
-    let Some(en) = select_element_behind_impl(
+    let Some(candidate) = select_element_behind_impl(
         &component_instance,
-        &selected_element_node,
+        &selected.location,
         position,
         enter_component,
         reverse,
@@ -727,7 +609,7 @@ pub fn select_element_behind(x: f32, y: f32, enter_component: bool, reverse: boo
         return;
     };
 
-    select_element_node(&component_instance, &en, Some(position));
+    select_element_node(&component_instance, &candidate.node, position);
 }
 
 pub fn reselect_element() {
@@ -776,252 +658,107 @@ export { Main }
     }
 
     #[test]
+    fn picking_skips_slot_defaults_but_keeps_explicit_content() {
+        let source = r#"
+component Host {
+    slot header << Rectangle { Text { } }
+    VerticalLayout { header { } }
+}
+export component Main { Host { header << Image { } } }
+"#;
+        let document =
+            i_slint_compiler::parser::parse(source.into(), None, None, &mut Default::default());
+        let pick =
+            |name| super::canvas_element_at(&document, (source.find(name).unwrap() as u32).into());
+        assert!(pick("Rectangle").is_none());
+        assert!(pick("Text").is_none());
+        assert!(pick("Image").is_some());
+    }
+
+    #[test]
     fn test_find_covering_elements() {
         let component_instance = demo_app();
 
-        let mut covers_center = super::collect_all_element_nodes_covering(
+        let covers_center = super::collect_all_element_nodes_covering(
             LogicalPoint::new(100.0, 100.0),
             &component_instance,
         );
-
-        // Remove the "button" implementation details. They must be at the start:
-        let button_path = SourcePath::new("builtin:/fluent/button.slint");
-        let first_non_button = covers_center
-            .iter()
-            .position(|sc| {
-                sc.selection.as_element_node().map(|element| element.location().path).as_ref()
-                    != Some(&button_path)
-            })
-            .unwrap();
-        covers_center.drain(0..first_non_button);
-
         let test_file = test::test_file_name("test_data.slint");
-
         let expected_offsets = [264_u32, 69, 225, 194, 160, 109];
         assert_eq!(covers_center.len(), expected_offsets.len());
 
         for (candidate, expected_offset) in covers_center.iter().zip(&expected_offsets) {
-            let ElementLocation { path, offset } =
-                candidate.selection.as_element_node().unwrap().location();
-            assert_eq!(path, test_file);
-            assert_eq!(offset, (*expected_offset).into());
+            assert_eq!(candidate.location().path, test_file);
+            assert_eq!(candidate.location().offset, (*expected_offset).into());
         }
 
         let covers_below = super::collect_all_element_nodes_covering(
             LogicalPoint::new(100.0, 180.0),
             &component_instance,
         );
-
-        // All but the button itself as well as the SomeComponent (impl and use)
         assert_eq!(covers_below.len(), covers_center.len() - 3);
-
         for (below, center) in covers_below.iter().zip(&covers_center[3..]) {
-            assert_eq!(
-                below.selection.as_element_node().map(|element| element.location()),
-                center.selection.as_element_node().map(|element| element.location())
-            );
+            assert_eq!(below.location(), center.location());
         }
     }
 
     #[test]
     fn test_element_selection() {
         let component_instance = demo_app();
-
-        let covers_center = super::collect_all_element_nodes_covering(
-            LogicalPoint::new(100.0, 100.0),
-            &component_instance,
-        )
-        .iter()
-        .flat_map(|candidate| candidate.selection.as_element_node())
-        .map(|element| element.location())
-        .collect::<Vec<_>>();
-
-        tracing::debug!("Covers:");
-        for (i, location) in covers_center.iter().enumerate() {
-            tracing::debug!("   {i}: {location:?}");
+        let position = LogicalPoint::new(100.0, 100.0);
+        let candidates = super::collect_all_element_nodes_covering(position, &component_instance);
+        for enter_component in [false, true] {
+            let mut selected =
+                super::select_element_at_impl(&component_instance, position, enter_component)
+                    .unwrap();
+            assert_eq!(selected.location(), candidates[0].location());
+            let cycle = |selected: &super::SelectionCandidate, reverse| {
+                super::select_element_behind_impl(
+                    &component_instance,
+                    &selected.location(),
+                    position,
+                    enter_component,
+                    reverse,
+                )
+            };
+            assert!(cycle(&selected, true).is_none());
+            for index in [2, 3, 4] {
+                selected = cycle(&selected, false).unwrap();
+                assert_eq!(selected.location(), candidates[index].location());
+            }
+            assert!(cycle(&selected, false).is_none());
+            for index in [3, 2, 0] {
+                selected = cycle(&selected, true).unwrap();
+                assert_eq!(selected.location(), candidates[index].location());
+            }
+            assert!(cycle(&selected, true).is_none());
         }
-        tracing::debug!("Done");
+    }
 
-        // Select without crossing boundaries
-        // --------------------------------------------------------------------
-        let select = super::select_element_at_impl(
-            &component_instance,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-        )
-        .unwrap();
-        assert_eq!(&select.location(), covers_center.first().unwrap());
+    #[test]
+    fn selection_stack_lists_hits_from_front_to_back() {
+        use crate::preview::tests::{apply_availability_test_source, availability_test_editor};
 
-        // Try to move towards the viewer:
-        assert!(
-            super::select_element_behind_impl(
-                &component_instance,
-                &select,
-                LogicalPoint::new(100.0, 100.0),
-                false,
-                true
-            )
-            .is_none()
-        );
+        let editor = availability_test_editor();
+        let source = r#"export component Main inherits Window {
+            width: 200px;
+            height: 100px;
+            row := HorizontalLayout { input := TouchArea { } }
+        }"#;
+        apply_availability_test_source(&editor, source, true);
+        super::unselect_element(super::SelectionNotification::Never);
 
-        // Move deeper into the image:
-        let next = super::select_element_behind_impl(
-            &component_instance,
-            &select,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-            false,
-        )
-        .unwrap();
-        assert_eq!(&next.location(), covers_center.get(2).unwrap());
-        let next = super::select_element_behind_impl(
-            &component_instance,
-            &next,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-            false,
-        )
-        .unwrap();
-        assert_eq!(&next.location(), covers_center.get(3).unwrap());
-        let next = super::select_element_behind_impl(
-            &component_instance,
-            &next,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-            false,
-        )
-        .unwrap();
-        assert_eq!(&next.location(), covers_center.get(4).unwrap());
-
-        assert!(
-            super::select_element_behind_impl(
-                &component_instance,
-                &next,
-                LogicalPoint::new(100.0, 100.0),
-                false,
-                false
-            )
-            .is_none()
-        );
-
-        // Move towards the viewer:
-        let prev = super::select_element_behind_impl(
-            &component_instance,
-            &next,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-            true,
-        )
-        .unwrap();
-        assert_eq!(&prev.location(), covers_center.get(3).unwrap());
-        let prev = super::select_element_behind_impl(
-            &component_instance,
-            &prev,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-            true,
-        )
-        .unwrap();
-        assert_eq!(&prev.location(), covers_center.get(2).unwrap());
-        let prev = super::select_element_behind_impl(
-            &component_instance,
-            &prev,
-            LogicalPoint::new(100.0, 100.0),
-            false,
-            true,
-        )
-        .unwrap();
-        assert_eq!(&prev.location(), covers_center.first().unwrap());
-
-        // Select with crossing component boundaries
-        // --------------------------------------------------------------------
-        let select = super::select_element_at_impl(
-            &component_instance,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-        )
-        .unwrap();
-        assert_eq!(&select.location(), covers_center.first().unwrap());
-
-        // Move deeper into the image:
-        let next = super::select_element_behind_impl(
-            &component_instance,
-            &select,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-            false,
-        )
-        .unwrap();
-        assert_eq!(&next.location(), covers_center.get(2).unwrap());
-        let next = super::select_element_behind_impl(
-            &component_instance,
-            &next,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-            false,
-        )
-        .unwrap();
-        assert_eq!(&next.location(), covers_center.get(3).unwrap());
-        let next = super::select_element_behind_impl(
-            &component_instance,
-            &next,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-            false,
-        )
-        .unwrap();
-        assert_eq!(&next.location(), covers_center.get(4).unwrap());
-
-        assert!(
-            super::select_element_behind_impl(
-                &component_instance,
-                &next,
-                LogicalPoint::new(100.0, 100.0),
-                true,
-                false
-            )
-            .is_none()
-        );
-
-        // Move towards the viewer:
-        let prev = super::select_element_behind_impl(
-            &component_instance,
-            &next,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-            true,
-        )
-        .unwrap();
-        assert_eq!(&prev.location(), covers_center.get(3).unwrap());
-        let prev = super::select_element_behind_impl(
-            &component_instance,
-            &prev,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-            true,
-        )
-        .unwrap();
-        assert_eq!(&prev.location(), covers_center.get(2).unwrap());
-        let prev = super::select_element_behind_impl(
-            &component_instance,
-            &prev,
-            LogicalPoint::new(100.0, 100.0),
-            true,
-            true,
-        )
-        .unwrap();
-        assert_eq!(&prev.location(), covers_center.first().unwrap());
-
-        assert!(
-            super::select_element_behind_impl(
-                &component_instance,
-                &prev,
-                LogicalPoint::new(100.0, 100.0),
-                true,
-                true
-            )
-            .is_none()
-        );
+        let stack = super::selection_stack_at(100., 50.);
+        assert_eq!(stack.row_count(), 2);
+        let input = stack.row_data(0).unwrap();
+        assert_eq!(input.id, "input");
+        assert_eq!(input.type_name, "TouchArea");
+        assert!(input.is_interactive && input.is_selected);
+        assert_eq!(input.element_offset, source.find("TouchArea").unwrap() as i32);
+        let row = stack.row_data(1).unwrap();
+        assert_eq!(row.id, "row");
+        assert!(row.is_layout && !row.is_selected);
+        assert_eq!((row.width, row.height), (100., 100.));
     }
 
     #[test]
@@ -1095,9 +832,6 @@ export component MyInput {
         let selected = super::select_element_at_impl(&component_instance, position, false)
             .expect("a click on the center should select an element");
         let expected_location = selected.location();
-        let candidate = super::selection_candidate_at_impl(&component_instance, position, false)
-            .expect("a selectable element should cover the center");
-
         let hovered = super::hovered_element_at_impl(&component_instance, position, false, None);
 
         assert!(hovered.valid);
@@ -1108,13 +842,13 @@ export component MyInput {
         );
         let hovered_geometry = hovered
             .geometry
-            .row_data(candidate.selection.instance_index)
+            .row_data(selected.item.instance_index)
             .expect("the hovered instance should have geometry");
-        assert_eq!(hovered_geometry.x, candidate.geometry.rect.origin.x);
-        assert_eq!(hovered_geometry.y, candidate.geometry.rect.origin.y);
-        assert_eq!(hovered_geometry.width, candidate.geometry.rect.size.width);
-        assert_eq!(hovered_geometry.height, candidate.geometry.rect.size.height);
-        assert_eq!(hovered_geometry.angle, candidate.geometry.angle);
+        assert_eq!(hovered_geometry.x, selected.item.geometry.rect.origin.x);
+        assert_eq!(hovered_geometry.y, selected.item.geometry.rect.origin.y);
+        assert_eq!(hovered_geometry.width, selected.item.geometry.rect.size.width);
+        assert_eq!(hovered_geometry.height, selected.item.geometry.rect.size.height);
+        assert_eq!(hovered_geometry.angle, selected.item.geometry.angle);
 
         let outside = super::hovered_element_at_impl(
             &component_instance,
