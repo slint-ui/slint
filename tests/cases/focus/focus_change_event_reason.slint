@@ -10,10 +10,19 @@ export component TestCase inherits Rectangle {
         fs1 := FocusScope {
             focus-changed-event(reason) => {
                 root.scope-focus-reason = reason;
+                if (root.move-focus-on-activation && reason == FocusReason.window-activation && self.has-focus) {
+                    fs2.focus();
+                }
             }
         }
 
-        fs2 := FocusScope { }
+        fs2 := FocusScope {
+            focus-changed-event(reason) => {
+                if (root.move-focus-on-activation && reason == FocusReason.window-activation && !self.has-focus) {
+                    fs1.focus();
+                }
+            }
+        }
 
         disabled := FocusScope {
             height: 0px;
@@ -44,7 +53,9 @@ export component TestCase inherits Rectangle {
         disabled.focus();
     }
 
+    in property <bool> move-focus-on-activation;
     out property <bool> scope-has-focus: fs1.has-focus;
+    out property <bool> fs2-has-focus: fs2.has-focus;
     out property <FocusReason> scope-focus-reason;
     out property <bool> hidden-has-focus: hidden.has-focus;
 }
@@ -115,6 +126,16 @@ instance.invoke_focus_disabled();
 assert!(!instance.get_hidden_has_focus());
 assert!(instance.get_scope_has_focus());
 assert_eq!(instance.get_scope_focus_reason(), FocusReason::TabNavigation);
+
+// a focus handler can call focus() while the window is activated or deactivated
+instance.set_move_focus_on_activation(true);
+instance.window().dispatch_event(WindowEvent::WindowActiveChanged(false));
+instance.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+assert!(!instance.get_scope_has_focus());
+assert!(instance.get_fs2_has_focus());
+instance.window().dispatch_event(WindowEvent::WindowActiveChanged(false));
+assert!(instance.get_scope_has_focus());
+assert!(!instance.get_fs2_has_focus());
 ```
 
 ```cpp
@@ -182,5 +203,15 @@ instance.invoke_focus_disabled();
 assert(!instance.get_hidden_has_focus());
 assert(instance.get_scope_has_focus());
 assert(instance.get_scope_focus_reason() == FocusReason::TabNavigation);
+
+// a focus handler can call focus() while the window is activated or deactivated
+instance.set_move_focus_on_activation(true);
+instance.window().dispatch_window_active_changed_event(false);
+instance.window().dispatch_window_active_changed_event(true);
+assert(!instance.get_scope_has_focus());
+assert(instance.get_fs2_has_focus());
+instance.window().dispatch_window_active_changed_event(false);
+assert(instance.get_scope_has_focus());
+assert(!instance.get_fs2_has_focus());
 ```
 */

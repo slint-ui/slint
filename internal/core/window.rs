@@ -2292,7 +2292,8 @@ impl WindowInner {
             FocusEvent::FocusOut(FocusReason::WindowActivation)
         };
 
-        if let Some(focus_item) = self.focus_item.borrow().upgrade() {
+        let focus_item = self.focus_item.borrow().upgrade();
+        if let Some(focus_item) = focus_item {
             focus_item.borrow().as_ref().focus_event(&event, &self.window_adapter(), &focus_item);
         }
 
