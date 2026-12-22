@@ -102,3 +102,13 @@ fn shadows_follow_assigned_properties() {
         ("inner-shadow-color: green;", "inner-shadow-blur", "9px"),
     ]);
 }
+
+/// `transform-scale` applies to each axis that has no scale of its own.
+#[test]
+fn transform_follows_assigned_scale() {
+    check_all(&[
+        ("", "transform-scale", "2"),
+        ("transform-scale-x: 0.5;", "transform-scale", "2"),
+        ("transform-rotation: 45deg;", "transform-scale", "2"),
+    ]);
+}
