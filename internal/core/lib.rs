@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore sharedvector textlayout
 
@@ -71,6 +71,7 @@ pub mod rtti;
 pub mod shared_pointer;
 pub mod sharedvector;
 pub mod slice;
+mod split_precision_number_pair;
 pub mod string;
 pub mod styled_text;
 #[cfg(test)]

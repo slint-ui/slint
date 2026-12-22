@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This pass computes the layout constraint
 
@@ -15,6 +15,7 @@ use crate::langtype::Type;
 use crate::layout::*;
 use crate::native_class::PropertyVisibility;
 use crate::object_tree::*;
+use crate::project_file::SlintEdition;
 use crate::typeloader::TypeLoader;
 use crate::typeregister::{TypeRegister, layout_info_type};
 use smol_str::{SmolStr, format_smolstr};
@@ -441,7 +442,11 @@ fn lower_grid_layout(
         geometry: LayoutGeometry::new(grid_layout_element),
         dialog_button_roles: None,
         uses_auto: false,
+        column_count: crate::layout::set_property_reference(grid_layout_element, "column-count"),
     };
+    crate::layout::find_binding(grid_layout_element, "column-count", |b, _, _| {
+        check_number_literal_is_positive_integer(&b.expression, "column-count", b, diag);
+    });
 
     let layout_organized_data_prop = create_new_prop(
         grid_layout_element,
@@ -520,11 +525,18 @@ fn lower_grid_layout(
             new_row = true;
             let row_children = std::mem::take(&mut layout_child.borrow_mut().children);
             for row_child in row_children {
-                if let Some(binding) = row_child.borrow_mut().binding("row") {
-                    diag.push_warning(
-                        "The 'row' property cannot be used for elements inside a Row. This was accepted by previous versions of Slint, but may become an error in the future".to_string(),
-                        &*binding,
-                    );
+                if let Some(binding) = row_child.borrow().binding("row") {
+                    if row_child.borrow().edition_from(SlintEdition::V1_20) {
+                        diag.push_error(
+                            "The 'row' property cannot be used for elements inside a Row. Remove it, or move the element out of the Row".to_string(),
+                            &*binding,
+                        );
+                    } else {
+                        diag.push_warning(
+                            "The 'row' property cannot be used for elements inside a Row. This was accepted by previous versions of Slint, but may become an error in the future".to_string(),
+                            &*binding,
+                        );
+                    }
                 }
                 grid.add_element(
                     &row_child,
@@ -770,7 +782,7 @@ impl GridLayout {
                     Some(b) => b,
                     None => &*element_ref,
                 };
-                if is_error {
+                if is_error || element_ref.edition_from(SlintEdition::V1_20) {
                     diag.push_error(
                         format!("Cannot mix auto-numbering and runtime expressions for the '{prop_name}' property"),
                         span,
@@ -1680,8 +1692,9 @@ fn lower_box_layout(
                         &*binding,
                     );
                 }
-            } else if let Some(pad_expr) = pad_expr {
-                set_layout_binding(actual_elem, pad, pad_expr.clone().into());
+            } else if pad_expr.is_some() || actual_elem.borrow().is_binding_set(pad, true) {
+                let start = pad_expr.clone().unwrap_or(Expression::NumberLiteral(0., Unit::Px));
+                set_layout_binding(actual_elem, pad, start.into());
             }
             if !fixed_ortho {
                 let clamped = clamp_cross_stretch_size(

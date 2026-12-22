@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 //edition: 1.18
 
 global Glob := {
@@ -41,13 +41,18 @@ export X := Rectangle {
         x: t.text;
 //         >     <error{Cannot convert string to length}
         y: 42;
-//         > <error{Cannot convert float to length. Use an unit, or multiply by 1px to convert explicitly}
+//         > <error{Cannot convert float to length}
+//         help{Use a unit, or multiply by 1px to convert explicitly}
+//         ><suggestion{42px}
         text: x;
-//            ><error{Cannot convert length to string. Divide by 1px to convert to a plain number}
+//            ><error{Cannot convert length to string}
+//            help{Divide by 1px to convert to a plain number}
         property<int> foo: y;
-//                         ><error{Cannot convert length to int. Divide by 1px to convert to a plain number}
+//                         ><error{Cannot convert length to int}
+//                         help{Divide by 1px to convert to a plain number}
         property<duration> bar: foo;
-//                              >  <error{Cannot convert int to duration. Use an unit, or multiply by 1ms to convert explicitly}
+//                              >  <error{Cannot convert int to duration}
+//                              help{Use a unit, or multiply by 1ms to convert explicitly}
     }
 
     Rectangle {

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore Nagle
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
@@ -483,6 +483,7 @@ fn convert_window_event(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     fn handle_encoded(request: &[u8]) -> Option<proto::aut_response::Msg> {
         let response =
@@ -497,10 +498,10 @@ mod tests {
                 proto::RequestWindowListMessage {},
             )),
         };
-        assert!(matches!(
+        assert_matches!(
             handle_encoded(&request.encode_to_vec()),
             Some(proto::aut_response::Msg::WindowList(_))
-        ));
+        );
     }
 
     #[test]
@@ -526,7 +527,7 @@ mod tests {
 
     #[test]
     fn undecodable_request_gets_error_response() {
-        assert!(matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_))));
+        assert_matches!(handle_encoded(&[0xff]), Some(proto::aut_response::Msg::Error(_)));
     }
 
     #[test]

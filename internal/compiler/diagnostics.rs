@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use crate::source_path::SourcePath;
 use std::io::Read;
@@ -41,6 +41,10 @@ pub trait Spanned {
     fn to_source_location(&self) -> SourceLocation {
         SourceLocation { source_file: self.source_file().cloned(), span: self.span() }
     }
+    /// Returns whether this item is compiled with `edition` or a newer one.
+    fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.source_file().is_some_and(|file| file.edition_from(edition))
+    }
 }
 
 #[derive(Default)]
@@ -74,6 +78,12 @@ impl SourceFileInner {
     /// The edition that the file is compiled with.
     pub fn edition(&self) -> Option<crate::project_file::SlintEdition> {
         self.edition.get().copied()
+    }
+
+    /// Returns whether the file is compiled with `edition` or a newer one.
+    /// A file without an edition counts as older than every edition.
+    pub fn edition_from(&self, edition: crate::project_file::SlintEdition) -> bool {
+        self.edition() >= Some(edition)
     }
 
     /// Sets the edition of the file, unless it's already set.
@@ -200,6 +210,7 @@ pub fn load_from_path(path: &Path) -> Result<String, Diagnostic> {
             span: Default::default(),
         },
         level: DiagnosticLevel::Error,
+        help: None,
     })?;
 
     if path.extension().is_some_and(|e| e == "rs") {
@@ -210,6 +221,7 @@ pub fn load_from_path(path: &Path) -> Result<String, Diagnostic> {
                 span: Default::default(),
             },
             level: DiagnosticLevel::Error,
+            help: None,
         });
     }
 
@@ -257,21 +269,57 @@ pub enum DiagnosticLevel {
     Note,
 }
 
+/// A fix for a diagnostic, which an editor can apply:
+/// replace `span`, in the diagnostic's source file, with `replacement`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suggestion {
+    pub span: Span,
+    pub replacement: String,
+}
+
+impl Suggestion {
+    /// Replace the code of `source` with `replacement`.
+    pub fn replace(source: &dyn Spanned, replacement: impl Into<String>) -> Self {
+        Self { span: source.span(), replacement: replacement.into() }
+    }
+}
+
+/// How to resolve a diagnostic, such as "Did you mean 'width'?",
+/// with the suggestions that apply it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Help {
+    pub message: String,
+    pub suggestions: Vec<Suggestion>,
+}
+
+impl Help {
+    pub fn new(
+        message: impl Into<String>,
+        suggestions: impl IntoIterator<Item = Suggestion>,
+    ) -> Self {
+        Self { message: message.into(), suggestions: suggestions.into_iter().collect() }
+    }
+}
+
 /// This structure represent a diagnostic emitted while compiling .slint code.
 ///
 /// It is basically a message, a level (warning or error), attached to a
 /// position in the code
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
+    /// With a `help`, ends with [`HELP_SEPARATOR`] and the help's message.
+    /// [`Self::message()`] is public API and returns `&str`, so it includes the help for the language bindings.
+    /// [`diagnostic_message()`] slices the help off for the renderers that show it apart.
     message: String,
     span: SourceLocation,
     level: DiagnosticLevel,
+    help: Option<Help>,
 }
 
 //NOTE! Diagnostic is re-exported in the public API of the interpreter
 impl Diagnostic {
     pub(crate) fn error(message: String, span: SourceLocation) -> Self {
-        Self { message, span, level: DiagnosticLevel::Error }
+        Self { message, span, level: DiagnosticLevel::Error, help: None }
     }
 
     /// Return the level for this diagnostic
@@ -366,6 +414,20 @@ pub fn diagnostic_line_column_with_format(
     sf.line_column(diagnostic.span.span.offset, format)
 }
 
+pub fn diagnostic_help(diagnostic: &Diagnostic) -> Option<&Help> {
+    diagnostic.help.as_ref()
+}
+
+const HELP_SEPARATOR: &str = ". ";
+
+/// The message of `diagnostic` without its help, which [`Diagnostic::message()`] ends with.
+pub fn diagnostic_message(diagnostic: &Diagnostic) -> &str {
+    let Some(help) = &diagnostic.help else { return &diagnostic.message };
+    let len = diagnostic.message.len() - help.message.len() - HELP_SEPARATOR.len();
+    debug_assert_eq!(&diagnostic.message[len..], format!("{HELP_SEPARATOR}{}", help.message));
+    &diagnostic.message[..len]
+}
+
 pub fn diagnostic_end_line_column_with_format(
     diagnostic: &Diagnostic,
     format: ByteFormat,
@@ -424,11 +486,25 @@ impl BuildDiagnostics {
         span: SourceLocation,
         level: DiagnosticLevel,
     ) {
+        self.push_diagnostic_with_help(message, span, level, None);
+    }
+
+    fn push_diagnostic_with_help(
+        &mut self,
+        mut message: String,
+        span: SourceLocation,
+        level: DiagnosticLevel,
+        help: Option<Help>,
+    ) {
         debug_assert!(
             !message.as_str().ends_with('.'),
             "Error message should not end with a period: ({message:?})"
         );
-        self.inner.push(Diagnostic { message, span, level });
+        if let Some(help) = &help {
+            message.push_str(HELP_SEPARATOR);
+            message.push_str(&help.message);
+        }
+        self.inner.push(Diagnostic { message, span, level, help });
     }
     pub fn push_error_with_span(&mut self, message: String, span: SourceLocation) {
         self.push_diagnostic_with_span(message, span, DiagnosticLevel::Error)
@@ -453,6 +529,19 @@ impl BuildDiagnostics {
     }
     pub fn push_note(&mut self, message: String, source: &dyn Spanned) {
         self.push_note_with_span(message, source.to_source_location());
+    }
+    pub fn push_error_with_help(
+        &mut self,
+        message: String,
+        source: &dyn Spanned,
+        help: impl Into<Option<Help>>,
+    ) {
+        self.push_diagnostic_with_help(
+            message,
+            source.to_source_location(),
+            DiagnosticLevel::Error,
+            help.into(),
+        );
     }
     pub fn push_compiler_error(&mut self, error: Diagnostic) {
         self.inner.push(error);
@@ -513,6 +602,32 @@ impl BuildDiagnostics {
         )
     }
 
+    /// Warns when `since` is newer than the edition of the file of `source`.
+    /// `builtin` returns the release that added the builtin and its name,
+    /// such as "The property 'stroke'".
+    /// It only runs when the edition is older than this release.
+    pub fn check_since(
+        &mut self,
+        builtin: impl FnOnce() -> Option<(crate::project_file::SlintEdition, String)>,
+        source: &dyn Spanned,
+    ) {
+        use crate::project_file::SlintEdition;
+        let Some(file) = source.source_file() else { return };
+        let edition = file.edition();
+        let effective = SlintEdition::effective(edition);
+        if file.path().is_builtin() || effective >= SlintEdition::current() {
+            return;
+        }
+        let Some((since, what)) = builtin().filter(|(since, _)| effective < *since) else {
+            return;
+        };
+        let fix = match edition {
+            Some(edition) => format!("the edition is {edition}: raise it to {since}"),
+            None => format!("no edition is set: set the edition to {since}"),
+        };
+        self.push_warning(format!("{} is new in Slint {since}, but {fix}", what), source);
+    }
+
     /// Return true if there is at least one compilation error for this file
     pub fn has_errors(&self) -> bool {
         self.inner.iter().any(|diag| diag.level == DiagnosticLevel::Error)
@@ -548,7 +663,7 @@ impl BuildDiagnostics {
                     DiagnosticLevel::Info => annotate_snippets::Level::INFO,
                     DiagnosticLevel::Note => annotate_snippets::Level::NOTE,
                 };
-                let message = annotate_snippets_level.primary_title(d.message());
+                let message = annotate_snippets_level.primary_title(diagnostic_message(d));
 
                 let group = if !d.span.span.is_valid() {
                     annotate_snippets::Group::with_title(message)
@@ -575,8 +690,9 @@ impl BuildDiagnostics {
                 } else {
                     annotate_snippets::Group::with_title(message)
                 };
-                Some(group)
+                Some(std::iter::once(group).chain(Self::help_group(d)))
             })
+            .flatten()
             .collect();
 
         let renderer = if styled {
@@ -585,6 +701,28 @@ impl BuildDiagnostics {
             annotate_snippets::Renderer::plain()
         };
         renderer.render(&report)
+    }
+
+    #[cfg(feature = "display-diagnostics")]
+    fn help_group(d: &Diagnostic) -> Option<annotate_snippets::Group<'_>> {
+        let help = d.help.as_ref()?;
+        let group = annotate_snippets::Group::with_title(
+            annotate_snippets::Level::HELP.secondary_title(help.message.as_str()),
+        );
+        if let Some(sf) = &d.span.source_file
+            && let Some(source) = sf.source.as_deref()
+        {
+            let path = sf.path.to_string();
+            return Some(group.elements(help.suggestions.iter().map(|s| {
+                annotate_snippets::Snippet::source(source).path(path.clone()).patch(
+                    annotate_snippets::Patch::new(
+                        s.span.offset..s.span.offset + s.span.length,
+                        s.replacement.as_str(),
+                    ),
+                )
+            })));
+        }
+        Some(group)
     }
 
     /// Follows https://no-color.org
@@ -826,5 +964,62 @@ component MainWindow inherits Window {
         let output = diag.diagnostics_as_string();
         assert!(output.starts_with("warning: unused"), "{output:?}");
         assert!(!output.contains('\x1b'), "{output:?}");
+    }
+    /// The public API, such as the interpreter, gets the help only through `message()`.
+    #[test]
+    fn message_ends_with_the_help() {
+        let location = SourceLocation {
+            source_file: Some(Arc::new(SourceFileInner::new(
+                SourcePath::new("foo.slint"),
+                "with: 10px;".into(),
+            ))),
+            span: Span::new(0, 4),
+        };
+        let mut diag = BuildDiagnostics::default();
+        diag.push_error_with_help(
+            "Unknown property with".into(),
+            &location,
+            Help::new("Did you mean 'width'?", [Suggestion::replace(&location, "width")]),
+        );
+        let diagnostic = diag.iter().next().unwrap();
+        assert_eq!(diagnostic.message(), "Unknown property with. Did you mean 'width'?");
+        assert_eq!(diagnostic_message(diagnostic), "Unknown property with");
+        assert_eq!(
+            diagnostic.to_string(),
+            "foo.slint:1: Unknown property with. Did you mean 'width'?"
+        );
+    }
+
+    #[test]
+    fn since_without_edition() {
+        // A file without an edition warns about the builtins added after Slint 1.18.
+        let source = r#"
+            export component Test {
+                property <CapitalizationMode> mode;
+                property <ScrollBehavior> behavior;
+            }
+        "#;
+        let mut diagnostics = BuildDiagnostics::default();
+        let syntax_node = crate::parser::parse(
+            source.into(),
+            Some(SourcePath::new("since.slint")),
+            None,
+            &mut diagnostics,
+        );
+        let compiler_config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        let (_, diagnostics, _) = crate::poll_ready(crate::compile_syntax_node(
+            syntax_node,
+            diagnostics,
+            compiler_config,
+        ));
+        let messages = diagnostics.to_string_vec();
+        assert!(
+            messages.iter().any(|m| m.contains(
+                "The type 'ScrollBehavior' is new in Slint 1.19, but no edition is set: set the edition to 1.19"
+            )),
+            "{messages:?}"
+        );
+        assert!(!messages.iter().any(|m| m.contains("CapitalizationMode")), "{messages:?}");
     }
 }

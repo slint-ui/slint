@@ -1,9 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This module contains the GraphicsWindow that used to be within corelib.
 
-// cspell:ignore accesskit borderless capslock corelib nesw webgl winit winsys xlib
+// cspell:ignore accesskit borderless capslock corelib metaclass nesw webgl winit winsys xlib
 
 use core::cell::{Cell, RefCell};
 #[cfg(target_os = "macos")]
@@ -21,20 +21,21 @@ use i_slint_core::lengths::{PhysicalPx, ScaleFactor};
 #[cfg(muda)]
 use i_slint_core::menus::MenuVTable;
 use i_slint_core::renderer::DrawOutcome;
+use i_slint_core::window::WindowKind;
 use winit::event_loop::ActiveEventLoop;
 #[cfg(target_arch = "wasm32")]
-use winit::platform::web::WindowExtWebSys;
+use winit::platform::web::WindowExtWeb;
 #[cfg(target_family = "windows")]
 use winit::platform::windows::WindowExtWindows;
+use winit::window::WindowPositioner;
 
 use crate::drag_resize_window::{handle_cursor_move_for_resize, handle_resize};
 #[cfg(muda)]
 use crate::muda::MudaType;
 use crate::renderer::WinitCompatibleRenderer;
-use crate::winit_compat::WindowSurfaceSizeExt;
 
 use corelib::SharedString;
-use corelib::input::{BackendMouseEvent, InternalKeyEvent, KeyEvent, KeyEventType};
+use corelib::input::{BackendMouseEvent, InternalKeyEvent, KeyEvent, KeyEventType, TouchPhase};
 use corelib::item_tree::ItemTreeRc;
 #[cfg(enable_accesskit)]
 use corelib::item_tree::{ItemTreeRef, ItemTreeRefPin};
@@ -42,30 +43,26 @@ use corelib::items::{BuiltInMouseCursor, ColorScheme, PointerEventButton};
 #[cfg(enable_accesskit)]
 use corelib::items::{ItemRc, ItemRef};
 
-#[cfg(any(enable_accesskit, muda))]
-use crate::SlintEvent;
+use crate::drag_and_drop::{self, PendingNativeDrag};
 use crate::{EventResult, SharedBackendData};
 use corelib::api::PhysicalSize;
 use corelib::layout::Orientation;
 use corelib::lengths::{LogicalLength, LogicalPoint, LogicalRect, logical_size_from_api};
 use corelib::platform::{PlatformError, WindowEvent};
-use corelib::window::{WindowAdapter, WindowAdapterInternal, WindowInner};
+use corelib::window::{DragRequest, WindowAdapter, WindowAdapterInternal, WindowInner};
 use corelib::{Coord, graphics::*};
 use i_slint_core::{self as corelib};
+use winit::cursor::CustomCursorSource;
 use winit::event::WindowEvent as WinitWindowEvent;
-#[cfg(any(enable_accesskit, muda))]
-use winit::event_loop::EventLoopProxy;
 use winit::keyboard::Key;
-use winit::window::{
-    CustomCursor, CustomCursorSource, ResizeDirection, WindowAttributes, WindowButtons,
-};
+use winit::window::{ResizeDirection, WindowAttributes, WindowButtons};
 
 fn winit_touch_phase(phase: winit::event::TouchPhase) -> corelib::input::TouchPhase {
     match phase {
         winit::event::TouchPhase::Started => corelib::input::TouchPhase::Started,
-        winit::event::TouchPhase::Moved => corelib::input::TouchPhase::Moved,
+        winit::event::TouchPhase::Moved => TouchPhase::Moved,
         winit::event::TouchPhase::Ended => corelib::input::TouchPhase::Ended,
-        winit::event::TouchPhase::Cancelled => corelib::input::TouchPhase::Cancelled,
+        winit::event::TouchPhase::Cancelled => TouchPhase::Cancelled,
     }
 }
 
@@ -123,6 +120,14 @@ fn window_size_to_winit(size: &corelib::api::WindowSize) -> winit::dpi::Size {
 
 pub fn physical_size_to_slint(size: &winit::dpi::PhysicalSize<u32>) -> corelib::api::PhysicalSize {
     corelib::api::PhysicalSize::new(size.width, size.height)
+}
+
+fn physical_position_to_slint(
+    position: winit::dpi::PhysicalPosition<f64>,
+    scale_factor: f32,
+) -> LogicalPoint {
+    let position = position.to_logical(scale_factor as f64);
+    euclid::point2(position.x, position.y)
 }
 
 fn logical_size_to_winit(s: i_slint_core::api::LogicalSize) -> winit::dpi::LogicalSize<f64> {
@@ -191,7 +196,7 @@ fn test_round_up_logical() {
 /// and the renderer picks its graphics API after the window exists.
 #[cfg(target_os = "windows")]
 fn subclass_window_for_transparent_erase(
-    winit_window: &winit::window::Window,
+    winit_window: &dyn winit::window::Window,
     adapter: Weak<WinitWindowAdapter>,
 ) {
     use raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
@@ -287,22 +292,26 @@ fn apply_scale_factor_to_logical_sizes_in_attributes(
         }
     };
 
-    fixup(&mut attributes.inner_size);
+    fixup(&mut attributes.surface_size);
     if let Some(winit::dpi::Position::Logical(position)) = attributes.position {
         attributes.position = Some(position.to_physical::<i32>(scale_factor).into());
     }
-    fixup(&mut attributes.min_inner_size);
-    fixup(&mut attributes.max_inner_size);
-    fixup(&mut attributes.resize_increments);
+    fixup(&mut attributes.min_surface_size);
+    fixup(&mut attributes.max_surface_size);
+    fixup(&mut attributes.surface_resize_increments);
 }
 
 fn icon_to_winit(
     icon: corelib::graphics::Image,
     size: euclid::Size2D<Coord, PhysicalPx>,
-) -> Option<winit::window::Icon> {
+) -> Option<winit::icon::Icon> {
     let pixels =
         corelib::graphics::image_to_rgba8_with_target_size(&icon, size.cast().to_untyped())?;
-    winit::window::Icon::from_rgba(pixels.as_bytes().to_vec(), pixels.width(), pixels.height()).ok()
+    Some(
+        winit::icon::RgbaIcon::new(pixels.as_bytes().to_vec(), pixels.width(), pixels.height())
+            .ok()?
+            .into(),
+    )
 }
 
 /// Images without a cache key, such as ones made from a pixel buffer, compare by identity (#13609).
@@ -347,7 +356,7 @@ fn window_is_resizable(
 #[allow(clippy::large_enum_variant)]
 enum WinitWindowOrNone {
     HasWindow {
-        window: Arc<winit::window::Window>,
+        window: Arc<dyn winit::window::Window>,
         frame_throttle: Box<dyn crate::frame_throttle::FrameThrottle>,
         #[cfg(enable_accesskit)]
         accesskit_adapter: RefCell<crate::accesskit::AccessKitAdapter>,
@@ -366,14 +375,14 @@ enum WinitWindowOrNone {
 }
 
 impl WinitWindowOrNone {
-    fn as_window(&self) -> Option<Arc<winit::window::Window>> {
+    fn as_window(&self) -> Option<Arc<dyn winit::window::Window>> {
         match self {
             Self::HasWindow { window, .. } => Some(window.clone()),
             Self::None { .. } => None,
         }
     }
 
-    fn set_window_icon(&self, icon: Option<winit::window::Icon>) {
+    fn set_window_icon(&self, icon: Option<winit::icon::Icon>) {
         match self {
             Self::HasWindow { window, .. } => {
                 #[cfg(target_family = "windows")]
@@ -398,14 +407,14 @@ impl WinitWindowOrNone {
         }
     }
 
-    fn fullscreen(&self) -> Option<winit::window::Fullscreen> {
+    fn fullscreen(&self) -> Option<winit::monitor::Fullscreen> {
         match self {
             Self::HasWindow { window, .. } => window.fullscreen(),
             Self::None(attributes) => attributes.borrow().fullscreen.clone(),
         }
     }
 
-    fn set_fullscreen(&self, fullscreen: Option<winit::window::Fullscreen>) {
+    fn set_fullscreen(&self, fullscreen: Option<winit::monitor::Fullscreen>) {
         match self {
             Self::HasWindow { window, .. } => window.set_fullscreen(fullscreen),
             Self::None(attributes) => attributes.borrow_mut().fullscreen = fullscreen,
@@ -450,38 +459,20 @@ impl WinitWindowOrNone {
         }
     }
 
-    fn set_min_inner_size(
-        &self,
-        min_inner_size: Option<winit::dpi::LogicalSize<f64>>,
-        scale_factor: f64,
-    ) {
+    fn set_min_surface_size(&self, min_surface_size: Option<winit::dpi::Size>) {
         match self {
-            Self::HasWindow { window, .. } => {
-                // Store as physical size to make sure that our potentially overriding scale factor is applied.
-                window
-                    .set_min_inner_size(min_inner_size.map(|s| s.to_physical::<u32>(scale_factor)))
-            }
+            Self::HasWindow { window, .. } => window.set_min_surface_size(min_surface_size),
             Self::None(attributes) => {
-                // Store as logical size, so that we can apply the real window scale factor later when it's known.
-                attributes.borrow_mut().min_inner_size = min_inner_size.map(|s| s.into());
+                attributes.borrow_mut().min_surface_size = min_surface_size;
             }
         }
     }
 
-    fn set_max_inner_size(
-        &self,
-        max_inner_size: Option<winit::dpi::LogicalSize<f64>>,
-        scale_factor: f64,
-    ) {
+    fn set_max_surface_size(&self, max_surface_size: Option<winit::dpi::Size>) {
         match self {
-            Self::HasWindow { window, .. } => {
-                // Store as physical size to make sure that our potentially overriding scale factor is applied.
-                window
-                    .set_max_inner_size(max_inner_size.map(|s| s.to_physical::<u32>(scale_factor)))
-            }
+            Self::HasWindow { window, .. } => window.set_max_surface_size(max_surface_size),
             Self::None(attributes) => {
-                // Store as logical size, so that we can apply the real window scale factor later when it's known.
-                attributes.borrow_mut().max_inner_size = max_inner_size.map(|s| s.into())
+                attributes.borrow_mut().max_surface_size = max_surface_size;
             }
         }
     }
@@ -510,13 +501,16 @@ pub struct WinitWindowAdapter {
     maximized: Cell<bool>,
     minimized: Cell<bool>,
     fullscreen: Cell<bool>,
+    /// Specifies if the current platform supports native popup
+    /// with winit or not
+    support_native_popup: Cell<bool>,
     /// Mirrors the transparency the live window was given, so that a property update only
     /// reaches the NSWindow when the value actually changes.
     #[cfg(target_os = "macos")]
     transparent: Cell<bool>,
 
     pub(crate) renderer: Box<dyn WinitCompatibleRenderer>,
-    /// We cache the size because winit_window.inner_size() can return different value between calls (eg, on X11)
+    /// We cache the size because winit_window.surface_size() can return different value between calls (eg, on X11)
     /// And we wan see the newer value before the Resized event was received, leading to inconsistencies
     size: Cell<PhysicalSize>,
     /// We requested a size to be set, but we didn't get the resize event from winit yet
@@ -532,18 +526,24 @@ pub struct WinitWindowAdapter {
 
     /// Indicate whether we've ever received a resize event from winit after showing the window.
     pending_resize_event_after_show: Cell<bool>,
+    /// The parent window passed to `show_with_options`, until the window is hidden.
+    /// The native parent is looked up when the native window is created.
+    parent_window: RefCell<Option<Weak<Self>>>,
+    /// The attributes the window was created with, including the ones from the
+    /// application's window attributes hook. Used when the native window is destroyed.
+    initial_attributes: WindowAttributes,
 
     has_presentable_frame: Cell<bool>,
 
     #[cfg(target_arch = "wasm32")]
     virtual_keyboard_helper: RefCell<Option<super::wasm_input_helper::WasmInputHelper>>,
 
+    /// Whether the input method has a composition in progress.
+    ime_composing: Cell<bool>,
+
     /// Set while a shown window waits for its first frame, see [`crate::macos::RevealOnFirstFrame`].
     #[cfg(target_os = "macos")]
     reveal_on_first_frame: RefCell<Option<crate::macos::RevealOnFirstFrame>>,
-
-    #[cfg(any(enable_accesskit, muda))]
-    event_loop_proxy: EventLoopProxy<SlintEvent>,
 
     pub(crate) window_event_filter: Cell<
         Option<Box<dyn FnMut(&corelib::api::Window, &winit::event::WindowEvent) -> EventResult>>,
@@ -576,9 +576,12 @@ pub struct WinitWindowAdapter {
 
     /// Last seen cursor position.
     cursor_pos: Cell<LogicalPoint>,
-    /// Whether a *mouse* button is currently pressed. Touch input is handled
-    /// separately via `process_touch_input` and does not affect this flag.
-    pressed: Cell<bool>,
+    /// The *mouse* buttons currently pressed, one bit per `PointerEventButton`.
+    /// Touch input is handled separately via `process_touch_input` and does not affect this.
+    pressed_buttons: Cell<u8>,
+    /// The window that received the first press of the held mouse buttons,
+    /// and receives the moves and the releases until the last button is released.
+    pointer_grab_target: RefCell<Weak<Self>>,
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
@@ -590,7 +593,6 @@ impl WinitWindowAdapter {
         shared_backend_data: Rc<SharedBackendData>,
         renderer: Box<dyn WinitCompatibleRenderer>,
         window_attributes: winit::window::WindowAttributes,
-        #[cfg(any(enable_accesskit, muda))] proxy: EventLoopProxy<SlintEvent>,
         #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
     ) -> Rc<Self> {
         let self_rc = Rc::new_cyclic(|self_weak| Self {
@@ -598,6 +600,7 @@ impl WinitWindowAdapter {
             window: corelib::api::Window::new(self_weak.clone() as _),
             self_weak: self_weak.clone(),
             pending_redraw: Default::default(),
+            ime_composing: Default::default(),
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
@@ -606,6 +609,7 @@ impl WinitWindowAdapter {
             fullscreen: Cell::default(),
             #[cfg(target_os = "macos")]
             transparent: Cell::default(),
+            initial_attributes: window_attributes.clone(),
             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
             window_existence_wakers: RefCell::new(Vec::default()),
             size: Cell::default(),
@@ -613,14 +617,13 @@ impl WinitWindowAdapter {
             physical_size_before_scale_factor: Cell::new(None),
             has_explicit_size: Default::default(),
             pending_resize_event_after_show: Default::default(),
+            parent_window: Default::default(),
             has_presentable_frame: Default::default(),
             renderer,
             #[cfg(target_arch = "wasm32")]
             virtual_keyboard_helper: Default::default(),
             #[cfg(target_os = "macos")]
             reveal_on_first_frame: Default::default(),
-            #[cfg(any(enable_accesskit, muda))]
-            event_loop_proxy: proxy,
             window_event_filter: Cell::new(None),
             #[cfg(target_os = "macos")]
             macos_color_observer: OnceCell::new(),
@@ -630,13 +633,20 @@ impl WinitWindowAdapter {
             context_menu: Default::default(),
             #[cfg(all(muda, target_os = "macos"))]
             muda_enable_default_menu_bar,
+            // We don't know it yet if we have native support because X11 does not, while Wayland has
+            support_native_popup: Cell::new(cfg!(any(target_os = "windows", target_os = "macos"))),
             window_icon: Default::default(),
             custom_cursor_source: Cell::new(None),
             cursor_pos: Default::default(),
-            pressed: Default::default(),
+            pressed_buttons: Default::default(),
+            pointer_grab_target: Default::default(),
             current_resize_direction: Default::default(),
             touch_finger_ids: Default::default(),
         });
+
+        // The renderer must be set, because otherwise for text layout infos the scale factor is not available
+        <Self as WindowAdapter>::renderer(&self_rc)
+            .set_window_adapter(&(self_rc.clone() as Rc<dyn WindowAdapter>));
 
         self_rc.shared_backend_data.register_inactive_window((self_rc.clone()) as _);
 
@@ -689,29 +699,62 @@ impl WinitWindowAdapter {
 
     pub fn ensure_window(
         &self,
-        active_event_loop: &ActiveEventLoop,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+        active_event_loop: &dyn ActiveEventLoop,
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         #[allow(unused_mut)]
         let mut window_attributes = match &*self.winit_window_or_none.borrow() {
             WinitWindowOrNone::HasWindow { window, .. } => return Ok(window.clone()),
             WinitWindowOrNone::None(attributes) => attributes.borrow().clone(),
         };
 
-        #[cfg(all(unix, not(target_vendor = "apple")))]
+        #[cfg(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android")),
+            any(feature = "wayland", feature = "x11")
+        ))]
         {
-            if let Some(xdg_app_id) = WindowInner::from_pub(self.window()).xdg_app_id() {
-                #[cfg(feature = "wayland")]
-                {
-                    use winit::platform::wayland::WindowAttributesExtWayland;
-                    window_attributes = window_attributes.with_name(xdg_app_id.clone(), "");
+            use winit::platform::startup_notify::{
+                EventLoopExtStartupNotify, reset_activation_token_env,
+            };
+            let xdg_app_id = WindowInner::from_pub(self.window()).xdg_app_id();
+            let activation_token = active_event_loop.read_token_from_env();
+            reset_activation_token_env();
+            #[cfg(feature = "wayland")]
+            if winit_wayland::ActiveEventLoopExtWayland::is_wayland(active_event_loop) {
+                self.support_native_popup.set(true);
+                if xdg_app_id.is_some() || activation_token.is_some() {
+                    let mut attributes = winit_wayland::WindowAttributesWayland::default();
+                    if let Some(xdg_app_id) = &xdg_app_id {
+                        attributes = attributes.with_name(xdg_app_id.as_str(), "");
+                    }
+                    if let Some(token) = activation_token.clone() {
+                        attributes = attributes.with_activation_token(token);
+                    }
+                    window_attributes =
+                        window_attributes.with_platform_attributes(Box::new(attributes));
                 }
-                #[cfg(feature = "x11")]
-                {
-                    use winit::platform::x11::WindowAttributesExtX11;
-                    window_attributes = window_attributes.with_name(xdg_app_id.clone(), "");
+            }
+
+            #[cfg(feature = "x11")]
+            if winit_x11::ActiveEventLoopExtX11::is_x11(active_event_loop) {
+                // Currently x11 does not support native popups
+                self.support_native_popup.set(false);
+                if xdg_app_id.is_some() || activation_token.is_some() {
+                    let mut attributes = winit_x11::WindowAttributesX11::default();
+                    if let Some(xdg_app_id) = &xdg_app_id {
+                        attributes = attributes.with_name(xdg_app_id.as_str(), "");
+                    }
+                    if let Some(token) = activation_token {
+                        attributes = attributes.with_activation_token(token);
+                    }
+                    window_attributes =
+                        window_attributes.with_platform_attributes(Box::new(attributes));
                 }
             }
         }
+
+        // Keeps the parent's native window alive until the window is created.
+        let _parent_window = self.apply_parent_window(active_event_loop, &mut window_attributes)?;
 
         if let Some(window_item) = WindowInner::from_pub(self.window()).window_item()
             && let Some(icon) = icon_to_winit(
@@ -721,18 +764,6 @@ impl WinitWindowAdapter {
             )
         {
             window_attributes.window_icon = Some(icon);
-        }
-
-        #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
-        {
-            use winit::platform::startup_notify::{
-                EventLoopExtStartupNotify, WindowAttributesExtStartupNotify,
-                reset_activation_token_env,
-            };
-            if let Some(token) = active_event_loop.read_token_from_env() {
-                window_attributes = window_attributes.with_activation_token(token);
-            }
-            reset_activation_token_env();
         }
 
         // Never show the window right away, as we
@@ -768,7 +799,7 @@ impl WinitWindowAdapter {
             && window_attributes.fullscreen.is_none()
             && let Some(preferred_size) = self.preferred_size()
         {
-            window_attributes.inner_size = Some(preferred_size.into());
+            window_attributes.surface_size = Some(preferred_size.into());
         }
 
         let winit_window =
@@ -776,7 +807,7 @@ impl WinitWindowAdapter {
         self.has_presentable_frame.set(false);
 
         #[cfg(target_os = "windows")]
-        subclass_window_for_transparent_erase(&winit_window, self.self_weak.clone());
+        subclass_window_for_transparent_erase(&*winit_window, self.self_weak.clone());
 
         // Push the host shell's color scheme and accent color to the SlintContext.
         // With `xdg_desktop_settings` the backend-wide portal watcher (spawned in
@@ -813,7 +844,7 @@ impl WinitWindowAdapter {
 
         #[cfg(target_os = "ios")]
         let (content_view, keyboard_curve_self) =
-            (crate::ios::content_view(&winit_window), self.self_weak.clone());
+            (crate::ios::content_view(&*winit_window), self.self_weak.clone());
 
         #[cfg(target_os = "ios")]
         crate::ios::attach_window_to_scene(&content_view);
@@ -831,7 +862,7 @@ impl WinitWindowAdapter {
 
         let frame_throttle = crate::frame_throttle::create_frame_throttle(
             self.self_weak.clone(),
-            &winit_window,
+            &*winit_window,
             self.shared_backend_data.is_wayland,
         );
 
@@ -843,7 +874,7 @@ impl WinitWindowAdapter {
                 self.self_weak.clone(),
                 active_event_loop,
                 &winit_window,
-                self.event_loop_proxy.clone(),
+                self.shared_backend_data.event_loop_proxy.clone(),
             )
             .into(),
             #[cfg(muda)]
@@ -883,8 +914,9 @@ impl WinitWindowAdapter {
             let new_muda_adapter = menubar.as_ref().map(|menubar| {
                 crate::muda::MudaAdapter::setup(
                     menubar,
-                    &winit_window,
-                    self.event_loop_proxy.clone(),
+                    &*winit_window,
+                    &self.shared_backend_data.event_loop_proxy,
+                    &self.shared_backend_data.event_queue,
                     self.self_weak.clone(),
                 )
             });
@@ -923,6 +955,53 @@ impl WinitWindowAdapter {
         Ok(winit_window)
     }
 
+    /// Sets the native window of the parent passed to `show_with_options` as the parent in
+    /// `window_attributes`, creating it if the parent is shown but doesn't have one yet.
+    /// Returns the parent's native window, which must stay alive until the window is created.
+    fn apply_parent_window(
+        &self,
+        active_event_loop: &dyn ActiveEventLoop,
+        window_attributes: &mut WindowAttributes,
+    ) -> Result<Option<Arc<dyn winit::window::Window>>, PlatformError> {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Some(parent) = self.parent_window.borrow().as_ref().and_then(Weak::upgrade) else {
+            return Ok(None);
+        };
+        let parent_window = match parent.winit_window() {
+            Some(window) => window,
+            // A parent shown in the same event loop round has no native window yet.
+            None if parent.visibility() != WindowVisibility::Hidden => {
+                parent.ensure_window(active_event_loop)?
+            }
+            None => return Ok(None),
+        };
+        let Ok(parent_handle) = parent_window.window_handle().map(|handle| handle.as_raw()) else {
+            return Ok(None);
+        };
+        // On X11, winit embeds a window with a parent into the parent.
+        if matches!(parent_handle, RawWindowHandle::Xlib(..) | RawWindowHandle::Xcb(..)) {
+            return Ok(None);
+        }
+        // On Windows, a parent is a child window: use an owner window instead.
+        #[cfg(target_os = "windows")]
+        if let RawWindowHandle::Win32(handle) = parent_handle {
+            use winit::platform::windows::WindowAttributesWindows;
+            let mut attributes = std::mem::take(window_attributes);
+            let windows_attributes = attributes
+                .platform
+                .take()
+                .and_then(|platform| platform.cast::<WindowAttributesWindows>().ok())
+                .map_or_else(Default::default, |platform| *platform)
+                .with_owner_window(handle.hwnd.get() as _);
+            *window_attributes = attributes.with_platform_attributes(Box::new(windows_attributes));
+            return Ok(Some(parent_window));
+        }
+        // Safety: the caller keeps `parent_window` alive until the window is created.
+        let attributes = std::mem::take(window_attributes);
+        *window_attributes = unsafe { attributes.with_parent_window(Some(parent_handle)) };
+        Ok(Some(parent_window))
+    }
+
     pub(crate) fn suspend(&self) -> Result<(), PlatformError> {
         let last_window_rc = match &*self.winit_window_or_none.borrow() {
             WinitWindowOrNone::HasWindow { window, .. } => window.clone(),
@@ -936,10 +1015,17 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
-        attributes.inner_size = Some(physical_size_to_winit(self.size.get()).into());
+        let mut attributes = self.initial_attributes.clone();
+        attributes.surface_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());
+        // The new attributes don't have the window properties applied to the destroyed window,
+        // so forget them: the next update_window_properties() applies them again.
+        self.constraints.take();
+        self.window_level.take();
+        self.fullscreen.take();
+        self.maximized.take();
+        self.minimized.take();
 
         // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
         // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
@@ -961,9 +1047,10 @@ impl WinitWindowAdapter {
 
         #[cfg(target_arch = "wasm32")]
         {
-            use winit::platform::web::WindowAttributesExtWebSys;
-
             use wasm_bindgen::JsCast;
+            use winit::platform::web::WindowAttributesWeb;
+
+            let mut web_attrs = WindowAttributesWeb::default();
 
             if let Some(html_canvas) = web_sys::window()
                 .ok_or_else(|| "winit backend: Could not retrieve DOM window".to_string())?
@@ -972,12 +1059,12 @@ impl WinitWindowAdapter {
                 .get_element_by_id("canvas")
                 .and_then(|canvas_elem| canvas_elem.dyn_into::<web_sys::HtmlCanvasElement>().ok())
             {
-                attrs = attrs
-                    .with_canvas(Some(html_canvas))
-                    // Don't activate the window by default, as that will cause the page to scroll,
-                    // ignoring any existing anchors.
-                    .with_active(false);
+                web_attrs = web_attrs.with_canvas(Some(html_canvas));
             }
+
+            // Don't activate the window by default, as that will cause the page to scroll,
+            // ignoring any existing anchors.
+            attrs = attrs.with_platform_attributes(Box::new(web_attrs)).with_active(false);
         };
 
         Ok(attrs)
@@ -1002,7 +1089,7 @@ impl WinitWindowAdapter {
 
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             // on macOS we sometimes don't get a resize event after calling
-            // request_inner_size(), it returning None (promising a resize event), and then delivering RedrawRequested. To work around this,
+            // request_surface_size(), it returning None (promising a resize event), and then delivering RedrawRequested. To work around this,
             // catch up here to ensure the renderer can resize the surface correctly.
             // Note: On displays with a scale factor != 1, we get a scale factor change
             // event and a resize event, so all is good.
@@ -1029,7 +1116,7 @@ impl WinitWindowAdapter {
         Ok(())
     }
 
-    pub fn winit_window(&self) -> Option<Arc<winit::window::Window>> {
+    pub fn winit_window(&self) -> Option<Arc<dyn winit::window::Window>> {
         self.winit_window_or_none.borrow().as_window()
     }
 
@@ -1065,7 +1152,7 @@ impl WinitWindowAdapter {
         let mut maybe_muda_adapter = maybe_muda_adapter.borrow_mut();
         let Some(muda_adapter) = maybe_muda_adapter.as_mut() else { return };
         let menubar = self.menubar();
-        muda_adapter.rebuild_menu(winit_window, menubar.as_ref(), MudaType::Menubar);
+        muda_adapter.rebuild_menu(&**winit_window, menubar.as_ref(), MudaType::Menubar);
     }
 
     #[cfg(muda)]
@@ -1127,7 +1214,7 @@ impl WinitWindowAdapter {
             WinitWindowOrNone::HasWindow { window, .. } => {
                 self.physical_size_before_scale_factor.set(None);
                 let size = size_for_winit(size);
-                if let Some(size) = window.request_inner_size(size) {
+                if let Some(size) = window.request_surface_size(size) {
                     // On wayland we might not get a WindowEvent::Resized, so resize the EGL surface right away.
                     self.resize_event(size)?;
                     Ok(true)
@@ -1138,7 +1225,7 @@ impl WinitWindowAdapter {
                 }
             }
             WinitWindowOrNone::None(attributes) => {
-                attributes.borrow_mut().inner_size = Some(size);
+                attributes.borrow_mut().surface_size = Some(size);
                 // Other platforms know the scale factor at creation. Applying the size again on a
                 // later change would undo winit keeping the logical size (#15092).
                 if let winit::dpi::Size::Physical(physical) = size
@@ -1179,14 +1266,11 @@ impl WinitWindowAdapter {
             // with the width/height attribute (the size of the viewport/GL surface)
             // If they're not in sync, the UI would be shown as scaled
             #[cfg(target_arch = "wasm32")]
-            if let Some(html_canvas) = self
-                .winit_window_or_none
-                .borrow()
-                .as_window()
-                .and_then(|winit_window| winit_window.canvas())
-            {
-                html_canvas.set_width(physical_size.width);
-                html_canvas.set_height(physical_size.height);
+            if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
+                if let Some(html_canvas) = winit_window.canvas() {
+                    html_canvas.set_width(physical_size.width);
+                    html_canvas.set_height(physical_size.height);
+                }
             }
         }
         Ok(())
@@ -1226,7 +1310,7 @@ impl WinitWindowAdapter {
                 // controlAccentColor is only available on macOS 10.14 and later.
                 // Probe for it so that older systems fall back to the default palette
                 // instead of aborting with an unrecognized-selector exception.
-                if !NSColor::class().responds_to(objc2::sel!(controlAccentColor)) {
+                if !NSColor::class().metaclass().responds_to(objc2::sel!(controlAccentColor)) {
                     return Color::default();
                 }
                 let color = NSColor::controlAccentColor();
@@ -1268,7 +1352,7 @@ impl WinitWindowAdapter {
         } = &*self.winit_window_or_none.borrow()
         {
             if let Some(muda_adapter) = maybe_muda_adapter.borrow().as_ref() {
-                muda_adapter.set_menubar_theme(&winit_window, scheme);
+                muda_adapter.set_menubar_theme(&**winit_window, scheme);
             };
         }
 
@@ -1340,7 +1424,7 @@ impl WinitWindowAdapter {
         // (rust-windowing/winit#4071).
         // The user can't zoom a window that lacks either, so the last requested state is accurate.
         #[cfg(target_os = "macos")]
-        let maximized = if crate::macos::ns_view(&winit_window)
+        let maximized = if crate::macos::ns_view(winit_window.as_ref())
             .and_then(|view| view.window())
             .is_some_and(|ns_window| {
                 use objc2_app_kit::NSWindowStyleMask;
@@ -1454,8 +1538,91 @@ impl WinitWindowAdapter {
         Ok(())
     }
 
-    fn dispatch_internal_event(&self, event: impl Into<corelib::platform::InternalEvent>) {
+    pub(crate) fn dispatch_internal_event(
+        &self,
+        event: impl Into<corelib::platform::InternalEvent>,
+    ) {
         self.window().dispatch_event(WindowEvent::internal(event));
+    }
+
+    /// Returns the window this popup was opened from, or `None` if this isn't a popup.
+    fn popup_parent(&self) -> Option<Rc<Self>> {
+        let window = WindowInner::from_pub(self.window());
+        if !window.is_popup() {
+            return None;
+        }
+        let parent = window.parent_window_adapter()?;
+        let parent = parent
+            .internal(corelib::InternalToken)
+            .and_then(|wa| (wa as &dyn core::any::Any).downcast_ref::<Self>())?;
+        parent.self_weak.upgrade()
+    }
+
+    #[cfg(muda)]
+    fn release_buttons_consumed_by_native_menu(&self) {
+        if self.pressed_buttons.replace(0) == 0 {
+            return;
+        }
+        self.pointer_grab_target.take();
+        let self_weak = self.self_weak.clone();
+        i_slint_core::timers::Timer::single_shot(Default::default(), move || {
+            if let Some(this) = self_weak.upgrade() {
+                this.dispatch_internal_event(BackendMouseEvent::Exit);
+            }
+        });
+    }
+
+    /// Yields this window and its parent windows, each with `position` in its own logical
+    /// coordinates. Stops at a popup whose position the platform doesn't report.
+    fn ancestors(&self, position: LogicalPoint) -> impl Iterator<Item = (Rc<Self>, LogicalPoint)> {
+        let mut first = self.self_weak.upgrade().map(|this| (this, position));
+        let mut previous: Option<(Rc<Self>, LogicalPoint)> = None;
+        // Unlike `std::iter::successors`, this steps to the parent only when asked for it,
+        // because `outer_position()` can be a round trip to the X server.
+        std::iter::from_fn(move || {
+            let current = match previous.take() {
+                None => first.take()?,
+                Some((window, position)) => {
+                    let parent = window.popup_parent()?;
+                    // winit reports a popup's outer position relative to its parent's content area.
+                    let origin = window.winit_window()?.outer_position().ok()?.cast();
+                    let origin = physical_position_to_slint(origin, window.window().scale_factor());
+                    (parent, position + origin.to_vector())
+                }
+            };
+            previous = Some(current.clone());
+            Some(current)
+        })
+    }
+
+    /// Returns whether this window is `other` or one of its parents.
+    pub(crate) fn is_ancestor_of(&self, other: &Rc<Self>) -> bool {
+        std::iter::successors(Some(other.clone()), |window| window.popup_parent())
+            .any(|window| core::ptr::eq(&*window, self))
+    }
+
+    /// Returns the window that should receive a mouse event at `position`, and the position
+    /// in that window: the window that received the press while a button is held,
+    /// otherwise the innermost window under the pointer.
+    /// While a popup grabs the pointer, the platform delivers the events over the parent windows
+    /// to the popup.
+    fn pointer_target(&self, position: LogicalPoint) -> (Rc<Self>, LogicalPoint) {
+        let grab = self.pointer_grab_target.borrow().upgrade();
+        if let Some(grab) = grab
+            && let Some(target) =
+                self.ancestors(position).find(|(window, _)| Rc::ptr_eq(window, &grab))
+        {
+            return target;
+        }
+        let mut target = None;
+        for (window, position) in self.ancestors(position) {
+            let size = window.size.get().to_logical(window.window().scale_factor());
+            if LogicalRect::from_size(logical_size_from_api(size)).contains(position) {
+                return (window, position);
+            }
+            target = Some((window, position));
+        }
+        target.expect("adapter is alive while handling its events")
     }
 
     /// Handles a winit window event for this window: applies the window event filter, feeds
@@ -1463,8 +1630,8 @@ impl WinitWindowAdapter {
     /// The event loop is needed to create the custom cursor.
     pub(crate) fn dispatch_winit_window_event(
         &self,
-        event_loop: &ActiveEventLoop,
-        winit_window: &winit::window::Window,
+        event_loop: &dyn ActiveEventLoop,
+        winit_window: &dyn winit::window::Window,
         event: &WinitWindowEvent,
     ) -> Result<(), PlatformError> {
         if let Some(mut window_event_filter) = self.window_event_filter.take() {
@@ -1491,28 +1658,15 @@ impl WinitWindowAdapter {
 
         let runtime_window = WindowInner::from_pub(self.window());
         self.maybe_set_custom_cursor(event_loop, winit_window);
-        if !matches!(
-            event,
-            WinitWindowEvent::CursorMoved { .. } | WinitWindowEvent::AxisMotion { .. }
-        ) {
+        if !matches!(event, WinitWindowEvent::PointerMoved { .. }) {
             self.shared_backend_data.flush_pending_mouse_move();
         }
 
+        #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
         match event {
             WinitWindowEvent::RedrawRequested => self.draw()?,
-            WinitWindowEvent::Resized(size) => {
-                // winit has a bug where it defers a Resize event if it is raised at the same time
-                // as an event handler, which might happen if something's size is responsively
-                // changing while the user is also dragging to resize the window. Then that event
-                // comes back around when the user finishes dragging, but it still has the old size
-                // from the time it was raised.
-                //
-                // TODO: remove this when we have a version of winit featuring the following change:
-                // <https://github.com/rust-windowing/winit/pull/4625>
-                let size =
-                    if cfg!(target_os = "macos") { winit_window.surface_size() } else { *size };
-
-                let resized = self.resize_event(size);
+            WinitWindowEvent::SurfaceResized(size) => {
+                let resized = self.resize_event(*size);
 
                 // Entering fullscreen, maximizing or minimizing the window will
                 // trigger a resize event. We need to update the internal window
@@ -1536,6 +1690,9 @@ impl WinitWindowAdapter {
                 self.window()
                     .dispatch_event_with_result(corelib::platform::WindowEvent::CloseRequested)?;
             }
+            WinitWindowEvent::Destroyed => {
+                WindowInner::from_pub(self.window()).close_as_popup();
+            }
             WinitWindowEvent::Focused(have_focus) => {
                 // Work around https://github.com/rust-windowing/winit/issues/4371
                 let have_focus =
@@ -1558,9 +1715,9 @@ impl WinitWindowAdapter {
                     #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
                     match key_code {
                         winit::keyboard::Key::Named(winit::keyboard::NamedKey::Control) => {
-                            winit::keyboard::Key::Named(winit::keyboard::NamedKey::Super)
+                            winit::keyboard::Key::Named(winit::keyboard::NamedKey::Meta)
                         }
-                        winit::keyboard::Key::Named(winit::keyboard::NamedKey::Super) => {
+                        winit::keyboard::Key::Named(winit::keyboard::NamedKey::Meta) => {
                             winit::keyboard::Key::Named(winit::keyboard::NamedKey::Control)
                         }
                         code => code,
@@ -1597,8 +1754,6 @@ impl WinitWindowAdapter {
 
                 #[cfg(target_os = "windows")]
                 let text_without_modifiers = {
-                    use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
-
                     // On Windows, if Ctrl+Alt is pressed with a key that does not use
                     // AltGr for remapping, we need to fall back to the
                     // key_without_modifiers.
@@ -1608,8 +1763,7 @@ impl WinitWindowAdapter {
                     // The text_without_modifiers also let's us disambiguate between a Ctrl+Alt
                     // combination used to imply AltGr or not.
                     // The latter case should be treated as a shortcut, the former should not.
-                    let text_without_modifiers =
-                        to_slint_key(event, &event.key_without_modifiers());
+                    let text_without_modifiers = to_slint_key(event, &event.key_without_modifiers);
                     // Skip the fallback for dead keys so the accent composes instead of being inserted.
                     if text.is_empty()
                         && !text_without_modifiers.is_empty()
@@ -1631,7 +1785,7 @@ impl WinitWindowAdapter {
                     use winit::keyboard::{Key::Named, NamedKey as N};
                     if !matches!(
                         key_code,
-                        Named(N::Control | N::Shift | N::Super | N::Alt | N::AltGraph),
+                        Named(N::Control | N::Shift | N::Meta | N::Alt | N::AltGraph),
                     ) {
                         return Ok(());
                     }
@@ -1663,13 +1817,14 @@ impl WinitWindowAdapter {
                 held.alt = state.alt_key();
                 held.shift = state.shift_key();
                 (held.control, held.meta) = if i_slint_core::is_apple_platform() {
-                    (state.super_key(), state.control_key())
+                    (state.meta_key(), state.control_key())
                 } else {
-                    (state.control_key(), state.super_key())
+                    (state.control_key(), state.meta_key())
                 };
                 WindowInner::from_pub(self.window()).release_modifiers_not_held(held);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Preedit(string, preedit_selection)) => {
+                self.ime_composing.set(!string.is_empty());
                 let event = InternalKeyEvent {
                     event_type: KeyEventType::UpdateComposition,
                     preedit_text: string.into(),
@@ -1679,6 +1834,7 @@ impl WinitWindowAdapter {
                 self.dispatch_internal_event(event);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Commit(string)) => {
+                self.ime_composing.set(false);
                 let mut key_event = KeyEvent::default();
                 key_event.text = string.into();
                 let event = InternalKeyEvent {
@@ -1688,25 +1844,49 @@ impl WinitWindowAdapter {
                 };
                 self.dispatch_internal_event(event);
             }
-            WinitWindowEvent::CursorMoved { position, .. } => {
-                self.current_resize_direction.set(handle_cursor_move_for_resize(
-                    winit_window,
-                    *position,
-                    self.current_resize_direction.get(),
-                    runtime_window
-                        .window_item()
-                        .map_or(Default::default(), |w| w.as_pin_ref().resize_border_width()),
-                ));
-                let position = position.to_logical(runtime_window.scale_factor() as f64);
-                let cursor_pos = euclid::point2(position.x, position.y);
-                self.cursor_pos.set(cursor_pos);
-                // winit sends this event at a very high frequency, so coalesce the moves.
-                self.shared_backend_data.buffer_mouse_move(&self.self_weak, cursor_pos);
+            WinitWindowEvent::PointerMoved { device_id, position, source, primary, .. } => {
+                let logical = physical_position_to_slint(*position, runtime_window.scale_factor());
+
+                if *primary {
+                    self.cursor_pos.set(logical);
+                    self.current_resize_direction.set(handle_cursor_move_for_resize(
+                        winit_window,
+                        *position,
+                        self.current_resize_direction.get(),
+                        runtime_window
+                            .window_item()
+                            .map_or(Default::default(), |w| w.as_pin_ref().resize_border_width()),
+                    ));
+                }
+
+                if let winit::event::PointerSource::Touch { finger_id, .. } = source {
+                    self.dispatch_touch_event((*device_id, *finger_id), logical, TouchPhase::Moved);
+                } else {
+                    let (target, position) = self.pointer_target(logical);
+                    // winit sends this event at a very high frequency, so coalesce the moves.
+                    self.shared_backend_data.buffer_mouse_move(&target, position);
+                    if self.pressed_buttons.get() != 0 {
+                        // A held-button move may cross a DragArea's threshold and start a
+                        // native drag. That must happen while the platform's pointer grab is
+                        // still active, so flush it right away instead of leaving it buffered
+                        // (a deferred start gets cancelled).
+                        self.shared_backend_data.flush_pending_mouse_move();
+                    }
+                }
             }
-            WinitWindowEvent::CursorLeft { .. } => {
-                // On the html canvas, we don't get the mouse move or release event when outside the canvas. So we have no choice but canceling the event
-                if cfg!(target_arch = "wasm32") || !self.pressed.get() {
-                    self.pressed.set(false);
+            WinitWindowEvent::PointerLeft { device_id, kind, primary, .. } => {
+                if let winit::event::PointerKind::Touch(finger_id) = kind {
+                    self.dispatch_touch_event(
+                        (*device_id, *finger_id),
+                        self.cursor_pos.get(),
+                        TouchPhase::Cancelled,
+                    );
+                } else if *primary
+                    && (cfg!(target_arch = "wasm32") || self.pressed_buttons.get() == 0)
+                {
+                    // On the html canvas, we don't get the mouse move or release event when outside the canvas. So we have no choice but canceling the event
+                    self.pressed_buttons.set(0);
+                    self.pointer_grab_target.take();
                     self.dispatch_internal_event(BackendMouseEvent::Exit);
                 }
             }
@@ -1717,6 +1897,7 @@ impl WinitWindowAdapter {
                         let d = d.to_logical(runtime_window.scale_factor() as f64);
                         (d.x, d.y)
                     }
+                    _ => return Ok(()),
                 };
                 let phase = winit_touch_phase(*phase);
                 self.dispatch_internal_event(BackendMouseEvent::Wheel {
@@ -1726,66 +1907,75 @@ impl WinitWindowAdapter {
                     phase,
                 });
             }
-            WinitWindowEvent::MouseInput { state, button, .. } => {
-                let button = match button {
-                    winit::event::MouseButton::Left => PointerEventButton::Left,
-                    winit::event::MouseButton::Right => PointerEventButton::Right,
-                    winit::event::MouseButton::Middle => PointerEventButton::Middle,
-                    winit::event::MouseButton::Back => PointerEventButton::Back,
-                    winit::event::MouseButton::Forward => PointerEventButton::Forward,
-                    winit::event::MouseButton::Other(_) => PointerEventButton::Other,
-                };
-                let ev = match state {
-                    winit::event::ElementState::Pressed => {
-                        if button == PointerEventButton::Left
-                            && self.current_resize_direction.get().is_some()
-                        {
-                            handle_resize(winit_window, self.current_resize_direction.get());
-                            return Ok(());
-                        }
+            WinitWindowEvent::PointerButton { device_id, state, position, button, .. } => {
+                use winit::event::{ButtonSource as S, MouseButton as B};
 
-                        self.pressed.set(true);
-                        BackendMouseEvent::Pressed {
-                            position: self.cursor_pos.get(),
-                            button,
-                            click_count: 0,
-                            touch_finger_id: 0,
-                        }
+                let logical = physical_position_to_slint(*position, runtime_window.scale_factor());
+
+                let button = match button {
+                    S::Mouse(B::Left) => PointerEventButton::Left,
+                    S::Mouse(B::Right) => PointerEventButton::Right,
+                    S::Mouse(B::Middle) => PointerEventButton::Middle,
+                    S::Mouse(B::Back) => PointerEventButton::Back,
+                    S::Mouse(B::Forward) => PointerEventButton::Forward,
+                    S::Mouse(_) => PointerEventButton::Other,
+                    S::Touch { finger_id, .. } => {
+                        let phase = match state {
+                            winit::event::ElementState::Pressed => TouchPhase::Started,
+                            winit::event::ElementState::Released => TouchPhase::Ended,
+                        };
+                        self.dispatch_touch_event((*device_id, *finger_id), logical, phase);
+                        return Ok(());
                     }
-                    winit::event::ElementState::Released => {
-                        self.pressed.set(false);
-                        BackendMouseEvent::Released {
-                            position: self.cursor_pos.get(),
-                            button,
-                            click_count: 0,
-                            touch_finger_id: 0,
-                        }
-                    }
+                    S::TabletTool { .. } => PointerEventButton::Other,
+                    S::Unknown(_) => PointerEventButton::Other,
+                    _ => PointerEventButton::Other,
                 };
-                self.dispatch_internal_event(ev);
-            }
-            WinitWindowEvent::Touch(touch) => {
-                let location = touch.location.to_logical(runtime_window.scale_factor() as f64);
-                let position = euclid::point2(location.x, location.y);
-                let finger_id = match touch.phase {
-                    winit::event::TouchPhase::Started | winit::event::TouchPhase::Moved => {
-                        Some(self.touch_finger_ids.borrow_mut().id_for((touch.device_id, touch.id)))
-                    }
-                    winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled => {
-                        self.touch_finger_ids.borrow_mut().take((touch.device_id, touch.id))
-                    }
-                };
-                if let Some(finger_id) = finger_id {
-                    self.dispatch_internal_event(corelib::platform::InternalEvent::Touch {
-                        id: finger_id,
-                        position,
-                        phase: winit_touch_phase(touch.phase),
-                        event_time: None,
-                        history: Default::default(),
-                    });
+
+                // For the events that carry no position of their own.
+                self.cursor_pos.set(logical);
+                let button_bit = 1 << button as u8;
+
+                let pressed = state.is_pressed();
+                if pressed
+                    && button == PointerEventButton::Left
+                    && self.current_resize_direction.get().is_some()
+                {
+                    handle_resize(winit_window, self.current_resize_direction.get());
+                    return Ok(());
                 }
+
+                let previously_held = self.pressed_buttons.get();
+                let held = if pressed {
+                    previously_held | button_bit
+                } else {
+                    previously_held & !button_bit
+                };
+                self.pressed_buttons.set(held);
+                let (target, position) = self.pointer_target(logical);
+                if held == 0 {
+                    self.pointer_grab_target.take();
+                } else if previously_held == 0 {
+                    self.pointer_grab_target.replace(Rc::downgrade(&target));
+                }
+                let ev = if pressed {
+                    BackendMouseEvent::Pressed {
+                        position,
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
+                    }
+                } else {
+                    BackendMouseEvent::Released {
+                        position,
+                        button,
+                        click_count: 0,
+                        touch_finger_id: 0,
+                    }
+                };
+                target.dispatch_internal_event(ev);
             }
-            WinitWindowEvent::ScaleFactorChanged { scale_factor, inner_size_writer } => {
+            WinitWindowEvent::ScaleFactorChanged { scale_factor, surface_size_writer } => {
                 if std::env::var("SLINT_SCALE_FACTOR").is_err() {
                     self.window().dispatch_event_with_result(
                         corelib::platform::WindowEvent::ScaleFactorChanged {
@@ -1793,7 +1983,7 @@ impl WinitWindowAdapter {
                         },
                     )?;
                     if let Some(physical) = self.physical_size_before_scale_factor.take() {
-                        inner_size_writer.clone().request_inner_size(physical).ok();
+                        surface_size_writer.clone().request_surface_size(physical).ok();
                     }
                     // TODO: otherwise send a resize event or try to keep the logical size the same.
                 }
@@ -1843,9 +2033,93 @@ impl WinitWindowAdapter {
                     phase: winit_touch_phase(*phase),
                 });
             }
-
-            WinitWindowEvent::AxisMotion { .. } => {
-                // Ignored, but happens often and is also ignored for the purpose of bundling CursorMoved.
+            // A native drag we started has finished. The core knows which drag is in flight, so
+            // we only report the negotiated action (`None` for a cancel).
+            WinitWindowEvent::OutgoingDragDropped { action, .. } => {
+                runtime_window.report_drag_finished(drag_and_drop::dnd_action_to_slint(*action));
+            }
+            WinitWindowEvent::OutgoingDragCanceled { .. } => {
+                runtime_window.report_drag_finished(corelib::items::DragAction::None);
+            }
+            // An incoming native drag (maybe from another app) entered or moved over the window.
+            // Fetch the data lazily, dispatch it to the DropAreas, and report which actions are
+            // valid so the OS shows the right cursor.
+            WinitWindowEvent::DragEntered { id, position } => {
+                // Fetch the payload. We can only tell whether a DropArea accepts it, and report
+                // the valid actions to the OS, once it arrives (in `DataTransferReceived` below).
+                for hint in [
+                    winit::data_transfer::TypeHint::Plaintext,
+                    winit::data_transfer::TypeHint::Image { extension_hint: None },
+                    winit::data_transfer::TypeHint::UriList,
+                ] {
+                    let _ = event_loop.fetch_data_transfer(*id, &hint);
+                }
+                if let Some(position) = position {
+                    self.cursor_pos
+                        .set(physical_position_to_slint(*position, runtime_window.scale_factor()));
+                }
+            }
+            WinitWindowEvent::DragPosition { id, position, proposed_action } => {
+                self.cursor_pos
+                    .set(physical_position_to_slint(*position, runtime_window.scale_factor()));
+                // Only evaluate once the payload has arrived, so `can-drop` sees the data.
+                if self.has_incoming_data(*id) {
+                    let proposed = drag_and_drop::proposed_action_or_copy(*proposed_action);
+                    self.dispatch_and_report_incoming(event_loop, runtime_window, *id, proposed);
+                }
+            }
+            WinitWindowEvent::DragDropped { id, proposed_action } => {
+                let proposed = drag_and_drop::proposed_action_or_copy(*proposed_action);
+                self.dispatch_incoming_drag(runtime_window, *id, proposed, true);
+                self.shared_backend_data.incoming_transfers.borrow_mut().remove(id);
+            }
+            WinitWindowEvent::DragLeft { id } => {
+                runtime_window.process_drag_event(corelib::input::BackendDragEvent::Leave);
+                self.shared_backend_data.incoming_transfers.borrow_mut().remove(id);
+            }
+            WinitWindowEvent::DataTransferReceived { id, value, .. } => {
+                // Every type fetched in `DragEntered` arrives in its own event and
+                // accumulates on the same transfer, so a drag offering several
+                // representations delivers them all. Dispatch on the value's type rather
+                // than probing each `try_as_*` accessor: those don't all check the type,
+                // e.g. on X11 `try_as_string` on a URI list returns the raw `file://` lines.
+                // The entry is only created once something decoded, so that a transfer
+                // carrying nothing stays absent.
+                #[cfg_attr(slint_nightly_test, allow(non_exhaustive_omitted_patterns))]
+                let received = {
+                    let mut transfers = self.shared_backend_data.incoming_transfers.borrow_mut();
+                    match value.type_().hint() {
+                        Some(winit::data_transfer::TypeHint::Plaintext) => {
+                            value.try_as_string().ok().map(|text| {
+                                transfers.entry(*id).or_default().set_plain_text(text.into())
+                            })
+                        }
+                        Some(winit::data_transfer::TypeHint::Image { extension_hint }) => value
+                            .try_as_bytes()
+                            .ok()
+                            .and_then(|bytes| {
+                                drag_and_drop::decode_dropped_image(&bytes, extension_hint)
+                            })
+                            .map(|image| transfers.entry(*id).or_default().set_image(image)),
+                        Some(winit::data_transfer::TypeHint::UriList) => value
+                            .try_as_uris()
+                            .ok()
+                            .and_then(|uris| drag_and_drop::dropped_file_paths(&uris))
+                            .map(|paths| transfers.entry(*id).or_default().set_file_paths(paths)),
+                        _ => None,
+                    }
+                    .is_some()
+                };
+                if received {
+                    // The payload is now available: evaluate the DropAreas at the current
+                    // position and report the valid actions to the OS.
+                    self.dispatch_and_report_incoming(
+                        event_loop,
+                        runtime_window,
+                        *id,
+                        corelib::items::DragAction::Copy,
+                    );
+                }
             }
             _ => {}
         }
@@ -1853,14 +2127,94 @@ impl WinitWindowAdapter {
         Ok(())
     }
 
+    /// Maps a winit touch to the small i32 finger id used by the core library, claiming a slot
+    /// when the touch starts and releasing it when it ends, then dispatches the touch event.
+    fn dispatch_touch_event(
+        &self,
+        touch: crate::touch_finger_id::TouchId,
+        position: LogicalPoint,
+        phase: TouchPhase,
+    ) {
+        let id = match phase {
+            TouchPhase::Started | TouchPhase::Moved => {
+                Some(self.touch_finger_ids.borrow_mut().id_for(touch))
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                self.touch_finger_ids.borrow_mut().take(touch)
+            }
+        };
+        if let Some(id) = id {
+            self.dispatch_internal_event(corelib::platform::InternalEvent::Touch {
+                id,
+                position,
+                phase,
+                event_time: None,
+                history: Default::default(),
+            });
+        }
+    }
+
+    /// Dispatch an incoming native drag as a `DragMove` (or `Drop`) to the item tree, using
+    /// the data accumulated for `id`, and return the action a `DropArea` negotiated.
+    fn dispatch_incoming_drag(
+        &self,
+        runtime_window: &WindowInner,
+        id: winit::data_transfer::DataTransferId,
+        proposed: corelib::items::DragAction,
+        is_drop: bool,
+    ) -> corelib::items::DragAction {
+        let data = self
+            .shared_backend_data
+            .incoming_transfers
+            .borrow()
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        let mut drop_event = corelib::items::DropEvent::default();
+        drop_event.data = data;
+        let cursor_pos = self.cursor_pos.get();
+        drop_event.position = corelib::api::LogicalPosition::new(cursor_pos.x, cursor_pos.y);
+        drop_event.proposed_action = proposed;
+        // The OS already negotiated the source's allowed actions, so let any DropArea choice
+        // through.
+        let allowed = corelib::items::AllowedDragActions { copy: true, move_: true, link: true };
+        let event = if is_drop {
+            corelib::input::BackendDragEvent::Drop { event: drop_event, allowed }
+        } else {
+            corelib::input::BackendDragEvent::Move { event: drop_event, allowed }
+        };
+        runtime_window.process_drag_event(event).unwrap_or(corelib::items::DragAction::None)
+    }
+
+    /// Dispatch a `DragMove` for an incoming drag and report the resulting valid actions to the
+    /// OS. Called once the payload has arrived, so `can-drop` sees the real data.
+    fn dispatch_and_report_incoming(
+        &self,
+        event_loop: &dyn ActiveEventLoop,
+        runtime_window: &WindowInner,
+        id: winit::data_transfer::DataTransferId,
+        proposed: corelib::items::DragAction,
+    ) {
+        let action = self.dispatch_incoming_drag(runtime_window, id, proposed, false);
+        let _ = event_loop
+            .set_valid_dnd_actions(id, drag_and_drop::slint_action_to_dnd(action).as_slice());
+    }
+
+    /// Whether the payload of the incoming drag `id` has arrived (via `DataTransferReceived`).
+    fn has_incoming_data(&self, id: winit::data_transfer::DataTransferId) -> bool {
+        self.shared_backend_data.incoming_transfers.borrow().contains_key(&id)
+    }
+
     /// Sets the cursor to a custom source, if there is a new one.
     fn maybe_set_custom_cursor(
         &self,
-        event_loop: &ActiveEventLoop,
-        winit_window: &winit::window::Window,
+        event_loop: &dyn ActiveEventLoop,
+        winit_window: &dyn winit::window::Window,
     ) {
-        if let Some(source) = self.custom_cursor_source.take() {
-            winit_window.set_cursor(event_loop.create_custom_cursor(source));
+        if let Some(source) = self.custom_cursor_source.take()
+            && let Ok(cursor) = event_loop.create_custom_cursor(source)
+        {
+            winit_window.set_cursor(cursor.into());
         }
     }
 
@@ -1923,16 +2277,25 @@ impl WinitWindowAdapter {
             // Pre-render the first frame before mapping the window to avoid a flash of
             // uninitialized VRAM on X11 (no background_pixmap). Skipped on Wayland, where
             // rendering before the initial configure makes the compositor mis-size the window.
+            #[cfg(not(target_os = "macos"))]
             if !self.has_presentable_frame.get() && !self.shared_backend_data.is_wayland {
                 let _ = self.draw();
-                #[cfg(target_os = "macos")]
-                if !self.has_presentable_frame.get() {
-                    *self.reveal_on_first_frame.borrow_mut() =
-                        crate::macos::RevealOnFirstFrame::new(&winit_window);
-                }
+            }
+            // Apple's software OpenGL renderer can write past the backing store of a window
+            // that isn't on screen yet, so macOS hides the window until its first frame instead.
+            #[cfg(target_os = "macos")]
+            if !self.has_presentable_frame.get() && self.reveal_on_first_frame.borrow().is_none() {
+                *self.reveal_on_first_frame.borrow_mut() =
+                    crate::macos::RevealOnFirstFrame::new(&*winit_window);
             }
 
             winit_window.set_visible(true);
+
+            // X11 window managers ignore a `_NET_WM_STATE` change for an unmapped window,
+            // which is where winit applies the level the window was created with.
+            if self.window_level.get() != winit::window::WindowLevel::Normal {
+                winit_window.set_window_level(self.window_level.get());
+            }
 
             // X11 and Windows discard what is drawn into a window that isn't mapped,
             // which the buffer age a software surface reports doesn't account for.
@@ -1973,13 +2336,18 @@ impl WinitWindowAdapter {
             #[cfg(muda)]
             self.context_menu.take();
 
+            // The parent is fixed when the window is created, so a window shown again without
+            // a parent has to be created again.
+            let had_parent_window = self.parent_window.take().is_some();
             // Wayland doesn't support hiding a window, only destroying it entirely.
-            if self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
-                use raw_window_handle::HasWindowHandle;
-                winit_window.window_handle().is_ok_and(|h| {
-                    matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
-                }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
-            }) {
+            if had_parent_window
+                || self.winit_window_or_none.borrow().as_window().is_some_and(|winit_window| {
+                    use raw_window_handle::HasWindowHandle;
+                    winit_window.window_handle().is_ok_and(|h| {
+                        matches!(h.as_raw(), raw_window_handle::RawWindowHandle::Wayland(..))
+                    }) || std::env::var_os("SLINT_DESTROY_WINDOW_ON_HIDE").is_some()
+                })
+            {
                 self.suspend()?;
                 // Note: Don't register the window in inactive_windows for re-creation later, as creating the window
                 // on wayland implies making it visible. Unfortunately, winit won't allow creating a window on wayland
@@ -2034,7 +2402,7 @@ impl WinitWindowAdapter {
 
     pub async fn async_winit_window(
         self_weak: Weak<Self>,
-    ) -> Result<Arc<winit::window::Window>, PlatformError> {
+    ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
         std::future::poll_fn(move |context| {
             let Some(self_) = self_weak.upgrade() else {
                 return std::task::Poll::Ready(Err(
@@ -2108,7 +2476,12 @@ impl WindowAdapter for WinitWindowAdapter {
                 window.set_outer_position(position_for_winit(winit_pos))
             }
             WinitWindowOrNone::None(attributes) => {
-                attributes.borrow_mut().position = Some(winit_pos);
+                let mut attributes = attributes.borrow_mut();
+                attributes.position = Some(winit_pos);
+                // winit places a window with a positioner by its anchor rect, not by `position`.
+                if let Some(positioner) = attributes.positioner.as_mut() {
+                    positioner.anchor_rect.0 = winit_pos;
+                }
             }
         }
     }
@@ -2129,7 +2502,7 @@ impl WindowAdapter for WinitWindowAdapter {
             && let WinitWindowOrNone::HasWindow { window, frame_throttle, .. } =
                 &*self.winit_window_or_none.borrow()
         {
-            frame_throttle.request_throttled_redraw(window);
+            frame_throttle.request_throttled_redraw(&**window);
         }
     }
 
@@ -2234,7 +2607,7 @@ impl WindowAdapter for WinitWindowAdapter {
             if m {
                 if winit_window_or_none.fullscreen().is_none() {
                     winit_window_or_none
-                        .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+                        .set_fullscreen(Some(winit::monitor::Fullscreen::Borderless(None)));
                 }
             } else {
                 winit_window_or_none.set_fullscreen(None);
@@ -2276,10 +2649,10 @@ impl WindowAdapter for WinitWindowAdapter {
         // the client-side rendering ends up passing a zero width/height to the renderer.
         let winit_min_inner =
             new_constraints.min.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
-        winit_window_or_none.set_min_inner_size(winit_min_inner, sf as f64);
+        winit_window_or_none.set_min_surface_size(winit_min_inner.map(Into::into));
         let winit_max_inner =
             new_constraints.max.map(logical_size_to_winit).map(filter_out_zero_width_or_height);
-        winit_window_or_none.set_max_inner_size(winit_max_inner, sf as f64);
+        winit_window_or_none.set_max_surface_size(winit_max_inner.map(Into::into));
 
         if !platform_dictates_window_size() {
             adjust_window_size_to_satisfy_constraints(self, winit_min_inner, winit_max_inner);
@@ -2287,15 +2660,15 @@ impl WindowAdapter for WinitWindowAdapter {
 
         // Auto-resize to the preferred size if users (SlintPad) requests it
         #[cfg(target_arch = "wasm32")]
-        if let Some(canvas) =
-            winit_window_or_none.as_window().and_then(|winit_window| winit_window.canvas())
-        {
-            if is_preferred_sized_canvas(&canvas) {
-                let pref = new_constraints.preferred;
-                if pref.width > 0 as Coord || pref.height > 0 as Coord {
-                    // TODO: don't ignore error, propagate to caller
-                    self.resize_window(logical_size_to_winit(pref).into()).ok();
-                };
+        if let Some(winit_window) = winit_window_or_none.as_window() {
+            if let Some(canvas) = winit_window.canvas() {
+                if is_preferred_sized_canvas(&canvas) {
+                    let pref = new_constraints.preferred;
+                    if pref.width > 0 as Coord || pref.height > 0 as Coord {
+                        // TODO: don't ignore error, propagate to caller
+                        self.resize_window(logical_size_to_winit(pref).into()).ok();
+                    };
+                }
             }
         }
     }
@@ -2306,45 +2679,123 @@ impl WindowAdapter for WinitWindowAdapter {
 }
 
 impl WindowAdapterInternal for WinitWindowAdapter {
+    fn show_with_options(
+        &self,
+        options: &corelib::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        if let Some(parent) = options.parent() {
+            let parent = parent
+                .internal(corelib::InternalToken)
+                .and_then(|internal| (internal as &dyn core::any::Any).downcast_ref::<Self>())
+                .ok_or(PlatformError::Unsupported)?;
+            // The parent is a window attribute, so an existing native window has to be created again.
+            self.suspend()?;
+            *self.parent_window.borrow_mut() = Some(parent.self_weak.clone());
+            // Slint applied the window properties before this call, to the destroyed window.
+            WindowInner::from_pub(self.window()).update_window_properties();
+        }
+        self.set_visibility(WindowVisibility::Shown)
+    }
+
     fn start_window_move(&self) {
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
             let _ = winit_window.drag_window();
         }
     }
 
+    fn start_drag(&self, request: &DragRequest) -> bool {
+        // winit's drag API lives on the `ActiveEventLoop`, only reachable inside the event
+        // handler. Build the transfer now and stash it; the handler hands it to winit.
+        let Some(winit_window) = self.winit_window() else {
+            return false;
+        };
+        // Without a payload another application could receive, fall back to the in-window drag.
+        let text = request.data().plain_text().ok().filter(|t| !t.is_empty()).map(String::from);
+        let image = drag_and_drop::drag_image_payload(request);
+        let uris = request.data().file_paths().ok().and_then(drag_and_drop::file_paths_to_uris);
+        if text.is_none() && image.is_none() && uris.is_none() {
+            return false;
+        }
+        let mut builder = winit::data_transfer::DataTransferSendBuilder::new(());
+        if let Some(text) = text {
+            builder.add_type(winit::data_transfer::TypeHint::Plaintext, move |_, _| {
+                Some(text.clone())
+            });
+        }
+        if let Some(image) = image {
+            builder.add_type(
+                winit::data_transfer::TypeHint::Image { extension_hint: Some("png") },
+                move |_, _| drag_and_drop::encode_png(&image),
+            );
+        }
+        if let Some(uris) = uris {
+            builder
+                .add_type(winit::data_transfer::TypeHint::UriList, move |_, _| Some(uris.clone()));
+        }
+        let data = builder.build();
+        let allowed = request.allowed_actions();
+        let mut actions = Vec::new();
+        if allowed.move_ {
+            actions.push(winit::event_loop::DndAction::Move);
+        }
+        if allowed.copy {
+            actions.push(winit::event_loop::DndAction::Copy);
+        }
+        if allowed.link {
+            actions.push(winit::event_loop::DndAction::Link);
+        }
+        let drag_image = request.drag_image();
+        let image_size = drag_image.size();
+        let icon = icon_to_winit(
+            drag_image.clone(),
+            euclid::Size2D::new(image_size.width as Coord, image_size.height as Coord),
+        )
+        .map(|icon| winit::event_loop::DragIcon {
+            icon,
+            // Slint's `drag-image-offset` is the point of the image under the cursor; winit's
+            // offset is the image's top-left relative to the cursor.
+            offset_x: -request.drag_image_offset().x,
+            offset_y: -request.drag_image_offset().y,
+        });
+        *self.shared_backend_data.pending_drag.borrow_mut() =
+            Some(PendingNativeDrag { window_id: winit_window.id(), data, actions, icon });
+        true
+    }
+
     fn set_mouse_cursor(&self, cursor: MouseCursorInner) -> MouseCursorHandling {
+        use winit::cursor::CursorIcon;
         let winit_cursor = match &cursor {
             MouseCursorInner::BuiltIn(cursor) => Some(match cursor {
-                BuiltInMouseCursor::Default => winit::window::CursorIcon::Default,
-                BuiltInMouseCursor::None => winit::window::CursorIcon::Default,
-                BuiltInMouseCursor::Help => winit::window::CursorIcon::Help,
-                BuiltInMouseCursor::Pointer => winit::window::CursorIcon::Pointer,
-                BuiltInMouseCursor::Progress => winit::window::CursorIcon::Progress,
-                BuiltInMouseCursor::Wait => winit::window::CursorIcon::Wait,
-                BuiltInMouseCursor::Crosshair => winit::window::CursorIcon::Crosshair,
-                BuiltInMouseCursor::Text => winit::window::CursorIcon::Text,
-                BuiltInMouseCursor::Alias => winit::window::CursorIcon::Alias,
-                BuiltInMouseCursor::Copy => winit::window::CursorIcon::Copy,
-                BuiltInMouseCursor::Move => winit::window::CursorIcon::Move,
-                BuiltInMouseCursor::NoDrop => winit::window::CursorIcon::NoDrop,
-                BuiltInMouseCursor::NotAllowed => winit::window::CursorIcon::NotAllowed,
-                BuiltInMouseCursor::Grab => winit::window::CursorIcon::Grab,
-                BuiltInMouseCursor::Grabbing => winit::window::CursorIcon::Grabbing,
-                BuiltInMouseCursor::ColResize => winit::window::CursorIcon::ColResize,
-                BuiltInMouseCursor::RowResize => winit::window::CursorIcon::RowResize,
-                BuiltInMouseCursor::NResize => winit::window::CursorIcon::NResize,
-                BuiltInMouseCursor::EResize => winit::window::CursorIcon::EResize,
-                BuiltInMouseCursor::SResize => winit::window::CursorIcon::SResize,
-                BuiltInMouseCursor::WResize => winit::window::CursorIcon::WResize,
-                BuiltInMouseCursor::NeResize => winit::window::CursorIcon::NeResize,
-                BuiltInMouseCursor::NwResize => winit::window::CursorIcon::NwResize,
-                BuiltInMouseCursor::SeResize => winit::window::CursorIcon::SeResize,
-                BuiltInMouseCursor::SwResize => winit::window::CursorIcon::SwResize,
-                BuiltInMouseCursor::EwResize => winit::window::CursorIcon::EwResize,
-                BuiltInMouseCursor::NsResize => winit::window::CursorIcon::NsResize,
-                BuiltInMouseCursor::NeswResize => winit::window::CursorIcon::NeswResize,
-                BuiltInMouseCursor::NwseResize => winit::window::CursorIcon::NwseResize,
-                _ => winit::window::CursorIcon::Default,
+                BuiltInMouseCursor::Default => CursorIcon::Default,
+                BuiltInMouseCursor::None => CursorIcon::Default,
+                BuiltInMouseCursor::Help => CursorIcon::Help,
+                BuiltInMouseCursor::Pointer => CursorIcon::Pointer,
+                BuiltInMouseCursor::Progress => CursorIcon::Progress,
+                BuiltInMouseCursor::Wait => CursorIcon::Wait,
+                BuiltInMouseCursor::Crosshair => CursorIcon::Crosshair,
+                BuiltInMouseCursor::Text => CursorIcon::Text,
+                BuiltInMouseCursor::Alias => CursorIcon::Alias,
+                BuiltInMouseCursor::Copy => CursorIcon::Copy,
+                BuiltInMouseCursor::Move => CursorIcon::Move,
+                BuiltInMouseCursor::NoDrop => CursorIcon::NoDrop,
+                BuiltInMouseCursor::NotAllowed => CursorIcon::NotAllowed,
+                BuiltInMouseCursor::Grab => CursorIcon::Grab,
+                BuiltInMouseCursor::Grabbing => CursorIcon::Grabbing,
+                BuiltInMouseCursor::ColResize => CursorIcon::ColResize,
+                BuiltInMouseCursor::RowResize => CursorIcon::RowResize,
+                BuiltInMouseCursor::NResize => CursorIcon::NResize,
+                BuiltInMouseCursor::EResize => CursorIcon::EResize,
+                BuiltInMouseCursor::SResize => CursorIcon::SResize,
+                BuiltInMouseCursor::WResize => CursorIcon::WResize,
+                BuiltInMouseCursor::NeResize => CursorIcon::NeResize,
+                BuiltInMouseCursor::NwResize => CursorIcon::NwResize,
+                BuiltInMouseCursor::SeResize => CursorIcon::SeResize,
+                BuiltInMouseCursor::SwResize => CursorIcon::SwResize,
+                BuiltInMouseCursor::EwResize => CursorIcon::EwResize,
+                BuiltInMouseCursor::NsResize => CursorIcon::NsResize,
+                BuiltInMouseCursor::NeswResize => CursorIcon::NeswResize,
+                BuiltInMouseCursor::NwseResize => CursorIcon::NwseResize,
+                _ => CursorIcon::Default,
             }),
             MouseCursorInner::CustomMouseCursor { image, hotspot_x, hotspot_y } => {
                 // Render scalable sources (SVG) at the display resolution so the cursor stays crisp.
@@ -2359,8 +2810,8 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                 {
                     let (width, height) = (rgba8.width(), rgba8.height());
                     // winit rejects a hotspot that lies outside the image, so clamp it inside.
-                    let source = CustomCursor::from_rgba(
-                        rgba8.as_bytes(),
+                    let source = CustomCursorSource::from_rgba(
+                        rgba8.as_bytes().to_vec(),
                         width as u16,
                         height as u16,
                         scaled_hotspot(*hotspot_x, source_size.width, width) as u16,
@@ -2379,7 +2830,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                 .set_cursor_visible(cursor != MouseCursorInner::BuiltIn(BuiltInMouseCursor::None));
 
             if let Some(cursor) = winit_cursor {
-                winit_window.set_cursor(cursor);
+                winit_window.set_cursor(cursor.into());
             }
         }
         MouseCursorHandling::Platform
@@ -2388,37 +2839,71 @@ impl WindowAdapterInternal for WinitWindowAdapter {
     fn input_method_request(&self, request: corelib::window::InputMethodRequest) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
-            let props = match &request {
+            let ime_data = |props: &corelib::window::InputMethodProperties| {
+                winit::window::ImeRequestData::default()
+                    .with_hint_and_purpose(
+                        winit::window::ImeHint::NONE,
+                        match props.input_type {
+                            corelib::items::InputType::Password => {
+                                winit::window::ImePurpose::Password
+                            }
+                            corelib::items::InputType::Text
+                            | corelib::items::InputType::Number
+                            | corelib::items::InputType::Decimal
+                            | corelib::items::InputType::Search
+                            | _ => winit::window::ImePurpose::Normal,
+                        },
+                    )
+                    .with_cursor_area(
+                        position_for_winit(
+                            winit::dpi::LogicalPosition::new(
+                                props.cursor_rect_origin.x,
+                                props.cursor_rect_origin.y,
+                            )
+                            .into(),
+                        ),
+                        size_for_winit(logical_size_to_winit(props.cursor_rect_size).into()),
+                    )
+            };
+            match &request {
                 corelib::window::InputMethodRequest::Enable(props) => {
-                    winit_window.set_ime_allowed(true);
-                    props
+                    if self.ime_composing.take() {
+                        // winit has no other way to end a composition.
+                        let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                    }
+                    let enable = winit::window::ImeEnableRequest::new(
+                        winit::window::ImeCapabilities::new()
+                            .with_hint_and_purpose()
+                            .with_cursor_area(),
+                        ime_data(props),
+                    )
+                    .expect("capabilities must match ImeRequestData fields");
+                    if let Err(winit::window::ImeRequestError::AlreadyEnabled) =
+                        winit_window.request_ime_update(winit::window::ImeRequest::Enable(enable))
+                    {
+                        let _ = winit_window
+                            .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
+                    }
                 }
                 corelib::window::InputMethodRequest::Disable => {
-                    return winit_window.set_ime_allowed(false);
+                    self.ime_composing.set(false);
+                    let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
                 }
-                corelib::window::InputMethodRequest::Update(props) => props,
-                _ => return,
-            };
-            winit_window.set_ime_purpose(match props.input_type {
-                corelib::items::InputType::Password => winit::window::ImePurpose::Password,
-                corelib::items::InputType::Text
-                | corelib::items::InputType::Number
-                | corelib::items::InputType::Decimal
-                | corelib::items::InputType::Search
-                | _ => winit::window::ImePurpose::Normal,
-            });
-            winit_window.set_ime_cursor_area(
-                position_for_winit(position_to_winit(&props.cursor_rect_origin.into())),
-                size_for_winit(window_size_to_winit(&props.cursor_rect_size.into())),
-            );
+                corelib::window::InputMethodRequest::Update(props) => {
+                    let _ = winit_window
+                        .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
+                }
+                _ => {}
+            }
         }
 
         #[cfg(target_arch = "wasm32")]
         match request {
             corelib::window::InputMethodRequest::Enable(..) => {
                 let mut vkh = self.virtual_keyboard_helper.borrow_mut();
-                let Some(canvas) =
-                    self.winit_window().and_then(|winit_window| winit_window.canvas())
+                let Some(canvas) = self
+                    .winit_window()
+                    .and_then(|winit_window| winit_window.canvas().map(|c| (*c).clone()))
                 else {
                     return;
                 };
@@ -2455,13 +2940,87 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         {
             // On Windows, we must destroy the muda menu before re-creating a new one
             drop(muda_adapter.borrow_mut().take());
+            let winit_window = self.winit_window().unwrap();
             muda_adapter.replace(Some(crate::muda::MudaAdapter::setup(
                 &menubar,
-                &self.winit_window().unwrap(),
-                self.event_loop_proxy.clone(),
+                &*winit_window,
+                &self.shared_backend_data.event_loop_proxy,
+                &self.shared_backend_data.event_queue,
                 self.self_weak.clone(),
             )));
         }
+    }
+
+    fn create_child_window_adapter(
+        &self,
+        window_kind: WindowKind,
+    ) -> Option<Rc<dyn WindowAdapter>> {
+        if !self.support_native_popup.get() {
+            return None;
+        }
+
+        if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
+            use crate::winit::window::WindowType;
+            use raw_window_handle::HasWindowHandle;
+
+            let mut window_attributes = WindowAttributes::default()
+                .with_title("child window")
+                .with_decorations(false)
+                .with_transparent(true)
+                .with_visible(true)
+                .with_active(window_kind != WindowKind::ToolTip)
+                .with_window_type(WindowType::Popup)
+                // winit's default positioner centers the popup on its position.
+                .with_positioner(WindowPositioner::new(
+                    winit::window::WindowAnchor::TopLeft,
+                    (
+                        winit::dpi::LogicalPosition::new(0., 0.).into(),
+                        winit::dpi::LogicalSize::new(1., 1.).into(),
+                    ),
+                    winit::dpi::LogicalPosition::new(0., 0.).into(),
+                    winit::window::WindowGravity::BottomRight,
+                    winit::window::WindowConstraintAdjustment::SLIDE_X
+                        | winit::window::WindowConstraintAdjustment::SLIDE_Y,
+                ));
+
+            if let Ok(parent) = winit_window.window_handle() {
+                window_attributes =
+                    unsafe { window_attributes.with_parent_window(Some(parent.as_raw())) };
+
+                if let Ok(adapter) = crate::create_renderer(&self.shared_backend_data).map_or_else(
+                    |e| {
+                        crate::try_create_window_with_fallback_renderer(
+                            &self.shared_backend_data.clone(),
+                            window_attributes.clone(),
+                            #[cfg(all(muda, target_os = "macos"))]
+                            self.muda_enable_default_menu_bar,
+                        )
+                        .ok_or_else(|| {
+                            format!("Winit backend failed to find a suitable renderer: {e}")
+                        })
+                    },
+                    |renderer| {
+                        Ok(WinitWindowAdapter::new(
+                            self.shared_backend_data.clone(),
+                            renderer,
+                            window_attributes.clone(),
+                            #[cfg(all(muda, target_os = "macos"))]
+                            self.muda_enable_default_menu_bar,
+                        ))
+                    },
+                ) {
+                    adapter.support_native_popup.set(self.support_native_popup.get());
+                    // Add to inactive_windows so that it gets shown in the next event loop round
+                    self.shared_backend_data
+                        .inactive_windows
+                        .borrow_mut()
+                        .push(Rc::downgrade(&adapter));
+
+                    return Some(adapter as _);
+                }
+            }
+        }
+        None
     }
 
     #[cfg(muda)]
@@ -2482,13 +3041,16 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         {
             // On Windows, we must destroy the muda menu before re-creating a new one
             drop(context_menu_muda_adapter.borrow_mut().take());
+            let winit_window = self.winit_window().unwrap();
             if let Some(new_adapter) = crate::muda::MudaAdapter::show_context_menu(
                 self.context_menu.borrow().as_ref().unwrap(),
-                &self.winit_window().unwrap(),
+                &*winit_window,
                 position,
-                self.event_loop_proxy.clone(),
+                &self.shared_backend_data.event_loop_proxy,
+                &self.shared_backend_data.event_queue,
             ) {
                 context_menu_muda_adapter.replace(Some(new_adapter));
+                self.release_buttons_consumed_by_native_menu();
                 return true;
             }
         }
@@ -2531,22 +3093,20 @@ impl WindowAdapterInternal for WinitWindowAdapter {
     fn window_handle_06_rc(
         &self,
     ) -> Result<Arc<dyn raw_window_handle::HasWindowHandle>, raw_window_handle::HandleError> {
-        Ok(self
-            .winit_window_or_none
+        self.winit_window_or_none
             .borrow()
             .as_window()
-            .ok_or(raw_window_handle::HandleError::Unavailable)?)
+            .map_or(Err(raw_window_handle::HandleError::Unavailable), |window| Ok(Arc::new(window)))
     }
 
     #[cfg(feature = "raw-window-handle-06")]
     fn display_handle_06_rc(
         &self,
     ) -> Result<Arc<dyn raw_window_handle::HasDisplayHandle>, raw_window_handle::HandleError> {
-        Ok(self
-            .winit_window_or_none
+        self.winit_window_or_none
             .borrow()
             .as_window()
-            .ok_or(raw_window_handle::HandleError::Unavailable)?)
+            .map_or(Err(raw_window_handle::HandleError::Unavailable), |window| Ok(Arc::new(window)))
     }
 
     fn bring_to_front(&self) -> Result<(), PlatformError> {
@@ -2562,21 +3122,14 @@ impl WindowAdapterInternal for WinitWindowAdapter {
         self.winit_window_or_none
             .borrow()
             .as_window()
-            .and_then(|window| {
-                let outer_position = window.outer_position().ok()?;
-                let inner_position = window.inner_position().ok()?;
-                let outer_size = window.outer_size();
-                let inner_size = window.inner_size();
-                Some(i_slint_core::lengths::PhysicalEdges::new(
-                    inner_position.y - outer_position.y,
-                    outer_size.height as i32
-                        - (inner_size.height as i32)
-                        - (inner_position.y - outer_position.y),
-                    inner_position.x - outer_position.x,
-                    outer_size.width as i32
-                        - (inner_size.width as i32)
-                        - (inner_position.x - outer_position.x),
-                ))
+            .map(|window| {
+                let insets = window.safe_area();
+                i_slint_core::lengths::PhysicalEdges::new(
+                    insets.top as i32,
+                    insets.bottom as i32,
+                    insets.left as i32,
+                    insets.right as i32,
+                )
             })
             .unwrap_or_default()
     }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore slintpath
 use std::error::Error;
@@ -86,6 +86,9 @@ pub fn test(testcase: &test_driver_lib::TestCase) -> Result<(), Box<dyn Error>> 
         })
         .collect::<Vec<_>>();
     for x in test_driver_lib::extract_test_functions(&source).filter(|x| x.language_id == "js") {
+        if let Some(name) = x.name {
+            writeln!(main_js, "console.error(\"test block: {name}\");")?;
+        }
         write!(main_js, "{{\n    {}\n}}\n", x.source.replace("\n", "\n    "))?;
     }
 

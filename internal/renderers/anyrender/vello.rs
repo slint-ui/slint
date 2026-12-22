@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! [`SlintWindowRenderer`] implementation rendering through [`vello`] on WGPU.
 //!
@@ -15,7 +15,7 @@
 //! [`suspend_window`](AnyrenderSlintRenderer::suspend_window) to attach it to
 //! a window from the windowing backend's event handling.
 
-// cSpell: ignore blitted blitter blitters msaa readback Texel unpadded unpremultiplied winsys
+// cSpell: ignore blitted blitter blitters msaa readback Texel unpadded winsys
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -310,6 +310,7 @@ impl VelloWindowRenderer {
         if state.surface_config.alpha_mode != mode {
             state.surface_config.alpha_mode = mode;
             state.surface.configure(&state.device, &state.surface_config);
+            state.blitter = surface_blitter(&state.device, &state.surface_config);
         }
     }
 
@@ -337,8 +338,8 @@ impl VelloWindowRenderer {
         // Prefer FIFO modes over possible Mailbox setting for frame pacing and better energy efficiency.
         surface_config.present_mode = wgpu::PresentMode::AutoVsync;
 
-        // The blit is a plain copy, so prefer a surface format matching the
-        // texture vello renders into.
+        // Prefer a surface format matching the texture vello renders into, so
+        // the blit doesn't need to convert.
         surface_config.format = capabilities
             .formats
             .iter()
@@ -380,7 +381,7 @@ impl VelloWindowRenderer {
                 adapter_info.backend, adapter_info.name
             ),
             target: TargetTexture::new(&device, width.max(1), height.max(1)),
-            blitter: wgpu::util::TextureBlitter::new(&device, surface_config.format),
+            blitter: surface_blitter(&device, &surface_config),
             instance,
             device,
             queue,
@@ -391,6 +392,34 @@ impl VelloWindowRenderer {
             texture_imports: Default::default(),
         })
     }
+}
+
+/// vello writes straight alpha, so for a surface that composites premultiplied
+/// alpha the blit multiplies the color by alpha through the blend state.
+fn surface_blitter(
+    device: &wgpu::Device,
+    surface_config: &wgpu::SurfaceConfiguration,
+) -> wgpu::util::TextureBlitter {
+    let mut builder = wgpu::util::TextureBlitterBuilder::new(device, surface_config.format);
+    // wgpu 30 reports a translucent CAMetalLayer as `PostMultiplied`, but Core
+    // Animation composites premultiplied alpha. Remove the `PostMultiplied` arm
+    // with the move to wgpu 31, which reports it as `PreMultiplied`.
+    let premultiplied = match surface_config.alpha_mode {
+        wgpu::CompositeAlphaMode::PreMultiplied => true,
+        wgpu::CompositeAlphaMode::PostMultiplied => cfg!(target_vendor = "apple"),
+        _ => false,
+    };
+    if premultiplied {
+        builder = builder.blend_state(wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::SrcAlpha,
+                dst_factor: wgpu::BlendFactor::Zero,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::REPLACE,
+        });
+    }
+    builder.build()
 }
 
 /// Record the scene through `draw` and rasterize it into `target_view`.
@@ -727,22 +756,7 @@ impl SlintWindowRenderer for VelloWindowRenderer {
         drop(mapped);
         readback_buffer.unmap();
 
-        unpremultiply_rgba(pixels.make_mut_bytes());
         Ok(pixels)
-    }
-}
-
-/// vello renders with premultiplied alpha, while [`SharedPixelBuffer`] of
-/// [`Rgba8Pixel`] is unpremultiplied.
-fn unpremultiply_rgba(buffer: &mut [u8]) {
-    for pixel in buffer.as_chunks_mut::<4>().0 {
-        let alpha = pixel[3];
-        if alpha == 0 || alpha == u8::MAX {
-            continue;
-        }
-        for channel in &mut pixel[..3] {
-            *channel = ((*channel as u32 * 255 + alpha as u32 / 2) / alpha as u32).min(255) as u8;
-        }
     }
 }
 

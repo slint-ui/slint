@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Lowering of the `Dialog` element.
 
@@ -28,6 +28,7 @@ pub fn lower_dialog_layout(
         geometry: LayoutGeometry::new(dialog_element),
         dialog_button_roles: None,
         uses_auto: true,
+        column_count: None,
     };
     let metrics = &style_metrics.root_element;
     grid.geometry

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 export component SuperSimple {
     property <int> ok1: clamp(42, 42, 42);
@@ -18,7 +18,8 @@ export component SuperSimple {
     property <string> c: clamp("a", "b", "c");
 //                             > <error{Invalid argument type}
     property <float> d: clamp(42, 42 - 1, 42 + 1) + max(1px , 2phx);
-//                      >                        <error{Cannot convert float to length. Use an unit, or multiply by 1px to convert explicitly}
+//                      >                        <error{Cannot convert float to length}
+//                      help{Use a unit, or multiply by 1px to convert explicitly}
     property <float> e: clamp(42.0, 23.0, 84.0, 32.0);
 //                      >   <error{`clamp` needs three values: the `value` to clamp, the `minimum` and the `maximum`}
 

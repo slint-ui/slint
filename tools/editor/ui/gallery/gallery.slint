@@ -1,12 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Button, ScrollView, Palette } from "std-widgets.slint";
 import { EditorWindow } from "../app-state.slint";
 import { Properties } from "../properties.slint";
 import { Colors, Typography } from "../style.slint";
 import { Api, EditorSurfaceMode } from "../api.slint";
-import "../assets/Inter-VariableFont.ttf";
 import { MutedLabel } from "../components/index.slint";
 import { FillSession, InspectorFillPicker } from "../views/color-picker/index.slint";
 import { ElementPalette } from "../views/left-pane/index.slint";
@@ -20,7 +19,7 @@ export { GalleryPage } from "state.slint";
 export { ElementKind, ElementLibraryEntry, ElementLibraryGroup, ElementLibrarySection } from "../api.slint";
 export {
     BrushKind, ColorFieldData, ColorFieldEdit, ColorFieldMode, ColorValueData,
-    FillData, GradientStop, GradientStopOrder, LinearGradientAxis, PropertyValue, PropertyValueKind,
+    FillData, GradientStop, GradientStopOrder, LinearGradientAxis, PropertyValue, PropertyValueType,
 } from "../properties.slint";
 
 export component GalleryWindow inherits Window {

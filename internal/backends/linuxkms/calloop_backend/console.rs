@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore CLOEXEC errno evdev fbcon GETSTATE KDGKBMODE KDSETMODE KDSKBMODE logind NOCTTY seatd TCFLSH TCIFLUSH
 // cSpell: ignore acqsig EBUSY frsig relsig SETMODE sigaction SETMASK syscalls waitpid waitv
