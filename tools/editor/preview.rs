@@ -337,6 +337,10 @@ impl PreviewState {
         self.current_previewed_component.clone()
     }
 
+    fn previewed_document(&self) -> Option<Url> {
+        self.current_previewed_component.as_ref().map(|component| component.url.clone())
+    }
+
     pub fn set_current_component(&mut self, component: PreviewComponent) {
         if self.current_previewed_component.as_ref().is_none_or(|current| {
             current.url != component.url
@@ -1053,8 +1057,11 @@ fn test_code_binding(
         return false;
     };
 
-    workspace_edit::compiles(&document_cache, &edit, workspace_edit::previewed_document().as_ref())
-        != CompilationResult::ChangeFails
+    workspace_edit::compiles(
+        &document_cache,
+        &edit,
+        PREVIEW_STATE.with_borrow(PreviewState::previewed_document).as_ref(),
+    ) != CompilationResult::ChangeFails
 }
 
 fn set_code_binding(
@@ -1324,7 +1331,7 @@ fn canvas_drop_target(
     };
     Some(drop_location::CanvasDrop {
         root: location,
-        previewed: workspace_edit::previewed_document()?,
+        previewed: PREVIEW_STATE.with_borrow(PreviewState::previewed_document)?,
         position,
         bounds,
     })
@@ -1692,7 +1699,7 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
     if workspace_edit::compiles(
         &document_cache,
         &edit,
-        workspace_edit::previewed_document().as_ref(),
+        PREVIEW_STATE.with_borrow(PreviewState::previewed_document).as_ref(),
     ) != CompilationResult::ChangeCompiles
     {
         return;

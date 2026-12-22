@@ -70,7 +70,7 @@ pub(super) fn send_with_post_edit(
     let Some(document_cache) = document_cache() else {
         return false;
     };
-    let previewed = previewed_document();
+    let previewed = PREVIEW_STATE.with_borrow(PreviewState::previewed_document);
     let Some(PreparedEdit { fingerprints, edited_text }) =
         PREVIEW_STATE.with_borrow(|state| prepare(&document_cache, &state.source_code, &edit))
     else {
@@ -100,7 +100,7 @@ pub(super) fn send_with_post_edit(
         } else if post_edit.callback.is_some() || post_edit.component_to_show.is_some() {
             tracing::warn!(
                 %label,
-                preview = ?preview_state.current_component().map(|c| c.url),
+                preview = ?previewed,
                 ?documents,
                 "Skipping post-edit actions because the edit doesn't touch the previewed file"
             );
@@ -162,10 +162,6 @@ pub(super) fn compiles(
         return CompilationResult::ChangeFails;
     };
     edited_text_compiles(document_cache, result, previewed)
-}
-
-pub(super) fn previewed_document() -> Option<Url> {
-    PREVIEW_STATE.with_borrow(|state| state.current_component().map(|component| component.url))
 }
 
 fn source_text(

@@ -526,7 +526,9 @@ fn can_drop(
                 workspace_edit::compiles(
                     &document_cache,
                     &edit,
-                    workspace_edit::previewed_document().as_ref(),
+                    super::PREVIEW_STATE
+                        .with_borrow(super::PreviewState::previewed_document)
+                        .as_ref(),
                 ) == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
