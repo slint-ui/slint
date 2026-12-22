@@ -357,6 +357,29 @@ pub mod ffi {
             Err(_) => false,
         }
     }
+
+    #[cfg(feature = "std")]
+    #[unsafe(no_mangle)]
+    /// Parse markdown into styled text, and load its images from under `base_dir`.
+    /// Returns true on success. On failure, `out` keeps its value.
+    pub extern "C" fn slint_styled_text_from_markdown_with_images(
+        markdown: crate::slice::Slice<u8>,
+        base_dir: crate::slice::Slice<u8>,
+        out: &mut StyledText,
+    ) -> bool {
+        // A lossy conversion could name another directory. An empty path names none.
+        let base_dir = core::str::from_utf8(base_dir.as_slice()).unwrap_or_default();
+        match StyledText::from_markdown_with_images(
+            &String::from_utf8_lossy(markdown.as_slice()),
+            std::path::Path::new(base_dir),
+        ) {
+            Ok(styled) => {
+                *out = styled;
+                true
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 pub fn parse_markdown(
