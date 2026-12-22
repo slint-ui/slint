@@ -432,6 +432,7 @@ jobs:
             QT_QPA_PLATFORM: offscreen
             SLINT_EMIT_DEBUG_INFO: 1
         strategy:
+            fail-fast: false
             matrix:
                 include: ${{ fromJSON((inputs.full || contains(fromJSON(inputs.changes), 'api_cpp'))
                     && '[{"os":"blacksmith-4vcpu-windows-2025","rust_version":"nightly"},{"os":"blacksmith-6vcpu-macos-15","rust_version":"1.96"},{"os":"blacksmith-4vcpu-ubuntu-2204","rust_version":"stable"}]'
@@ -448,6 +449,7 @@ jobs:
               with:
                   version: 6.5.1
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             # Corrosion runs cargo with a target directory inside the CMake build tree,
             # named after the hash of the manifest path that api/cpp/CMakeLists.txt passes,
             # below the platform and configuration with the Visual Studio generator.
@@ -540,6 +542,7 @@ jobs:
               with:
                   version: 6.5.1
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             - uses: actions/download-artifact@v8
               with:
                   name: cpp_bin-Linux

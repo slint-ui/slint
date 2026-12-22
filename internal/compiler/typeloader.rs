@@ -511,6 +511,13 @@ impl Snapshotter {
         .expect("Must be able to upgrade here")
     }
 
+    pub(crate) fn use_element_weak(
+        &self,
+        element: &object_tree::ElementWeak,
+    ) -> object_tree::ElementWeak {
+        element.upgrade().map_or_else(Weak::default, |el| Rc::downgrade(&self.use_element(&el)))
+    }
+
     fn snapshot_element(
         &mut self,
         element: &object_tree::ElementRc,
@@ -564,7 +571,7 @@ impl Snapshotter {
             .iter()
             .map(|s| object_tree::State {
                 id: s.id.clone(),
-                condition: s.condition.clone(),
+                condition: s.condition.as_ref().map(|c| self.snapshot_expression(c)),
                 property_changes: s
                     .property_changes
                     .iter()
@@ -631,7 +638,14 @@ impl Snapshotter {
             elem.layout_info_prop.as_ref().map(|(n1, n2)| (n1.snapshot(self), n2.snapshot(self)));
         target_element.property_analysis = RefCell::new(elem.property_analysis.borrow().clone());
 
-        target_element.change_callbacks = elem.change_callbacks.clone();
+        target_element.change_callbacks = elem
+            .change_callbacks
+            .iter()
+            .map(|(k, v)| {
+                let exprs = v.borrow().iter().map(|e| self.snapshot_expression(e)).collect();
+                (k.clone(), RefCell::new(exprs))
+            })
+            .collect();
         target_element.child_of_layout = elem.child_of_layout;
         target_element.child_of_flexbox = elem.child_of_flexbox;
         target_element.default_fill_parent = elem.default_fill_parent;
@@ -696,7 +710,7 @@ impl Snapshotter {
                         repeated_element,
                         field_access,
                     } => crate::expression_tree::TwoWayBinding::ModelData {
-                        repeated_element: repeated_element.clone(),
+                        repeated_element: self.use_element_weak(repeated_element),
                         field_access: field_access.clone(),
                     },
                 })
@@ -832,26 +846,14 @@ impl Snapshotter {
         match expr {
             Expression::PropertyReference(nr) => Expression::PropertyReference(nr.snapshot(self)),
             Expression::ElementReference(el) => {
-                Expression::ElementReference(if let Some(el) = el.upgrade() {
-                    Rc::downgrade(&el)
-                } else {
-                    Weak::default()
-                })
+                Expression::ElementReference(self.use_element_weak(el))
             }
-            Expression::RepeaterIndexReference { element } => Expression::RepeaterIndexReference {
-                element: if let Some(el) = element.upgrade() {
-                    Rc::downgrade(&el)
-                } else {
-                    Weak::default()
-                },
-            },
-            Expression::RepeaterModelReference { element } => Expression::RepeaterModelReference {
-                element: if let Some(el) = element.upgrade() {
-                    Rc::downgrade(&el)
-                } else {
-                    Weak::default()
-                },
-            },
+            Expression::RepeaterIndexReference { element } => {
+                Expression::RepeaterIndexReference { element: self.use_element_weak(element) }
+            }
+            Expression::RepeaterModelReference { element } => {
+                Expression::RepeaterModelReference { element: self.use_element_weak(element) }
+            }
             Expression::StoreLocalVariable { name, value } => Expression::StoreLocalVariable {
                 name: name.clone(),
                 value: Box::new(self.snapshot_expression(value)),
@@ -1035,6 +1037,24 @@ impl Snapshotter {
                 rhs: Box::new(self.snapshot_expression(rhs)),
                 op: *op,
             },
+            Expression::SlotCollectionMetadata(nr) => {
+                Expression::SlotCollectionMetadata(nr.snapshot(self))
+            }
+            Expression::MouseCursor(cursor) => {
+                use crate::expression_types::MouseCursorInner;
+                Expression::MouseCursor(match cursor {
+                    MouseCursorInner::BuiltIn(e) => {
+                        MouseCursorInner::BuiltIn(Box::new(self.snapshot_expression(e)))
+                    }
+                    MouseCursorInner::CustomMouseCursor { image, hotspot_x, hotspot_y } => {
+                        MouseCursorInner::CustomMouseCursor {
+                            image: Box::new(self.snapshot_expression(image)),
+                            hotspot_x: Box::new(self.snapshot_expression(hotspot_x)),
+                            hotspot_y: Box::new(self.snapshot_expression(hotspot_y)),
+                        }
+                    }
+                })
+            }
             _ => expr.clone(),
         }
     }
@@ -4201,6 +4221,49 @@ fn test_snapshotting_typed_slot_implementations() {
         ),
     );
     assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+}
+
+#[test]
+fn test_snapshotting_popup_with_children() {
+    let mut config = crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    config.inline_all_elements = false;
+    let mut type_loader = TypeLoader::new(config.clone(), &mut BuildDiagnostics::default());
+    let library_path = SourcePath::new("/tmp/popup-children-library.slint");
+    let mut diag = BuildDiagnostics::default();
+    crate::poll_ready(
+        type_loader.load_file(
+            &library_path,
+            r#"
+        export component Menu {
+            popup := PopupWindow { VerticalLayout { @children } }
+            TouchArea { clicked => { popup.show(); } }
+        }
+        "#
+            .into(),
+            false,
+            &mut diag,
+        ),
+    );
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+
+    let mut copy = snapshot(&type_loader).unwrap();
+    drop(type_loader);
+    let application_path = SourcePath::new("/tmp/popup-children-application.slint");
+    crate::poll_ready(
+        copy.load_root_file(
+            &application_path,
+            r#"
+        import { Menu } from "popup-children-library.slint";
+        export component Host inherits Window { Menu { Text { text: "x"; } } }
+        "#
+            .into(),
+            false,
+            &mut diag,
+        ),
+    );
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+    let doc = copy.get_document(&application_path).unwrap();
+    crate::llr::lower_to_item_tree::lower_to_item_tree(doc, &config);
 }
 
 #[test]

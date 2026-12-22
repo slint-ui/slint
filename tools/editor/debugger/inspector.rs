@@ -148,7 +148,6 @@ impl Inspector {
                 handle,
                 ..
             }) => {
-                self.set_inspecting(false);
                 if self.visible {
                     self.reveal(handle.into());
                 }
@@ -1793,18 +1792,29 @@ mod tests {
     #[test]
     fn the_preview_leaving_inspect_mode_turns_the_button_off() {
         let (ui, mut inspector, sent) = loaded();
-        for notification in [
-            PreviewToDebuggerNotification::InspectModeLeft,
-            PreviewToDebuggerNotification::InspectSelected {
-                handle: handle(3).into(),
-                source: None,
-            },
-        ] {
-            inspector.inspect_toggled();
-            send_notification(&mut inspector, notification);
-            assert!(!inspecting(&ui));
-            assert_eq!(take_inspect_modes(&sent), [true]);
-        }
+        inspector.inspect_toggled();
+        send_notification(&mut inspector, PreviewToDebuggerNotification::InspectModeLeft);
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true]);
+    }
+
+    #[test]
+    fn inspect_mode_stays_on_after_a_selection() {
+        let (ui, mut inspector, sent) = text_collapsed();
+        inspector.inspect_toggled();
+        inspect_selected(&mut inspector, 4);
+        assert!(inspecting(&ui));
+        assert!(take(&sent).is_empty());
+        assert_eq!(inspector.tree.selected(), Some(handle(4)));
+        assert_eq!(rows(&ui)[3], ("Image image-4".into(), 2, true));
+
+        inspect_selected(&mut inspector, 2);
+        assert!(inspecting(&ui));
+        assert_eq!(inspector.tree.selected(), Some(handle(2)));
+
+        inspector.inspect_toggled();
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true, false]);
     }
 
     #[test]
