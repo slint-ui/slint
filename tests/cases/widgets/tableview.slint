@@ -4,6 +4,8 @@
 import { StandardTableView } from "std-widgets.slint";
 
 export component TestCase inherits Rectangle {
+    width: 440px;
+    height: 250px;
     callback set-current-row(int);
 
     out property <int> row-count: list.rows.length;
@@ -29,6 +31,21 @@ export component TestCase inherits Rectangle {
         }
     }
 
+    Rectangle {
+        transform-scale: 2;
+        transform-rotation: 90deg;
+        transformed := StandardTableView {
+            width: list.width;
+            height: list.height;
+            rows: root.rows;
+            columns: list.columns;
+        }
+    }
+
+    out property <Point> viewport-origin: { x: list.visible-x, y: list.visible-y };
+    out property <Point> transformed-origin: { x: transformed.visible-x, y: transformed.visible-y };
+    out property <bool> test: viewport-origin.y > 0px && transformed-origin == viewport-origin;
+
     set-current-row(index) => {
         list.set-current-row(index);
     }
@@ -46,4 +63,16 @@ instance.invoke_set_current_row(1);
 assert_eq!(instance.get_callback_current_row(), 1);
 assert_eq!(instance.get_current_row(), 1);
 ```
+
+```rust
+let instance = TestCase::new().unwrap();
+let origin = instance.get_viewport_origin();
+assert!(origin.y > 0.);
+assert_eq!(instance.get_transformed_origin(), origin);
+```
+
+```cpp
+assert(TestCase::create()->get_test());
+```
+
 */
