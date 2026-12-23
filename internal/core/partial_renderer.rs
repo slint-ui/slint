@@ -206,6 +206,9 @@ struct TrackedWindow {
     changed: RefCell<alloc::vec::Vec<u32>>,
     /// Set when the item trees changed, so the next frame must walk all items.
     needs_full_walk: Cell<bool>,
+    /// Set once an entry doesn't fit in a tracker key, and never reset:
+    /// every frame then walks all items.
+    always_full_walk: Cell<bool>,
     window_adapter: RefCell<Option<Weak<dyn WindowAdapter>>>,
     /// While a frame is built, a change waits for the next frame instead of requesting one,
     /// like the window's redraw tracker.
@@ -269,20 +272,12 @@ type CacheKey = SplitPrecisionNumberPair<3>;
 compile_error!("the partial renderer's tracker key needs a 32-bit or 64-bit target");
 
 /// Puts the item of a cache entry on the changed list when its tracker goes dirty.
-/// The largest entry index of a window stands for all entries that don't fit,
-/// and makes the next frame walk all items.
 struct ChangeHandler(CacheKey);
 
 impl PropertyDirtyHandler for ChangeHandler {
     fn notify(self: Pin<&Self>) {
         let (window, index) = self.0.split();
-        notify_window(window, |window_state| {
-            if Some(index) == CacheKey::max_right(window) {
-                window_state.needs_full_walk.set(true);
-            } else {
-                window_state.changed.borrow_mut().push(index);
-            }
-        });
+        notify_window(window, |window| window.changed.borrow_mut().push(index));
     }
 }
 
@@ -313,10 +308,9 @@ fn new_change_tracker(window: WindowId, index: usize) -> Pin<Box<ChangeTracker>>
     let index = match u32::try_from(index) {
         Ok(index) if index < max_index => index,
         _ => {
-            crate::thread_local! { static WARNED: Cell<bool> = const { Cell::new(false) } }
-            if !WARNED.with(|warned| warned.replace(true)) {
+            if with_window(window, |window| !window.always_full_walk.replace(true)) == Some(true) {
                 const MESSAGE: &str = "Slint: more items than the partial renderer can track \
-                    one by one, a change to one of them makes the next frame walk all items";
+                    one by one, every frame of this window walks all items from now on";
                 // Core has no warning level without the `log` crate.
                 #[cfg(feature = "log")]
                 log::warn!("{MESSAGE}");
@@ -1411,9 +1405,13 @@ impl PartialRenderingState {
             has_backdrop_blur: false,
         };
         let window = self.partial_cache.borrow().window;
-        let (needs_full_walk, changed_entries) =
-            with_window(window, |window| (window.needs_full_walk.get(), window.changed.take()))
-                .unwrap_or((true, Default::default()));
+        let (needs_full_walk, changed_entries) = with_window(window, |window| {
+            (window.needs_full_walk.get() || window.always_full_walk.get(), window.changed.take())
+        })
+        .unwrap_or_else(|| {
+            crate::debug_log!("Slint: the partial renderer lost the state of its window");
+            (true, Default::default())
+        });
         if !(!needs_full_walk
             && self.last_full_walk.borrow().as_ref().is_some_and(|last| {
                 !last.has_backdrop_blur
@@ -1572,17 +1570,6 @@ fn tracker_reports_its_entry() {
 }
 
 #[test]
-fn tracker_of_an_entry_that_does_not_fit_requests_a_full_walk() {
-    let max_index = CacheKey::max_right(0).unwrap() as usize;
-    assert_eq!(
-        changed_by_tracker_for_entry(max_index - 1),
-        (alloc::vec![max_index as u32 - 1], false)
-    );
-    assert_eq!(changed_by_tracker_for_entry(max_index), (alloc::vec![], true));
-    assert_eq!(changed_by_tracker_for_entry(usize::MAX), (alloc::vec![], true));
-}
-
-#[test]
 fn windows_get_distinct_ids_that_are_reused() {
     let first = PartialRendererCache::default();
     let second = PartialRendererCache::default();
@@ -1597,4 +1584,18 @@ fn many_windows_can_exist_at_once() {
     let caches: alloc::vec::Vec<_> = (0..100).map(|_| PartialRendererCache::default()).collect();
     assert_eq!(caches.last().unwrap().window, 99);
     let _tracker = new_change_tracker(caches.last().unwrap().window, 1);
+}
+
+#[test]
+fn an_entry_that_does_not_fit_makes_every_frame_walk_all_items() {
+    let cache = PartialRendererCache::default();
+    let max_index = CacheKey::max_right(cache.window).unwrap() as usize;
+    let always_full_walk = || with_window(cache.window, |w| w.always_full_walk.get()).unwrap();
+    let _fits = new_change_tracker(cache.window, max_index - 1);
+    assert!(!always_full_walk());
+    let _overflows = new_change_tracker(cache.window, max_index);
+    assert!(always_full_walk());
+    // A frame clears the one-off request, but not this one.
+    with_window(cache.window, |w| w.needs_full_walk.set(false));
+    assert!(always_full_walk());
 }
