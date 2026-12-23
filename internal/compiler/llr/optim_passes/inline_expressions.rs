@@ -6,10 +6,15 @@
 //! If an expression does a single property access or less, it can be inlined
 //! in the calling expression
 
+use std::collections::HashSet;
+
 use crate::builtin_functions::BuiltinFunction;
 use crate::expression_types::ImageReference;
 use crate::langtype::Type;
-use crate::llr::{CompilationUnit, ContextMap, EvaluationContext, Expression};
+use crate::llr::{
+    CompilationUnit, ContextMap, EvaluationContext, EvaluationScope, Expression, LocalMemberIndex,
+    MemberReference, MutExpression,
+};
 
 const PROPERTY_ACCESS_COST: isize = 1000;
 const ALLOC_COST: isize = 700;
@@ -225,15 +230,45 @@ fn builtin_function_cost(function: &BuiltinFunction) -> isize {
 pub fn inline_simple_expressions(root: &CompilationUnit) {
     // Counter to give each inlined function's argument locals a unique name.
     let mut counter = 0usize;
+    let callable_bodies = callable_bodies(root);
     root.for_each_expression(&mut |e, ctx| {
-        inline_simple_expressions_in_expression(&mut e.borrow_mut(), ctx, &mut counter)
+        let run_per_call = callable_bodies.contains(&std::ptr::from_ref(e));
+        inline_simple_expressions_in_expression(
+            &mut e.borrow_mut(),
+            ctx,
+            &mut counter,
+            run_per_call,
+        )
     })
 }
 
+/// The bodies of the functions and of the declared callbacks.
+fn callable_bodies(root: &CompilationUnit) -> HashSet<*const MutExpression> {
+    let is_callback = |p: &MemberReference| match p {
+        MemberReference::Relative { local_reference, .. } => {
+            matches!(local_reference.reference, LocalMemberIndex::Callback(_))
+        }
+        MemberReference::Global { member, .. } => matches!(member, LocalMemberIndex::Callback(_)),
+    };
+    let in_sub_components = root.sub_components.iter().flat_map(|sc| {
+        let callbacks = sc.property_init.iter().filter(|(p, _)| is_callback(p));
+        sc.functions.iter().map(|f| &f.code).chain(callbacks.map(|(_, b)| &b.expression))
+    });
+    let in_globals = root.globals.iter().flat_map(|g| {
+        let callbacks =
+            g.init_values.iter().filter(|(p, _)| matches!(p, LocalMemberIndex::Callback(_)));
+        g.functions.iter().map(|f| &f.code).chain(callbacks.map(|(_, b)| &b.expression))
+    });
+    in_sub_components.chain(in_globals).map(std::ptr::from_ref).collect()
+}
+
+/// `run_per_call` is set in the body of a function, declared callback, or closure:
+/// a single read there can be evaluated many times.
 fn inline_simple_expressions_in_expression(
     expr: &mut Expression,
     ctx: &EvaluationContext,
     counter: &mut usize,
+    run_per_call: bool,
 ) {
     // Inline a call to a function that is called exactly once: move its body to the call site.
     if let Expression::FunctionCall { function, .. } = expr {
@@ -279,7 +314,7 @@ fn inline_simple_expressions_in_expression(
             };
             // Inline further within the freshly inlined body (nested single calls,
             // constant properties now visible at the call site, ...).
-            inline_simple_expressions_in_expression(expr, ctx, counter);
+            inline_simple_expressions_in_expression(expr, ctx, counter, run_per_call);
             return;
         }
     }
@@ -305,7 +340,9 @@ fn inline_simple_expressions_in_expression(
                     );
                     // The binding's count includes one for being needed, so use the property's own.
                     // A native item property has none: the item itself reads its binding.
-                    let read_once = prop_info.use_count.is_some_and(|c| c.get() == 1);
+                    let read_once = !run_per_call
+                        && is_in_current_scope(prop, ctx)
+                        && prop_info.use_count.is_some_and(|c| c.get() == 1);
                     if cost <= INLINE_THRESHOLD || (read_once && cost <= INLINE_SINGLE_THRESHOLD) {
                         // Perform inlining
                         *expr = binding.expression.borrow().clone();
@@ -336,12 +373,12 @@ fn inline_simple_expressions_in_expression(
         let mut links = Vec::new();
         let mut node = std::mem::replace(expr, Expression::CodeBlock(Vec::new()));
         while let Expression::Condition { mut condition, mut true_expr, false_expr } = node {
-            inline_simple_expressions_in_expression(&mut condition, ctx, counter);
-            inline_simple_expressions_in_expression(&mut true_expr, ctx, counter);
+            inline_simple_expressions_in_expression(&mut condition, ctx, counter, run_per_call);
+            inline_simple_expressions_in_expression(&mut true_expr, ctx, counter, run_per_call);
             links.push((condition, true_expr));
             node = *false_expr;
         }
-        inline_simple_expressions_in_expression(&mut node, ctx, counter);
+        inline_simple_expressions_in_expression(&mut node, ctx, counter, run_per_call);
         for (condition, true_expr) in links.into_iter().rev() {
             node = Expression::Condition { condition, true_expr, false_expr: Box::new(node) };
             fold_constant_expression(&mut node, ctx);
@@ -350,7 +387,8 @@ fn inline_simple_expressions_in_expression(
         return;
     }
 
-    expr.visit_mut(|e| inline_simple_expressions_in_expression(e, ctx, counter));
+    let run_per_call = run_per_call || matches!(expr, Expression::Closure { .. });
+    expr.visit_mut(|e| inline_simple_expressions_in_expression(e, ctx, counter, run_per_call));
 
     fold_constant_expression(expr, ctx);
 }
@@ -468,6 +506,16 @@ fn substitute_function_parameters(expr: &mut Expression, uid: usize, arg_types: 
     });
 }
 
+/// Whether `prop` belongs to the component instance or global that `ctx` evaluates in.
+fn is_in_current_scope(prop: &MemberReference, ctx: &EvaluationContext) -> bool {
+    match prop {
+        MemberReference::Relative { parent_level, .. } => *parent_level == 0,
+        MemberReference::Global { global_index, .. } => {
+            matches!(ctx.current_scope, EvaluationScope::Global(g) if g == *global_index)
+        }
+    }
+}
+
 fn adjust_use_count(expr: &Expression, ctx: &EvaluationContext, adjust: isize) {
     expr.visit_property_references(ctx, &mut |p, ctx| {
         let prop_info = ctx.property_info(p);
@@ -570,6 +618,104 @@ export component Foo {
             "out property <length> w: t.preferred-width; out property <length> m: t.min-width;",
         );
         assert!(twice.iter().any(|n| n.contains("implicit-layoutinfo-h")), "{twice:?}");
+    }
+
+    /// A property read once from a `for` delegate, or from another component through a global,
+    /// stays a property, so that its binding is evaluated once and not by every instance.
+    #[test]
+    fn keeps_a_property_read_by_other_instances() {
+        let source = r#"
+global Glob {
+    in property <int> a;
+    in property <int> b;
+    in property <int> c;
+    out property <int> from-global: (self.a + self.b) * self.c;
+    property <int> local: (self.a + self.b) * self.c;
+    out property <int> r: self.local * self.a + self.b;
+}
+export component Foo {
+    in property <int> a;
+    in property <int> b;
+    in property <int> c;
+    property <int> from-row: (root.a + root.b) * root.c;
+    for i in 3: Rectangle { x: root.from-row * 1px; }
+    t := Text { text: "x"; x: 0; y: 0; width: 10px; height: 10px; }
+    for i in 3: Rectangle { width: t.preferred-width; }
+    // Set the inputs, so that the bindings of the global aren't constant.
+    init => { Glob.a = root.a; Glob.b = root.b; Glob.c = root.c; }
+    out property <int> r1: Glob.from-global + 1;
+    out property <int> r2: Glob.r + 1;
+}
+"#;
+        let names = property_names(source);
+        assert!(names.iter().any(|n| n.ends_with("_from-row")), "{names:?}");
+        assert!(
+            names.iter().any(|n| n.contains("t-") && n.contains("preferred-width")),
+            "{names:?}"
+        );
+
+        let unit = crate::llr::lower_test_source(source);
+        let globals: Vec<_> =
+            unit.globals.iter().flat_map(|g| &g.properties).map(|p| p.name.as_str()).collect();
+        assert!(globals.iter().any(|n| n.ends_with("from-global")), "{globals:?}");
+        assert!(!globals.contains(&"local"), "{globals:?}");
+    }
+
+    /// A property read once in a function, callback, or closure stays a property,
+    /// because the body can run many times, such as for each row of a `for`.
+    #[test]
+    fn keeps_a_property_read_by_a_callable() {
+        let mut config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        config.experimental_features = crate::ExperimentalFeature::Closures.into();
+        let keeps_heavy = |global_code: &str, code: &str| {
+            let heavy = "in property <int> a; in property <int> b; in property <int> c;
+                property <int> heavy: (self.a + self.b) * self.c;";
+            let source = format!(
+                r#"
+global Glob {{
+    {heavy}
+    {global_code}
+}}
+export component Foo {{
+    {heavy}
+    in property <[int]> m;
+    init => {{ Glob.a = root.a; Glob.b = root.b; Glob.c = root.c; }}
+    {code}
+}}
+"#
+            );
+            let unit = crate::llr::lower_test_source_with_config(&source, config.clone());
+            let root = unit.public_components.first().unwrap().item_tree.root;
+            let in_global = unit.globals.iter().flat_map(|g| &g.properties);
+            unit.sub_components[root]
+                .properties
+                .iter()
+                .chain(in_global)
+                .any(|p| p.name == "heavy" || p.name.ends_with("_heavy"))
+        };
+        let function = "public pure function f(i: int) -> int { return self.heavy + i; }";
+        let callback = "pure callback f(int) -> int; f(i) => { self.heavy + i }";
+        let one_call = "for i in 3: Rectangle { x: root.f(i) * 1px; }";
+        let two_calls = "for i in 3: Rectangle { x: root.f(i) * 1px; y: root.f(i + 1) * 1px; }";
+        let global_call = "for i in 3: Rectangle { x: Glob.f(i) * 1px; }";
+        let two_global_calls =
+            "for i in 3: Rectangle { x: Glob.f(i) * 1px; y: Glob.f(i + 1) * 1px; }";
+        let not_kept: Vec<_> = [
+            ("", format!("{function} {one_call}")),
+            ("", format!("{function} {two_calls}")),
+            ("", format!("{callback} {one_call}")),
+            (function, global_call.into()),
+            (function, two_global_calls.into()),
+            (callback, global_call.into()),
+            ("", "out property <bool> r: root.m.any((x) => x == root.heavy);".into()),
+        ]
+        .into_iter()
+        .filter(|(global_code, code)| !keeps_heavy(global_code, code))
+        .collect();
+        assert!(not_kept.is_empty(), "{not_kept:#?}");
+
+        assert!(!keeps_heavy("", "out property <int> r: root.heavy + 1;"));
     }
 
     /// Without edition 1.19 or newer, a binding loop through the window layout is only
