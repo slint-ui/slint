@@ -62,6 +62,30 @@ With Python, all renderers are built into the packages.
 </TabItem>
 </Tabs>
 
+### Occlusion Culling
+
+The Skia and Software renderers support an opt-in `occlusion-culling` feature that skips drawing
+items fully hidden behind opaque content.
+An opaque rectangle hides what's behind it from the frame after it's first drawn.
+The feature costs some time every frame, and only pays off when content is hidden.
+The FemtoVG and Qt renderers don't support it.
+
+Culling only works while the renderer repaints just the parts of the window that changed:
+
+- The Skia renderer does that when it renders in software,
+  and with OpenGL if the EGL display supports `EGL_EXT_buffer_age`.
+  Set the `SLINT_SKIA_PARTIAL_RENDERING` environment variable to turn it on elsewhere.
+  A rendering notifier turns it off.
+- The Software renderer does that unless you use `RepaintBufferType::NewBuffer`, which always redraws the whole window.
+
+<Tabs syncKey="dev-language">
+<TabItem label="Rust" icon="seti:rust">
+Enable the <LangRefLink lang="rust-slint" relpath="docs/cargo_features/">`occlusion-culling`</LangRefLink> Cargo feature on the `slint` crate.
+</TabItem>
+<TabItem label="C++" icon="seti:cpp">
+When building Slint from source, enable the <LangRefLink lang="cpp" relpath="cmake/#features">`SLINT_FEATURE_OCCLUSION_CULLING`</LangRefLink> cmake option.
+</TabItem>
+</Tabs>
 
 ### Qt Renderer
 
