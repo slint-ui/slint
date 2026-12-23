@@ -3,13 +3,24 @@
 
 import { Diagnostic } from "../diagnostics.slint";
 
+// cSpell: ignore unfetched
+
+/// The state of an element's children.
+export enum DebuggerElementExpansion {
+    leaf,
+    unfetched,
+    collapsed,
+    expanded,
+}
+
 /// A visible row of the element tree, flattened in display order.
 export struct DebuggerElementRow {
     type-name: string,
     id: string,
     depth: int,
-    has-children: bool,
-    expanded: bool,
+    expansion: DebuggerElementExpansion,
+    /// The preview lists only some of the element's children, and doesn't update them.
+    truncated: bool,
     selected: bool,
 }
 
