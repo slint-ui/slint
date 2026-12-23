@@ -10,7 +10,6 @@ use i_slint_common::sharedfontique::{HashedBlob, fontique};
 use i_slint_core::lengths::ScaleFactor;
 use i_slint_core::textlayout::sharedparley::FontContext;
 
-use super::super::PhysicalLength;
 use super::vectorfont::VectorFont;
 
 struct CachedFontInfo {
@@ -45,8 +44,7 @@ pub fn match_font(
     font_context: &mut FontContext,
 ) -> Option<VectorFont> {
     if request.family.is_some() {
-        let requested_pixel_size: PhysicalLength =
-            (request.pixel_size.unwrap_or(super::DEFAULT_FONT_SIZE).cast() * scale_factor).cast();
+        let requested_pixel_size = super::physical_pixel_size(request, scale_factor);
 
         if let Some(font) = font_context.query_font(request) {
             let font = font.font.clone();
@@ -65,8 +63,7 @@ pub fn fallbackfont(
     scale_factor: ScaleFactor,
     font_context: &mut FontContext,
 ) -> VectorFont {
-    let requested_pixel_size: PhysicalLength =
-        (font_request.pixel_size.unwrap_or(super::DEFAULT_FONT_SIZE).cast() * scale_factor).cast();
+    let requested_pixel_size = super::physical_pixel_size(font_request, scale_factor);
 
     let font = font_context.query_font(font_request).unwrap().font.clone();
     let (swash_key, swash_offset) = get_swash_font_info_for_query_font(&font);
