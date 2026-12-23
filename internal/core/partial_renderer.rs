@@ -304,9 +304,9 @@ impl Drop for FrameGuard {
 }
 
 /// Which window, and which cache entry of it, a tracker reports.
-/// It takes 3 bytes, which fit in the padding of a tracker.
+/// It takes as many bytes as fit in the padding of a tracker.
 /// The window id is the key of its [`TrackedWindow`] in [`WINDOWS`].
-type CacheKey = SplitPrecisionNumberPair<3>;
+type CacheKey = SplitPrecisionNumberPair<{ if size_of::<usize>() >= 8 { 7 } else { 3 } }>;
 
 /// Puts the item of a cache entry on the changed list when its tracker goes dirty.
 /// The largest entry index of a window stands for all entries that don't fit,
@@ -333,7 +333,7 @@ struct StructureHandler(CacheKey);
 
 impl PropertyDirtyHandler for StructureHandler {
     fn notify(self: Pin<&Self>) {
-        notify_window(self.0.left(), |window| window.needs_full_walk.set(true));
+        notify_window(self.0.split().0, |window| window.needs_full_walk.set(true));
     }
 }
 
@@ -1676,4 +1676,11 @@ fn windows_get_distinct_ids_that_are_reused() {
     let freed = second.window;
     drop(second);
     assert_eq!(PartialRendererCache::default().window, freed);
+}
+
+#[test]
+fn many_windows_can_exist_at_once() {
+    let caches: alloc::vec::Vec<_> = (0..100).map(|_| PartialRendererCache::default()).collect();
+    assert_eq!(caches.last().unwrap().window, 99);
+    let _tracker = new_change_tracker(caches.last().unwrap().window, 1);
 }
