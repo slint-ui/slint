@@ -245,12 +245,16 @@ child.hide().unwrap();
 
 parent.show().unwrap();
 child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
-child.hide().unwrap();
+child.hide().unwrap(); // This drops the parent relationship
 assert!(parent.window().is_visible());
 child.show().unwrap();
 parent.hide().unwrap();
-assert!(child.window().is_visible());
+assert!(child.window().is_visible(), "child.hide() cleared the parent link, so hiding the parent leaves the child shown");
 child.hide().unwrap();
+let parent = TestCase::new().unwrap();
+child.window().show_with_options(WindowOptions::default().with_parent(parent.window())).unwrap();
+drop(parent);
+assert!(!child.window().is_visible(), "The parent was dropped so the child must be as well");
 ```
 
 ```rust escape_keeps_parents_popup_open
@@ -263,7 +267,23 @@ child.window().show_with_options(slint::WindowOptions::default().with_parent(par
 
 let text = slint::platform::Key::Escape.into();
 child.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text });
-assert_eq!(slint_testing::WindowInner::from_pub(parent.window()).active_popups().len(), 1);
+assert_eq!(slint_testing::WindowInner::from_pub(parent.window()).sub_windows().len(), 1);
+```
+
+```rust hiding_native_popup_hides_its_child_window
+// A window shown with a native popup as its parent is hidden with the popup.
+let main = TestCase::new().unwrap();
+main.show().unwrap();
+slint_testing::access_testing_window(main.window(), |w| w.use_native_popup(true));
+main.invoke_show_popup();
+let [popup] = &slint_testing::native_popup_windows(main.window()).unwrap()[..] else {
+    panic!("expected one native popup");
+};
+let child = TestCase::new().unwrap();
+child.window().show_with_options(slint::WindowOptions::default().with_parent(popup.window())).unwrap();
+assert!(child.window().is_visible());
+popup.window().hide().unwrap();
+assert!(!child.window().is_visible(), "hiding the popup left its child window visible");
 ```
 
 ```cpp
@@ -285,6 +305,11 @@ child->show();
 parent->hide();
 assert(child->window().is_visible());
 child->hide();
+{
+    auto hidden_parent = TestCase::create();
+    assert(child->window().show({ .parent = &hidden_parent->window() }));
+}
+assert(!child->window().is_visible());
 ```
 
 ```js

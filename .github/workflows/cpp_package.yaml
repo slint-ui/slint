@@ -55,6 +55,7 @@ jobs:
               with:
                   version: 6.2.2
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             - uses: ./.github/actions/setup-rust
             - name: Prepare licenses
               run: bash -x ../../scripts/prepare_binary_package.sh ${{ runner.workspace }}/cppbuild

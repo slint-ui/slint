@@ -78,6 +78,8 @@ pub enum MouseEvent {
         delta_y: Coord,
         /// The gesture phase reported for the wheel event.
         phase: TouchPhase,
+        /// Original sample time on the animation clock, independent of event delivery.
+        event_time: Option<crate::animations::Instant>,
     },
     /// The mouse is being dragged over this item.
     /// [`InputEventResult::EventIgnored`] means that the item does not handle the drag operation
@@ -260,23 +262,27 @@ pub enum BackendMouseEvent {
     Exit,
 }
 
-impl From<BackendMouseEvent> for MouseEvent {
-    fn from(event: BackendMouseEvent) -> Self {
+impl MouseEvent {
+    /// The event a backend delivered, sampled at `event_time` if the backend knows it.
+    pub fn from_backend(
+        event: BackendMouseEvent,
+        event_time: Option<crate::animations::Instant>,
+    ) -> Self {
         match event {
             BackendMouseEvent::Pressed { position, button, click_count, touch_finger_id } => {
-                Self::Pressed { position, button, click_count, touch_finger_id, event_time: None }
+                Self::Pressed { position, button, click_count, touch_finger_id, event_time }
             }
             BackendMouseEvent::Released { position, button, click_count, touch_finger_id } => {
-                Self::Released { position, button, click_count, touch_finger_id, event_time: None }
+                Self::Released { position, button, click_count, touch_finger_id, event_time }
             }
             BackendMouseEvent::Moved { position, touch_finger_id } => Self::Moved {
                 position,
                 touch_finger_id,
-                event_time: None,
+                event_time,
                 history: TouchHistory { history: Default::default() },
             },
             BackendMouseEvent::Wheel { position, delta_x, delta_y, phase } => {
-                Self::Wheel { position, delta_x, delta_y, phase }
+                Self::Wheel { position, delta_x, delta_y, phase, event_time }
             }
             BackendMouseEvent::PinchGesture { position, delta, phase } => {
                 Self::PinchGesture { position, delta, phase }
@@ -2293,7 +2299,13 @@ fn send_mouse_event_to_item(
 pub(crate) struct TextCursorBlinker {
     cursor_visible: Property<bool>,
     cursor_blink_timer: crate::timers::Timer,
+    /// How many more times the cursor toggles before it stays visible until the next `show`.
+    toggles_left: core::cell::Cell<u32>,
 }
+
+/// How long the cursor blinks without being moved or typed with, as in GTK's
+/// `gtk-cursor-blink-timeout`, after which it stays visible.
+const BLINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl TextCursorBlinker {
     /// Creates a new instance, wrapped in a Pin<Rc<_>> because the boolean property
@@ -2302,6 +2314,7 @@ impl TextCursorBlinker {
         Rc::pin(Self {
             cursor_visible: Property::new(true),
             cursor_blink_timer: Default::default(),
+            toggles_left: Default::default(),
         })
     }
 
@@ -2326,7 +2339,11 @@ impl TextCursorBlinker {
         self.cursor_visible.set(true);
         if cycle_duration.is_zero() {
             self.stop();
-        } else if self.cursor_blink_timer.running() {
+            return;
+        }
+        let half_cycle = (cycle_duration / 2).max(Duration::from_millis(1));
+        self.toggles_left.set((BLINK_TIMEOUT.div_duration_f32(half_cycle) as u32).max(1));
+        if self.cursor_blink_timer.running() {
             self.cursor_blink_timer.restart();
         } else {
             let toggle_cursor = {
@@ -2337,7 +2354,14 @@ impl TextCursorBlinker {
                             .cursor_visible()
                             .apply_pin(blinker.as_ref())
                             .get();
-                        blinker.cursor_visible.set(!visible);
+                        let left = blinker.toggles_left.get().saturating_sub(1);
+                        blinker.toggles_left.set(left);
+                        if left == 0 {
+                            blinker.cursor_visible.set(true);
+                            blinker.cursor_blink_timer.stop();
+                        } else {
+                            blinker.cursor_visible.set(!visible);
+                        }
                     }
                 }
             };

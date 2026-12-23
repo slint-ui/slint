@@ -1,9 +1,6 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// C++ live preview cannot search elements (the wrapper has no item tree).
-//ignore: cpp-live-preview
-
 // While a menu of the MenuBar is open, hovering another entry of the menu bar switches menus,
 // also when the menu bar isn't at the window origin, as in a preview that embeds the window.
 // Covers native and non-native popups.
@@ -104,10 +101,9 @@ let center = |label| {
 find("File").unwrap().mock_single_click(PointerEventButton::Left);
 assert!(find("New").is_some());
 assert!(
-    matches!(
-        slint_testing::WindowInner::from_pub(instance.window()).active_popups()[0].location,
-        slint_testing::PopupWindowLocation::TopLevel(_)
-    ),
+    slint_testing::WindowInner::from_pub(instance.window()).sub_windows()[0]
+        .native_adapter()
+        .is_some(),
     "the menu is a native popup window"
 );
 instance.window().dispatch_event(WindowEvent::PointerMoved { position: center("Edit") });

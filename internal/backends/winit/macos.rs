@@ -3,18 +3,12 @@
 
 //! Keeps a freshly shown window invisible until its first frame is submitted.
 //!
-//! wgpu's Metal surface hands out no drawable while the hosting `NSWindow` reports itself
-//! as not visible (gfx-rs/wgpu#8309).
-//! A window that hasn't been ordered front yet counts as such.
-//! So the frame rendered before showing the window is dropped,
-//! and AppKit maps the window with an empty content layer.
-//! The title bar shows up alone until `occlusionState` catches up and a redraw lands.
+//! A macOS window is shown before its first frame is rendered,
+//! so AppKit maps it with an empty content layer and the title bar shows up alone.
 //! Ordering the window front with an alpha of zero hides that gap.
-//! The window server still reports such a window as visible, so the redraw goes through,
+//! The window server still reports such a window as visible.
+//! So wgpu's Metal surface hands out a drawable for the redraw (gfx-rs/wgpu#8309),
 //! and the alpha is restored once a frame is submitted.
-//!
-//! wgpu fixes this in <https://github.com/gfx-rs/wgpu/pull/10302>.
-//! Remove this module once every wgpu version Slint builds against contains that fix.
 
 use objc2::rc::Retained;
 use objc2_app_kit::{NSView, NSWindow};

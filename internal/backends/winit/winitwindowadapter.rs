@@ -21,7 +21,6 @@ use i_slint_core::lengths::{PhysicalPx, ScaleFactor};
 #[cfg(muda)]
 use i_slint_core::menus::MenuVTable;
 use i_slint_core::renderer::DrawOutcome;
-use i_slint_core::window::PopupWindowLocation;
 use i_slint_core::window::WindowKind;
 use winit::event_loop::ActiveEventLoop;
 #[cfg(target_arch = "wasm32")]
@@ -494,8 +493,6 @@ pub struct WinitWindowAdapter {
     pub shared_backend_data: Rc<SharedBackendData>,
     window: corelib::api::Window,
     pub(crate) self_weak: Weak<Self>,
-    /// The parent window adapter if available
-    parent: Weak<Self>,
     pending_redraw: Cell<bool>,
     constraints: Cell<corelib::window::LayoutConstraints>,
     /// Indicates if the window is shown, from the perspective of the API user.
@@ -540,6 +537,9 @@ pub struct WinitWindowAdapter {
 
     #[cfg(target_arch = "wasm32")]
     virtual_keyboard_helper: RefCell<Option<super::wasm_input_helper::WasmInputHelper>>,
+
+    /// Whether the input method has a composition in progress.
+    ime_composing: Cell<bool>,
 
     /// Set while a shown window waits for its first frame, see [`crate::macos::RevealOnFirstFrame`].
     #[cfg(target_os = "macos")]
@@ -594,13 +594,13 @@ impl WinitWindowAdapter {
         renderer: Box<dyn WinitCompatibleRenderer>,
         window_attributes: winit::window::WindowAttributes,
         #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
-        parent: Weak<Self>,
     ) -> Rc<Self> {
         let self_rc = Rc::new_cyclic(|self_weak| Self {
             shared_backend_data: shared_backend_data.clone(),
             window: corelib::api::Window::new(self_weak.clone() as _),
             self_weak: self_weak.clone(),
             pending_redraw: Default::default(),
+            ime_composing: Default::default(),
             constraints: Default::default(),
             shown: Default::default(),
             window_level: Default::default(),
@@ -633,7 +633,6 @@ impl WinitWindowAdapter {
             context_menu: Default::default(),
             #[cfg(all(muda, target_os = "macos"))]
             muda_enable_default_menu_bar,
-            parent,
             // We don't know it yet if we have native support because X11 does not, while Wayland has
             support_native_popup: Cell::new(cfg!(any(target_os = "windows", target_os = "macos"))),
             window_icon: Default::default(),
@@ -1546,6 +1545,19 @@ impl WinitWindowAdapter {
         self.window().dispatch_event(WindowEvent::internal(event));
     }
 
+    /// Returns the window this popup was opened from, or `None` if this isn't a popup.
+    fn popup_parent(&self) -> Option<Rc<Self>> {
+        let window = WindowInner::from_pub(self.window());
+        if !window.is_popup() {
+            return None;
+        }
+        let parent = window.parent_window_adapter()?;
+        let parent = parent
+            .internal(corelib::InternalToken)
+            .and_then(|wa| (wa as &dyn core::any::Any).downcast_ref::<Self>())?;
+        parent.self_weak.upgrade()
+    }
+
     #[cfg(muda)]
     fn release_buttons_consumed_by_native_menu(&self) {
         if self.pressed_buttons.replace(0) == 0 {
@@ -1571,7 +1583,7 @@ impl WinitWindowAdapter {
             let current = match previous.take() {
                 None => first.take()?,
                 Some((window, position)) => {
-                    let parent = window.parent.upgrade()?;
+                    let parent = window.popup_parent()?;
                     // winit reports a popup's outer position relative to its parent's content area.
                     let origin = window.winit_window()?.outer_position().ok()?.cast();
                     let origin = physical_position_to_slint(origin, window.window().scale_factor());
@@ -1585,7 +1597,7 @@ impl WinitWindowAdapter {
 
     /// Returns whether this window is `other` or one of its parents.
     pub(crate) fn is_ancestor_of(&self, other: &Rc<Self>) -> bool {
-        std::iter::successors(Some(other.clone()), |window| window.parent.upgrade())
+        std::iter::successors(Some(other.clone()), |window| window.popup_parent())
             .any(|window| core::ptr::eq(&*window, self))
     }
 
@@ -1679,23 +1691,7 @@ impl WinitWindowAdapter {
                     .dispatch_event_with_result(corelib::platform::WindowEvent::CloseRequested)?;
             }
             WinitWindowEvent::Destroyed => {
-                if let Some(parent) = self.parent.upgrade() {
-                    let parent_inner = WindowInner::from_pub(parent.window());
-                    let popup_id =
-                        parent_inner.active_popups().iter().find_map(|popup| {
-                            match &popup.location {
-                                PopupWindowLocation::TopLevel(adapter)
-                                    if std::ptr::addr_eq(Rc::as_ptr(adapter), self) =>
-                                {
-                                    Some(popup.popup_id)
-                                }
-                                _ => None,
-                            }
-                        });
-                    if let Some(popup_id) = popup_id {
-                        parent_inner.close_popup(popup_id);
-                    }
-                }
+                WindowInner::from_pub(self.window()).close_as_popup();
             }
             WinitWindowEvent::Focused(have_focus) => {
                 // Work around https://github.com/rust-windowing/winit/issues/4371
@@ -1828,6 +1824,7 @@ impl WinitWindowAdapter {
                 WindowInner::from_pub(self.window()).release_modifiers_not_held(held);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Preedit(string, preedit_selection)) => {
+                self.ime_composing.set(!string.is_empty());
                 let event = InternalKeyEvent {
                     event_type: KeyEventType::UpdateComposition,
                     preedit_text: string.into(),
@@ -1837,6 +1834,7 @@ impl WinitWindowAdapter {
                 self.dispatch_internal_event(event);
             }
             WinitWindowEvent::Ime(winit::event::Ime::Commit(string)) => {
+                self.ime_composing.set(false);
                 let mut key_event = KeyEvent::default();
                 key_event.text = string.into();
                 let event = InternalKeyEvent {
@@ -2279,15 +2277,16 @@ impl WinitWindowAdapter {
             // Pre-render the first frame before mapping the window to avoid a flash of
             // uninitialized VRAM on X11 (no background_pixmap). Skipped on Wayland, where
             // rendering before the initial configure makes the compositor mis-size the window.
+            #[cfg(not(target_os = "macos"))]
             if !self.has_presentable_frame.get() && !self.shared_backend_data.is_wayland {
                 let _ = self.draw();
-                #[cfg(target_os = "macos")]
-                if !self.has_presentable_frame.get()
-                    && self.reveal_on_first_frame.borrow().is_none()
-                {
-                    *self.reveal_on_first_frame.borrow_mut() =
-                        crate::macos::RevealOnFirstFrame::new(&*winit_window);
-                }
+            }
+            // Apple's software OpenGL renderer can write past the backing store of a window
+            // that isn't on screen yet, so macOS hides the window until its first frame instead.
+            #[cfg(target_os = "macos")]
+            if !self.has_presentable_frame.get() && self.reveal_on_first_frame.borrow().is_none() {
+                *self.reveal_on_first_frame.borrow_mut() =
+                    crate::macos::RevealOnFirstFrame::new(&*winit_window);
             }
 
             winit_window.set_visible(true);
@@ -2866,24 +2865,36 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                         size_for_winit(logical_size_to_winit(props.cursor_rect_size).into()),
                     )
             };
-            let _ = winit_window.request_ime_update(match &request {
+            match &request {
                 corelib::window::InputMethodRequest::Enable(props) => {
-                    winit::window::ImeRequest::Enable(
-                        winit::window::ImeEnableRequest::new(
-                            winit::window::ImeCapabilities::new()
-                                .with_hint_and_purpose()
-                                .with_cursor_area(),
-                            ime_data(props),
-                        )
-                        .expect("capabilities must match ImeRequestData fields"),
+                    if self.ime_composing.take() {
+                        // winit has no other way to end a composition.
+                        let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                    }
+                    let enable = winit::window::ImeEnableRequest::new(
+                        winit::window::ImeCapabilities::new()
+                            .with_hint_and_purpose()
+                            .with_cursor_area(),
+                        ime_data(props),
                     )
+                    .expect("capabilities must match ImeRequestData fields");
+                    if let Err(winit::window::ImeRequestError::AlreadyEnabled) =
+                        winit_window.request_ime_update(winit::window::ImeRequest::Enable(enable))
+                    {
+                        let _ = winit_window
+                            .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
+                    }
                 }
-                corelib::window::InputMethodRequest::Disable => winit::window::ImeRequest::Disable,
+                corelib::window::InputMethodRequest::Disable => {
+                    self.ime_composing.set(false);
+                    let _ = winit_window.request_ime_update(winit::window::ImeRequest::Disable);
+                }
                 corelib::window::InputMethodRequest::Update(props) => {
-                    winit::window::ImeRequest::Update(ime_data(props))
+                    let _ = winit_window
+                        .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
                 }
-                _ => return,
-            });
+                _ => {}
+            }
         }
 
         #[cfg(target_arch = "wasm32")]
@@ -2983,7 +2994,6 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                             window_attributes.clone(),
                             #[cfg(all(muda, target_os = "macos"))]
                             self.muda_enable_default_menu_bar,
-                            self.self_weak.clone(),
                         )
                         .ok_or_else(|| {
                             format!("Winit backend failed to find a suitable renderer: {e}")
@@ -2996,7 +3006,6 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                             window_attributes.clone(),
                             #[cfg(all(muda, target_os = "macos"))]
                             self.muda_enable_default_menu_bar,
-                            self.self_weak.clone(),
                         ))
                     },
                 ) {
