@@ -9,7 +9,9 @@
 use crate::builtin_functions::BuiltinFunction;
 use crate::expression_types::ImageReference;
 use crate::langtype::Type;
-use crate::llr::{CompilationUnit, ContextMap, EvaluationContext, Expression};
+use crate::llr::{
+    CompilationUnit, ContextMap, EvaluationContext, EvaluationScope, Expression, MemberReference,
+};
 
 const PROPERTY_ACCESS_COST: isize = 1000;
 const ALLOC_COST: isize = 700;
@@ -306,7 +308,11 @@ fn inline_simple_expressions_in_expression(
                     // The binding's count includes one for being needed, so use the property's own.
                     // A native item property has none: the item itself reads its binding.
                     let read_once = prop_info.use_count.is_some_and(|c| c.get() == 1);
-                    if cost <= INLINE_THRESHOLD || (read_once && cost <= INLINE_SINGLE_THRESHOLD) {
+                    if cost <= INLINE_THRESHOLD
+                        || (read_once
+                            && cost <= INLINE_SINGLE_THRESHOLD
+                            && !is_read_by_several_instances(prop, ctx))
+                    {
                         // Perform inlining
                         *expr = binding.expression.borrow().clone();
                         map.map_expression(expr);
@@ -468,6 +474,25 @@ fn substitute_function_parameters(expr: &mut Expression, uid: usize, arg_types: 
     });
 }
 
+/// Whether the single reader of `prop` in `ctx` can run once per instance of a sub-component.
+/// That's the case for a read across a `for`, and for a global read from any sub-component,
+/// since a sub-component's bindings are shared by all its instances.
+fn is_read_by_several_instances(prop: &MemberReference, ctx: &EvaluationContext) -> bool {
+    let EvaluationScope::SubComponent(_, parent) = ctx.current_scope else {
+        return false;
+    };
+    let MemberReference::Relative { parent_level, .. } = prop else {
+        return true;
+    };
+    std::iter::successors(parent, |scope| scope.parent).take(*parent_level).any(|scope| {
+        scope.repeater_index.is_some_and(|r| {
+            ctx.compilation_unit.sub_components[scope.sub_component].repeated[r]
+                .index_prop
+                .is_some()
+        })
+    })
+}
+
 fn adjust_use_count(expr: &Expression, ctx: &EvaluationContext, adjust: isize) {
     expr.visit_property_references(ctx, &mut |p, ctx| {
         let prop_info = ctx.property_info(p);
@@ -554,6 +579,54 @@ export component Foo {
         );
         assert!(!names.iter().any(|n| n.ends_with("_once")), "{names:?}");
         assert!(names.iter().any(|n| n.ends_with("_twice")), "{names:?}");
+    }
+
+    #[test]
+    fn keeps_a_property_read_once_by_each_repeated_instance() {
+        // A single read from a `for` keeps the property, and one from an `if` inlines it.
+        let read = "Rectangle { background: root.once > 2 ? red : blue; }";
+        for (reader, kept) in [
+            (format!("for i in 3: {read}"), true),
+            (format!("for i in 3: Rectangle {{ if true: {read} }}"), true),
+            (format!("if true: {read}"), false),
+        ] {
+            let names = property_names(&format!(
+                "export component Foo {{
+                    in property <int> a; in property <int> b; in property <int> c;
+                    property <int> once: (root.a + root.b) * root.c;
+                    {reader}
+                }}"
+            ));
+            assert_eq!(names.iter().any(|n| n.ends_with("_once")), kept, "{reader}: {names:?}");
+        }
+    }
+
+    #[test]
+    fn keeps_a_global_property_read_once_by_a_sub_component() {
+        // A sub-component's bindings run once per instance, so a single read of a global keeps its property.
+        for reader in [
+            "for i in 3: Row { }",
+            "for i in 3: Rectangle { background: G.once > 2 ? red : blue; }",
+        ] {
+            let mut config =
+                crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+            config.inline_all_elements = false;
+            let source = format!(
+                "global G {{
+                    in-out property <int> a; in-out property <int> b; in-out property <int> c;
+                    out property <int> once: (G.a + G.b) * G.c;
+                }}
+                component Row inherits Rectangle {{ background: G.once > 2 ? red : blue; }}
+                export component Foo {{
+                    TouchArea {{ clicked => {{ G.a += 1; G.b += 1; G.c += 1; }} }}
+                    {reader}
+                }}"
+            );
+            let unit = crate::llr::lower_test_source_with_config(&source, config);
+            let names: Vec<_> =
+                unit.globals.iter().flat_map(|g| g.properties.iter().map(|p| &p.name)).collect();
+            assert!(names.iter().any(|n| n.ends_with("once")), "{reader}: {names:?}");
+        }
     }
 
     #[test]
