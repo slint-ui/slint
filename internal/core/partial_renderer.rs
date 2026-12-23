@@ -304,9 +304,12 @@ impl Drop for FrameGuard {
 }
 
 /// Which window, and which cache entry of it, a tracker reports.
-/// It takes as many bytes as fit in the padding of a tracker.
+/// It takes the padding of a tracker: 7 bytes on 64-bit targets, 3 bytes on 32-bit targets.
 /// The window id is the key of its [`TrackedWindow`] in [`WINDOWS`].
-type CacheKey = SplitPrecisionNumberPair<{ if size_of::<usize>() >= 8 { 7 } else { 3 } }>;
+#[cfg(target_pointer_width = "64")]
+type CacheKey = SplitPrecisionNumberPair<7>;
+#[cfg(not(target_pointer_width = "64"))]
+type CacheKey = SplitPrecisionNumberPair<3>;
 
 /// Puts the item of a cache entry on the changed list when its tracker goes dirty.
 /// The largest entry index of a window stands for all entries that don't fit,
