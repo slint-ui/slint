@@ -1503,6 +1503,199 @@ fn row_added_after_hidden_full_walk() {
 }
 
 #[test]
+/// A hidden item that changes in the frame in which another item is shown for the first time,
+/// which falls back to the walk over all items, is repainted when it changes later.
+fn hidden_item_changes_while_another_is_first_shown() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> first-visible: false;
+            in property <bool> second-visible: true;
+            in property <length> w: 60px;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                visible: root.first-visible;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 10px;
+                    height: 10px;
+                    background: #020202;
+                    Rectangle { x: 0px; y: 0px; width: 5px; height: 5px; background: #00f; }
+                }
+            }
+            Rectangle {
+                x: 0px;
+                y: 50px;
+                width: 100px;
+                height: 20px;
+                visible: root.second-visible;
+                Rectangle { x: 0px; y: 0px; width: root.w; height: 20px; background: #f00; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 55, 55), RED);
+    ui.set_second_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 55, 55), BLACK);
+
+    ui.set_first_visible(true);
+    ui.set_w(10.);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_second_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 55), RED);
+    assert_eq!(buffer[55 * 200 + 55], BLACK);
+
+    ui.set_w(80.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 75, 55), RED, "the later change was missed");
+}
+
+#[test]
+/// A popup that is closed and shown again before the next frame leaves nothing behind
+/// when it is closed later, not even the content that sticks out of it.
+fn popup_reopened_within_a_frame_is_erased() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            background: black;
+            popup := PopupWindow {
+                x: 10px;
+                y: 10px;
+                width: 40px;
+                height: 40px;
+                close-policy: no-auto-close;
+                Rectangle { x: 0px; y: 60px; width: 50px; height: 30px; background: #f00; }
+            }
+            public function open() {
+                popup.show();
+            }
+            public function shut() {
+                popup.close();
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.invoke_open();
+    assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), RED);
+
+    ui.invoke_shut();
+    ui.invoke_open();
+    assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), RED);
+    ui.invoke_shut();
+    assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), BLACK, "the popup is still there");
+}
+
+slint::slint! {
+    #[edition = "1.20"]
+    export component HiddenPageUi inherits Window {
+        in property <bool> page-visible: true;
+        in property <length> pos: 40px;
+        background: black;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 20px;
+            height: 20px;
+            visible: root.page-visible;
+            for i in 8: Rectangle {
+                x: i * 10px; y: 100px; width: 5px; height: 5px; background: #00f;
+            }
+            Rectangle { x: root.pos; y: 0px; width: 10px; height: 10px; background: #f00; }
+        }
+    }
+}
+
+/// Moves an item, also while it is hidden, in a window that is created after `other_windows`.
+fn do_test_move_with_other_windows(other_windows: usize) {
+    let _others: Vec<_> = (0..other_windows).map(|_| SoftwareRenderer::new()).collect();
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = HiddenPageUi::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+    ui.set_pos(60.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 65, 5), RED);
+    assert_eq!(buffer[5 * 200 + 45], BLACK);
+
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 65, 5), BLACK);
+    ui.set_pos(80.);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 85, 5), RED);
+    assert_eq!(buffer[5 * 200 + 65], BLACK);
+    ui.set_pos(100.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 105, 5), RED);
+    assert_eq!(buffer[5 * 200 + 85], BLACK);
+    do_test_no_repaint(&window);
+}
+
+#[test]
+/// The 25th and later windows on a thread work as well.
+fn more_than_24_windows() {
+    do_test_move_with_other_windows(30);
+}
+
+#[test]
+/// The stacking order of the items inside an offscreen clip changes.
+/// Once the clip is on screen again, changing the order back must still repaint them.
+fn z_changes_back_after_change_in_offscreen_clip() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 0px;
+            in property <float> red-z: 1;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                clip: true;
+                Rectangle { z: root.red-z; background: #f00; }
+                Rectangle { background: #0f0; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED);
+    ui.set_pos(250.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), BLACK);
+    ui.set_red_z(-1.);
+    draw_and_read(&window, &mut buffer, 5, 5);
+    ui.set_pos(0.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), slint::Rgb8Pixel::new(0, 255, 0));
+
+    ui.set_red_z(1.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED, "the new order was missed");
+}
+
+#[test]
 /// Resizing a parent doesn't move its children, so a child outside the parent
 /// isn't repainted.
 fn resizing_parent_doesnt_repaint_overflowing_child() {
@@ -1594,6 +1787,398 @@ fn shrunk_parent_moves_its_overflowing_child() {
         do_test_render_region(renderer, 10, 10, 110, 30);
     }));
     do_test_no_repaint(&window);
+}
+
+#[test]
+/// A clip that is offscreen at first hides its child from every walk.
+/// Once an ancestor moves the clip onto the screen, a change of the child is repainted.
+fn child_of_revealed_clip_changes() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 250px;
+            in property <color> c: #f00;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 0px;
+                width: 100px;
+                height: 100px;
+                background: #010101;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 50px;
+                    height: 50px;
+                    background: #020202;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 20px;
+                        height: 20px;
+                        clip: true;
+                        Rectangle { x: 0px; y: 0px; width: 10px; height: 10px; background: root.c; }
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_pos(50.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 55, 5), RED);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert_eq!(
+        draw_and_read(&window, &mut buffer, 55, 5),
+        slint::Rgb8Pixel::new(0, 255, 0),
+        "the change of the child was missed"
+    );
+}
+
+#[test]
+/// A clip without a size hides its child from every walk.
+/// Once the clip grows, a change of the child is repainted.
+fn child_of_grown_clip_changes() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> w: 0px;
+            in property <color> c: #f00;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.w;
+                height: 20px;
+                clip: true;
+                Rectangle { x: 0px; y: 0px; width: 10px; height: 10px; background: root.c; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), BLACK);
+    ui.set_w(20.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert_eq!(
+        draw_and_read(&window, &mut buffer, 5, 5),
+        slint::Rgb8Pixel::new(0, 255, 0),
+        "the change of the child was missed"
+    );
+}
+
+#[test]
+/// An item that is created while the page is hidden is drawn when the page is shown,
+/// although its parent is offscreen.
+fn item_created_in_hidden_page_is_drawn() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> cond;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100px;
+                height: 100px;
+                visible: root.page-visible;
+                Rectangle {
+                    x: 250px;
+                    y: 0px;
+                    width: 20px;
+                    height: 20px;
+                    background: #020202;
+                    if root.cond: Rectangle {
+                        x: -125px; y: 0px; width: 10px; height: 10px; background: #f00;
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(false);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_cond(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 125, 5), RED);
+}
+
+#[test]
+/// A child that moves outside its parent while a walk over all items skips it
+/// is still drawn when it changes after it is shown again.
+fn hidden_child_moves_outside_parent_during_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <length> pos: 0px;
+            in property <color> c: #f00;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100px;
+                height: 100px;
+                visible: root.page-visible;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 20px;
+                    height: 20px;
+                    background: #020202;
+                    Rectangle { x: root.pos; y: 0px; width: 10px; height: 10px; background: root.c; }
+                }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED);
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), BLACK);
+    ui.set_pos(40.);
+    ui.set_extra(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert_eq!(
+        draw_and_read(&window, &mut buffer, 45, 5),
+        slint::Rgb8Pixel::new(0, 255, 0),
+        "the child outside its parent isn't drawn"
+    );
+}
+
+#[test]
+/// A parent that is resized while a walk over all items skips it
+/// still erases its overflowing child when it moves later.
+fn hidden_parent_of_overflowing_child_changes_during_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <length> pos: 0px;
+            in property <length> w: 20px;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 200px;
+                height: 100px;
+                visible: root.page-visible;
+                Rectangle {
+                    x: root.pos;
+                    y: 0px;
+                    width: 100px;
+                    height: 20px;
+                    background: #010101;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: root.w;
+                        height: 20px;
+                        background: #020202;
+                        Rectangle { x: 0px; y: 40px; width: 10px; height: 10px; background: #f00; }
+                    }
+                }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), RED);
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), BLACK);
+    ui.set_w(30.);
+    ui.set_extra(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), RED);
+
+    ui.set_pos(50.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), BLACK, "drawn at the old position");
+    assert_eq!(buffer[45 * 200 + 55], RED, "not drawn at the new position");
+}
+
+#[test]
+/// Moving a parent and then removing an `if` nested two levels inside it erases the `if`
+/// at its new position, and repaints nothing else.
+fn removed_item_in_moved_parent_is_erased() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 10px;
+            in property <bool> cond: true;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 10px;
+                width: 60px;
+                height: 60px;
+                background: #010101;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 50px;
+                    height: 50px;
+                    background: #020202;
+                    if root.cond: Rectangle {
+                        x: 5px; y: 5px; width: 10px; height: 10px; background: #f00;
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 20, 20), RED);
+    ui.set_pos(110.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 120, 20), RED);
+
+    ui.set_cond(false);
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 115, 15, 125, 25);
+    }));
+}
+
+#[test]
+/// Removing the rows of a moved parent also erases the items of the nested `for`,
+/// which reach outside their row.
+fn removed_rows_in_moved_parent_erase_nested_rows() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 10px;
+            in property <int> rows: 2;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 10px;
+                width: 80px;
+                height: 80px;
+                background: #010101;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 80px;
+                    height: 80px;
+                    background: #020202;
+                    for row in root.rows: Rectangle {
+                        x: 0px;
+                        y: row * 20px;
+                        width: 10px;
+                        height: 10px;
+                        background: #f00;
+                        for column in 3: Rectangle {
+                            x: 20px + column * 20px; y: 0px; width: 10px; height: 10px; background: #f00;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_pos(110.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 175, 35), RED);
+
+    const PAGE: slint::Rgb8Pixel = slint::Rgb8Pixel::new(2, 2, 2);
+    ui.set_rows(1);
+    assert_eq!(draw_and_read(&window, &mut buffer, 175, 35), PAGE, "the last row is still there");
+    assert_eq!(buffer[15 * 200 + 175], RED, "the first row is gone");
+    ui.set_rows(0);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    assert!(!buffer.contains(&RED), "the first row is still there");
+}
+
+#[test]
+/// Growing a clip and then removing an `if` inside it erases the part that the clip revealed.
+fn removed_item_in_grown_clip_is_erased() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> w: 20px;
+            in property <bool> cond: true;
+            background: black;
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: root.w;
+                height: 20px;
+                clip: true;
+                if root.cond: Rectangle {
+                    x: 0px; y: 0px; width: 100px; height: 10px; background: #f00;
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 60, 15), BLACK);
+    ui.set_w(80.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 60, 15), RED);
+
+    ui.set_cond(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 60, 15), BLACK, "the revealed part remains");
 }
 
 #[test]

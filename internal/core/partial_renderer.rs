@@ -21,7 +21,10 @@ use crate::item_rendering::{
     RenderText,
 };
 use crate::item_tree::ItemWeak;
-use crate::item_tree::{ItemTreeRc, ItemTreeWeak, ItemVisitorResult, ParentItemTraversalMode};
+use crate::item_tree::{
+    ItemTreeNode, ItemTreeRc, ItemTreeRef, ItemTreeRefPin, ItemTreeWeak, ItemVisitorResult,
+    ParentItemTraversalMode,
+};
 #[cfg(feature = "path")]
 use crate::items::Path;
 use crate::items::{
@@ -36,6 +39,7 @@ use crate::split_precision_number_pair::SplitPrecisionNumberPair;
 use crate::window::WindowAdapter;
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
+use bitfield_struct::bitfield;
 use core::cell::{Cell, RefCell};
 use core::ops::ControlFlow;
 use core::pin::Pin;
@@ -89,17 +93,29 @@ impl CachedRenderingData {
 /// in each variant, so it fits the enum's padding without growing the cache entry on 32- or
 /// 64-bit. It is excluded from geometry comparisons.
 ///
-/// `subtree_may_overflow` is clear only when it's safe to assume that no descendant reaches
+/// `subtree.may_overflow()` is clear only when it's safe to assume that no descendant reaches
 /// outside the item's bounding rect, so the bounding rect covers the item's whole subtree.
 /// When it is set, a descendant may reach outside, or it isn't known.
-/// It is a `bool` in each variant for the same reason as `sibling_index`.
+/// `subtree` is one byte in each variant for the same reason as `sibling_index`.
 ///
-/// **TODO:** `subtree_may_overflow` is in the wrong place. It isn't geometry, and every
+/// `subtree.has_uncached()` is set when a descendant has no cache entry, because a clip hid it
+/// from every walk, and moving or resizing the item can reveal it.
+///
+/// **TODO:** `subtree` is in the wrong place. It isn't geometry, and every
 /// place that replaces the geometry has to carry it over. It belongs in
 /// `PartialRenderingCachedData`.
 /// It stays here because this enum's padding is free, while a new field in
 /// `PartialRenderingCachedData` has no spare bytes to use and grows every cache entry.
 /// Move it once `PartialRenderingCachedData` can reuse the unused bytes of this enum.
+/// What the cache knows about the descendants of an item.
+#[bitfield(u8)]
+pub struct SubtreeBits {
+    may_overflow: bool,
+    has_uncached: bool,
+    #[bits(6)]
+    __: u8,
+}
+
 #[derive(Clone)]
 pub enum CachedItemBoundingBoxAndTransform {
     /// A regular item with a translation
@@ -109,7 +125,7 @@ pub enum CachedItemBoundingBoxAndTransform {
         /// The item's offset relative to its parent.
         offset: LogicalVector,
         sibling_index: u16,
-        subtree_may_overflow: bool,
+        subtree: SubtreeBits,
     },
     /// An item such as Rotate that defines an additional transformation
     ItemWithTransform {
@@ -118,14 +134,14 @@ pub enum CachedItemBoundingBoxAndTransform {
         /// The item's transform to apply to children.
         transform: Box<ItemTransform>,
         sibling_index: u16,
-        subtree_may_overflow: bool,
+        subtree: SubtreeBits,
     },
     /// A clip item.
     ClipItem {
         /// The item's geometry relative to its parent.
         geometry: LogicalRect,
         sibling_index: u16,
-        subtree_may_overflow: bool,
+        subtree: SubtreeBits,
     },
 }
 
@@ -160,27 +176,19 @@ impl CachedItemBoundingBoxAndTransform {
         }
     }
 
-    fn subtree_may_overflow_mut(&mut self) -> &mut bool {
+    fn subtree_mut(&mut self) -> &mut SubtreeBits {
         match self {
-            CachedItemBoundingBoxAndTransform::RegularItem { subtree_may_overflow, .. }
-            | CachedItemBoundingBoxAndTransform::ItemWithTransform {
-                subtree_may_overflow, ..
-            }
-            | CachedItemBoundingBoxAndTransform::ClipItem { subtree_may_overflow, .. } => {
-                subtree_may_overflow
-            }
+            CachedItemBoundingBoxAndTransform::RegularItem { subtree, .. }
+            | CachedItemBoundingBoxAndTransform::ItemWithTransform { subtree, .. }
+            | CachedItemBoundingBoxAndTransform::ClipItem { subtree, .. } => subtree,
         }
     }
 
-    fn subtree_may_overflow(&self) -> bool {
+    fn subtree(&self) -> SubtreeBits {
         match self {
-            CachedItemBoundingBoxAndTransform::RegularItem { subtree_may_overflow, .. }
-            | CachedItemBoundingBoxAndTransform::ItemWithTransform {
-                subtree_may_overflow, ..
-            }
-            | CachedItemBoundingBoxAndTransform::ClipItem { subtree_may_overflow, .. } => {
-                *subtree_may_overflow
-            }
+            CachedItemBoundingBoxAndTransform::RegularItem { subtree, .. }
+            | CachedItemBoundingBoxAndTransform::ItemWithTransform { subtree, .. }
+            | CachedItemBoundingBoxAndTransform::ClipItem { subtree, .. } => *subtree,
         }
     }
 
@@ -209,7 +217,7 @@ impl CachedItemBoundingBoxAndTransform {
         let geometry = item_rc.geometry();
 
         if item_rc.borrow().as_ref().clips_children() {
-            return Self::ClipItem { geometry, sibling_index, subtree_may_overflow: false };
+            return Self::ClipItem { geometry, sibling_index, subtree: SubtreeBits::new() };
         }
 
         let bounding_rect = item_rc.bounding_rect(&geometry, window_adapter);
@@ -225,14 +233,14 @@ impl CachedItemBoundingBoxAndTransform {
                     .then_translate(geometry.origin.to_vector().cast())
                     .into(),
                 sibling_index,
-                subtree_may_overflow: false,
+                subtree: SubtreeBits::new(),
             }
         } else {
             Self::RegularItem {
                 bounding_rect,
                 offset: geometry.origin.to_vector(),
                 sibling_index,
-                subtree_may_overflow: false,
+                subtree: SubtreeBits::new(),
             }
         }
     }
@@ -247,6 +255,9 @@ struct TrackedWindow {
     changed: RefCell<alloc::vec::Vec<u32>>,
     /// Set when the item trees changed, so the next frame must walk all items.
     needs_full_walk: Cell<bool>,
+    /// Set once an entry doesn't fit in a tracker key, and never reset:
+    /// every frame then walks all items.
+    always_full_walk: Cell<bool>,
     window_adapter: RefCell<Option<Weak<dyn WindowAdapter>>>,
     /// While a frame is built, a change waits for the next frame instead of requesting one,
     /// like the window's redraw tracker.
@@ -310,20 +321,12 @@ type CacheKey = SplitPrecisionNumberPair<3>;
 compile_error!("the partial renderer's tracker key needs a 32-bit or 64-bit target");
 
 /// Puts the item of a cache entry on the changed list when its tracker goes dirty.
-/// The largest entry index of a window stands for all entries that don't fit,
-/// and makes the next frame walk all items.
 struct ChangeHandler(CacheKey);
 
 impl PropertyDirtyHandler for ChangeHandler {
     fn notify(self: Pin<&Self>) {
         let (window, index) = self.0.split();
-        notify_window(window, |window_state| {
-            if Some(index) == CacheKey::max_right(window) {
-                window_state.needs_full_walk.set(true);
-            } else {
-                window_state.changed.borrow_mut().push(index);
-            }
-        });
+        notify_window(window, |window| window.changed.borrow_mut().push(index));
     }
 }
 
@@ -341,41 +344,6 @@ impl PropertyDirtyHandler for StructureHandler {
 type ChangeTracker = PropertyTracker<false, ChangeHandler>;
 type StructureTracker = PropertyTracker<false, StructureHandler>;
 
-/// Marks the ancestors of `item` as `subtree_may_overflow`, going up from its parent.
-///
-/// With `stop_at_first_fit`, `rect` is in the coordinates of `item`'s parent.
-/// The walk marks the ancestors that don't cover `rect` and stops at the first one that does:
-/// that ancestor's own check against its parent covers the rest.
-/// Without it, the walk marks all the ancestors and ignores `rect`.
-/// A clip item ends the walk either way, since it clips its descendants.
-fn propagate_may_overflow(
-    cache: &mut PartialRendererCache,
-    item: &ItemRc,
-    mut rect: LogicalRect,
-    stop_at_first_fit: bool,
-) {
-    let mut current = item.clone();
-    while !(stop_at_first_fit && rect.is_empty()) {
-        let Some((parent, entry)) =
-            current.parent_item(ParentItemTraversalMode::StopAtPopups).and_then(|parent| {
-                let entry = parent.borrow().cached_rendering_data_offset().get_entry(cache)?;
-                Some((parent, entry))
-            })
-        else {
-            return;
-        };
-        if matches!(entry.data, CachedItemBoundingBoxAndTransform::ClipItem { .. }) {
-            return;
-        }
-        rect = entry.data.transform().outer_transformed_rect(&rect.cast()).cast();
-        if stop_at_first_fit && entry.data.bounding_rect().contains_rect(&rect) {
-            return;
-        }
-        *entry.data.subtree_may_overflow_mut() = true;
-        current = parent;
-    }
-}
-
 // The key fits in the padding of a tracker, so that the handlers don't make it any bigger.
 const _: () = assert!(
     core::mem::size_of::<ChangeTracker>() == core::mem::size_of::<PropertyTracker<false, ()>>()
@@ -389,10 +357,9 @@ fn new_change_tracker(window: WindowId, index: usize) -> Pin<Box<ChangeTracker>>
     let index = match u32::try_from(index) {
         Ok(index) if index < max_index => index,
         _ => {
-            crate::thread_local! { static WARNED: Cell<bool> = const { Cell::new(false) } }
-            if !WARNED.with(|warned| warned.replace(true)) {
+            if with_window(window, |window| !window.always_full_walk.replace(true)) == Some(true) {
                 const MESSAGE: &str = "Slint: more items than the partial renderer can track \
-                    one by one, a change to one of them makes the next frame walk all items";
+                    one by one, every frame of this window walks all items from now on";
                 // Core has no warning level without the `log` crate.
                 #[cfg(feature = "log")]
                 log::warn!("{MESSAGE}");
@@ -433,12 +400,6 @@ struct PartialRendererCache {
     generation: usize,
     /// The [`TrackedWindow`] of this cache.
     window: WindowId,
-    /// Per ItemTree (keyed by its instance pointer), the union of the clipped screen-space
-    /// regions of the tree's own items, as of the tree's last visit by
-    /// [`PartialRenderer::compute_dirty_regions`]. Nested trees have their own entry.
-    /// When a tree is destroyed, this is the region that needs to be repainted
-    /// (see [`PartialRenderingState::free_graphics_resources`]).
-    tree_screen_rects: alloc::collections::BTreeMap<usize, LogicalRect>,
 }
 
 impl Default for PartialRendererCache {
@@ -455,7 +416,6 @@ impl Default for PartialRendererCache {
                 windows.insert(TrackedWindow::default());
                 window
             }),
-            tree_screen_rects: Default::default(),
         }
     }
 }
@@ -488,6 +448,79 @@ impl PartialRendererCache {
         self.slab.get(index).and_then(|entry| entry.item.upgrade())
     }
 
+    /// Calls `f` with the geometry entry of each ancestor of `item`, from its parent upwards.
+    /// It stops when `f` returns `Break`, or when an ancestor has no cache entry.
+    fn visit_ancestors(
+        &mut self,
+        item: &ItemRc,
+        mut f: impl FnMut(&mut CachedItemBoundingBoxAndTransform) -> ControlFlow<()>,
+    ) {
+        let mut current = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+        while let Some(parent) = current {
+            let Some(entry) = parent.borrow().cached_rendering_data_offset().get_entry(self) else {
+                return;
+            };
+            if f(&mut entry.data).is_break() {
+                return;
+            }
+            current = parent.parent_item(ParentItemTraversalMode::StopAtPopups);
+        }
+    }
+
+    /// Sets `may_overflow` on the ancestors of `item`, going up from its parent.
+    ///
+    /// With `stop_at_first_fit`, `rect` is in the coordinates of `item`'s parent.
+    /// The walk marks the ancestors that don't cover `rect` and stops at the first one that does:
+    /// that ancestor's own check against its parent covers the rest.
+    /// Without it, the walk marks all the ancestors and ignores `rect`.
+    /// A clip item ends the walk either way, since it clips its descendants.
+    fn propagate_may_overflow(
+        &mut self,
+        item: &ItemRc,
+        mut rect: LogicalRect,
+        stop_at_first_fit: bool,
+    ) {
+        if stop_at_first_fit && rect.is_empty() {
+            return;
+        }
+        self.visit_ancestors(item, |geom| {
+            if matches!(geom, CachedItemBoundingBoxAndTransform::ClipItem { .. }) {
+                return ControlFlow::Break(());
+            }
+            rect = geom.transform().outer_transformed_rect(&rect.cast()).cast();
+            if stop_at_first_fit && geom.bounding_rect().contains_rect(&rect) {
+                return ControlFlow::Break(());
+            }
+            geom.subtree_mut().set_may_overflow(true);
+            ControlFlow::Continue(())
+        });
+    }
+
+    /// Sets `has_uncached` on the ancestors of `item`.
+    /// An empty clip ends the walk: moving its ancestors doesn't reveal what it hides.
+    ///
+    /// Up to the nearest clip, they're also marked `may_overflow`,
+    /// because the size of an item without a cache entry isn't known.
+    fn propagate_has_uncached(&mut self, item: &ItemRc) {
+        let mut inside_clip = false;
+        self.visit_ancestors(item, |geom| {
+            let was_marked = geom.subtree().has_uncached();
+            geom.subtree_mut().set_has_uncached(true);
+            if matches!(geom, CachedItemBoundingBoxAndTransform::ClipItem { .. }) {
+                inside_clip = true;
+                if geom.bounding_rect().is_empty() {
+                    return ControlFlow::Break(());
+                }
+            }
+            if !inside_clip {
+                geom.subtree_mut().set_may_overflow(true);
+            } else if was_marked {
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
+    }
+
     /// The index that the next [`Self::insert`] returns.
     pub fn next_index(&self) -> usize {
         self.slab.vacant_key()
@@ -498,12 +531,49 @@ impl PartialRendererCache {
         self.slab.remove(index)
     }
 
-    /// Merges `rect` into the screen region of the item tree identified by `tree_key`.
-    fn add_tree_screen_rect(&mut self, tree_key: usize, rect: &LogicalRect) {
-        if !rect.is_empty() {
-            let acc = self.tree_screen_rects.entry(tree_key).or_default();
-            *acc = acc.union(rect);
+    /// Sets the subtree bits of `new`, which replaces `old` as the cached geometry of `item`.
+    /// The bits stay as they were, unless the geometry changes:
+    /// the descendants may then reach outside the item and its ancestors.
+    fn carry_over_subtree_bits(
+        &mut self,
+        item: &ItemRc,
+        old: &CachedItemBoundingBoxAndTransform,
+        new: &mut CachedItemBoundingBoxAndTransform,
+    ) {
+        let geometry_changed = !old.same_geometry(new);
+        new.subtree_mut().set_may_overflow(old.subtree().may_overflow() || geometry_changed);
+        new.subtree_mut().set_has_uncached(old.subtree().has_uncached());
+        if geometry_changed {
+            self.propagate_may_overflow(item, *new.bounding_rect(), false);
+            if new.subtree().has_uncached() {
+                self.propagate_has_uncached(item);
+            }
         }
+    }
+
+    /// Visits the descendants of `item`, which the walk over all items skips.
+    /// This updates their `has_uncached` bit and their `sibling_index`.
+    /// It also registers the `for` and `if` below as dependencies,
+    /// so skipping them doesn't hide a change of the structure.
+    fn visit_skipped_descendants(&mut self, item: &ItemRc) {
+        crate::item_tree::visit_items(
+            item.item_tree(),
+            crate::item_tree::TraversalOrder::BackToFront,
+            |tree, descendant, index, next_sibling_index: &Cell<u16>| {
+                match descendant.cached_rendering_data_offset().get_entry(self) {
+                    Some(entry) => {
+                        entry.data.subtree_mut().set_has_uncached(false);
+                        let sibling_index = next_sibling_index.get();
+                        *entry.data.sibling_index() = sibling_index;
+                        next_sibling_index.set(sibling_index.saturating_add(1));
+                    }
+                    None => self.propagate_has_uncached(&ItemRc::new(tree.clone(), index)),
+                }
+                ItemVisitorResult::Continue(Cell::new(0))
+            },
+            Cell::new(0),
+            Some(item.index()),
+        );
     }
 
     /// Removes all entries from the cache and increases the cache's generation count, so
@@ -511,7 +581,6 @@ impl PartialRendererCache {
     pub fn clear(&mut self) {
         self.slab.clear();
         self.generation += 1;
-        self.tree_screen_rects.clear();
         with_window(self.window, |window| {
             window.changed.take();
             window.needs_full_walk.set(true);
@@ -709,6 +778,82 @@ fn clipped_item_dirty_region(
     screen_clip.intersection(&clip).unwrap_or_default()
 }
 
+/// Identifies an item tree by its instance pointer.
+type ItemTreeKey = usize;
+
+fn item_tree_key(tree: ItemTreeRef) -> ItemTreeKey {
+    ItemTreeRef::as_ptr(tree).as_ptr() as usize
+}
+
+/// The transform to the screen for an item below `ancestors`, and the screen region that the
+/// `ancestors` clip it to, from their cached geometry.
+/// `ancestors` go from the root item down to the item's parent.
+/// Returns `None` if `root`, the tree of the root item, isn't one of the `components`,
+/// or if an ancestor has no cached geometry.
+fn parent_transform_and_clip(
+    cache: &mut PartialRendererCache,
+    ancestors: &[ItemRc],
+    root: ItemTreeKey,
+    components: &[(ItemTreeKey, LogicalPoint)],
+    screen: LogicalRect,
+) -> Option<(ItemTransform, LogicalRect)> {
+    let origin = components.iter().find(|(component, _)| *component == root)?.1;
+    let mut transform = ItemTransform::translation(origin.x as f32, origin.y as f32);
+    let mut clip = screen;
+    for ancestor in ancestors {
+        let entry = ancestor.borrow().cached_rendering_data_offset().get_entry(cache)?;
+        clip = clipped_item_dirty_region(&entry.data, (transform, None), &clip);
+        transform = entry.data.transform().then(&transform);
+    }
+    Some((transform, clip))
+}
+
+/// Adds the screen rects of the item at `node` of `tree` and of its descendants to `region`,
+/// from their cached geometry.
+/// `transform` and `clip` are those of the item's parent.
+///
+/// Works while `tree` is being destroyed, when no [`ItemRc`] of its items exists.
+fn add_subtree_screen_rects(
+    cache: &mut PartialRendererCache,
+    tree: ItemTreeRefPin<'_>,
+    node: u32,
+    transform: &ItemTransform,
+    clip: &LogicalRect,
+    region: &mut DirtyRegion,
+) {
+    match tree.as_ref().get_item_tree().as_slice()[node as usize] {
+        ItemTreeNode::Item { children_index, children_count, .. } => {
+            let item = tree.as_ref().get_item_ref(node);
+            let Some(entry) = item.cached_rendering_data_offset().get_entry(cache) else { return };
+            if let Some(rect) = clipped_screen_rect(entry.data.bounding_rect(), transform, clip) {
+                region.add_rect(rect);
+            }
+            if !entry.data.subtree().may_overflow() {
+                return;
+            }
+            let clip = clipped_item_dirty_region(&entry.data, (*transform, None), clip);
+            if clip.is_empty() {
+                return;
+            }
+            let transform = entry.data.transform().then(transform);
+            for child in children_index..children_index + children_count {
+                add_subtree_screen_rects(cache, tree, child, &transform, &clip, region);
+            }
+        }
+        ItemTreeNode::DynamicTree { index, .. } => {
+            let range = tree.as_ref().get_subtree_range(index);
+            for subindex in range.start..range.end {
+                let mut subtree = ItemTreeWeak::default();
+                tree.as_ref().get_subtree(index, subindex, &mut subtree);
+                if let Some(subtree) = subtree.upgrade() {
+                    let subtree = ItemTreeRc::borrow_pin(&subtree);
+                    add_subtree_screen_rects(cache, subtree, 0, transform, clip, region);
+                }
+            }
+        }
+    }
+}
+
 /// Put this structure in the renderer to help with partial rendering
 ///
 /// This is constructed from a [`PartialRenderingState`]
@@ -823,11 +968,6 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 let (geometry_tracker, mut new_geom) =
                     self.evaluate_geometry(window, &item_rc, entry_index, my_sibling_index);
 
-                // The region the item covers on screen. It is merged into the owning
-                // tree's entry in `tree_screen_rects` so that destroying the tree can
-                // repaint that region (see `PartialRenderingState::free_graphics_resources`),
-                // and it doubles as the item's current-position dirty rect in the branches
-                // below.
                 let new_screen_rect = clipped_screen_rect(
                     new_geom.bounding_rect(),
                     &state.transform_to_screen,
@@ -838,15 +978,6 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 let rendering_data = item.cached_rendering_data_offset();
                 let mut cache = self.cache.borrow_mut();
 
-                let tree_key = vtable::VRef::as_ptr(crate::item_tree::ItemTreeRc::borrow(component))
-                    .as_ptr() as usize;
-                if index == 0
-                    && let Some(acc) = cache.tree_screen_rects.get_mut(&tree_key)
-                {
-                    // Entering the tree: rebuild its screen region from this pass's visits.
-                    *acc = LogicalRect::default();
-                }
-                cache.add_tree_screen_rect(tree_key, &new_screen_rect);
                 if T::SUPPORTS_BACKDROP_BLUR
                     && !new_screen_rect.is_empty()
                     && ItemRef::downcast_pin::<BackdropBlur>(item).is_some()
@@ -864,6 +995,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         ..
                     }) => {
                         *cached_geometry_tracker = Some(geometry_tracker);
+                        cached_geom.subtree_mut().set_has_uncached(false);
                         let rendering_dirty =
                             painting_tracker.as_ref().is_some_and(|tr| tr.is_dirty());
 
@@ -912,10 +1044,10 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             new_state
                                 .adjust_transforms_for_child(&new_geom.transform(), &old_transform);
 
-                            *new_geom.subtree_may_overflow_mut() = true;
+                            new_geom.subtree_mut().set_may_overflow(true);
                             let rect = *new_geom.bounding_rect();
                             *cached_geom = new_geom;
-                            propagate_may_overflow(&mut cache, &item_rc, rect, false);
+                            cache.propagate_may_overflow(&item_rc, rect, false);
 
                             return ItemVisitorResult::Continue(new_state);
                         }
@@ -956,10 +1088,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                                 &new_state.clipped,
                             );
                             if new_state.clipped.is_empty() {
-                                // Visiting registers the `for` and `if` below as dependencies,
-                                // so skipping the children doesn't hide a change of the structure.
-                                item_rc
-                                    .visit_descendants(false, |_| ControlFlow::<()>::Continue(()));
+                                cache.visit_skipped_descendants(&item_rc);
                                 return ItemVisitorResult::SkipChildren;
                             }
                             ItemVisitorResult::Continue(new_state)
@@ -974,7 +1103,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         rendering_data.cache_index.set(index);
                         rendering_data.cache_generation.set(cache.generation());
                         let rect = *new_geom.bounding_rect();
-                        propagate_may_overflow(&mut cache, &item_rc, rect, true);
+                        cache.propagate_may_overflow(&item_rc, rect, true);
 
                         new_state.adjust_transforms_for_child(
                             &new_geom.transform(),
@@ -989,7 +1118,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
 
                         self.dirty_region.add_rect(new_screen_rect);
                         if new_state.clipped.is_empty() {
-                            item_rc.visit_descendants(false, |_| ControlFlow::<()>::Continue(()));
+                            cache.visit_skipped_descendants(&item_rc);
                             ItemVisitorResult::SkipChildren
                         } else {
                             ItemVisitorResult::Continue(new_state)
@@ -1040,23 +1169,29 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         (tracker, geometry)
     }
 
-    /// Marks the old and the new region of each changed item and its descendants as dirty,
+    /// Marks the old and the new region of each item in `changed_entries` and its descendants as dirty,
     /// without visiting the other items.
     /// Returns false when an item can't be placed on screen, and all items must be walked.
     // TODO: Drop "greedy" from the name once the full walk is gone.
     fn compute_dirty_regions_greedy(
         &mut self,
-        components: &[(ItemTreeWeak, LogicalPoint)],
+        changed_entries: &[u32],
+        components: &[(ItemTreeKey, LogicalPoint)],
         size: LogicalSize,
     ) -> bool {
         let window = self.cache.borrow().window;
-        let items = with_window(window, |window| window.changed.take()).unwrap_or_default();
         let screen = LogicalRect::from_size(size);
-        for index in items {
+        for &index in changed_entries {
             let Some(item_rc) = self.cache.borrow().item_at(index as usize) else { continue };
-            let Some((transform, clip)) =
-                self.parent_transform_and_clip(&item_rc, components, screen)
-            else {
+            let ancestors = item_rc.ancestors_from_root();
+            let root = ancestors.first().unwrap_or(&item_rc);
+            let Some((transform, clip)) = parent_transform_and_clip(
+                &mut self.cache.borrow_mut(),
+                &ancestors,
+                item_tree_key(ItemTreeRc::borrow(root.item_tree())),
+                components,
+                screen,
+            ) else {
                 return false;
             };
             let item = item_rc.borrow();
@@ -1078,18 +1213,11 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             // An item that starts or stops clipping changes what its descendants show.
             let kind_changed =
                 core::mem::discriminant(&old_geom) != core::mem::discriminant(&new_geom);
-            // The bit stays as it was, unless the geometry changes:
-            // the descendants may then reach outside the item and its ancestors.
-            *new_geom.subtree_may_overflow_mut() =
-                old_geom.subtree_may_overflow() || geometry_changed;
-            if geometry_changed {
-                let rect = *new_geom.bounding_rect();
-                propagate_may_overflow(&mut self.cache.borrow_mut(), &item_rc, rect, false);
-            }
+            self.cache.borrow_mut().carry_over_subtree_bits(&item_rc, &old_geom, &mut new_geom);
             if geometry_changed || rendering_dirty {
-                self.mark_screen_rect(&item_rc, new_geom.bounding_rect(), &transform, &clip);
+                self.mark_dirty_rect(new_geom.bounding_rect(), transform, &clip);
                 if geometry_changed {
-                    self.mark_screen_rect(&item_rc, old_geom.bounding_rect(), &transform, &clip);
+                    self.mark_dirty_rect(old_geom.bounding_rect(), transform, &clip);
                 }
                 // The descendants move with the item only if the transform of its children
                 // changed. They're already covered by the rects marked above if the item's
@@ -1101,7 +1229,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             || ItemRef::downcast_pin::<Opacity>(item).is_some()
                             || ItemRef::downcast_pin::<Layer>(item).is_some()));
                 if affects_children
-                    && (old_geom.subtree_may_overflow() || new_geom.subtree_may_overflow())
+                    && (old_geom.subtree().may_overflow() || new_geom.subtree().may_overflow())
                     && !self.mark_descendants(
                         &item_rc,
                         &old_geom.transform().then(&transform),
@@ -1110,6 +1238,19 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                     )
                 {
                     return false;
+                }
+                // Resizing a clip moves nothing, but it can reveal descendants without a cache entry.
+                if !affects_children
+                    && matches!(new_geom, CachedItemBoundingBoxAndTransform::ClipItem { .. })
+                    && new_geom.subtree().has_uncached()
+                {
+                    let clip = clipped_item_dirty_region(&new_geom, (transform, None), &clip);
+                    let transform = new_geom.transform().then(&transform);
+                    if !clip.is_empty()
+                        && !self.mark_descendants(&item_rc, &transform, &transform, &clip)
+                    {
+                        return false;
+                    }
                 }
             }
             let mut cache = self.cache.borrow_mut();
@@ -1140,14 +1281,18 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             if let Some(item_rc) = item_rc
                 && let Some(entry) = cache.get_mut(index as usize)
             {
-                let (tracker, geometry) = self.evaluate_geometry(
+                let (tracker, mut geometry) = self.evaluate_geometry(
                     window,
                     &item_rc,
                     index as usize,
                     *entry.data.sibling_index(),
                 );
                 entry.geometry_tracker = Some(tracker);
-                entry.data = geometry;
+                let old_geometry = entry.data.clone();
+                cache.carry_over_subtree_bits(&item_rc, &old_geometry, &mut geometry);
+                if let Some(entry) = cache.get_mut(index as usize) {
+                    entry.data = geometry;
+                }
             }
         }
     }
@@ -1176,16 +1321,14 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         .map(|entry| entry.data.clone())
                 };
                 let Some(geometry) = geometry else { return ItemVisitorResult::Abort };
-                self.mark_screen_rect(&child_rc, geometry.bounding_rect(), &old_transform, &clip);
+                self.mark_dirty_rect(geometry.bounding_rect(), old_transform, &clip);
                 if new_transform != old_transform {
-                    self.mark_screen_rect(
-                        &child_rc,
-                        geometry.bounding_rect(),
-                        &new_transform,
-                        &clip,
-                    );
+                    self.mark_dirty_rect(geometry.bounding_rect(), new_transform, &clip);
                 }
-                if !geometry.subtree_may_overflow() {
+                let reveals_uncached = geometry.subtree().has_uncached()
+                    && clipped_screen_rect(geometry.bounding_rect(), &new_transform, &clip)
+                        .is_some();
+                if !geometry.subtree().may_overflow() && !reveals_uncached {
                     return ItemVisitorResult::SkipChildren;
                 }
                 let child_clip = clipped_item_dirty_region(
@@ -1206,45 +1349,6 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             Some(item.index()),
         );
         !result.has_aborted()
-    }
-
-    /// Marks `rect`, relative to `item`'s parent, as dirty, and adds it to the region of
-    /// `item`'s tree.
-    fn mark_screen_rect(
-        &mut self,
-        item: &ItemRc,
-        rect: &LogicalRect,
-        transform: &ItemTransform,
-        clip: &LogicalRect,
-    ) {
-        let Some(rect) = clipped_screen_rect(rect, transform, clip) else { return };
-        self.dirty_region.add_rect(rect);
-        let tree_key = vtable::VRef::as_ptr(ItemTreeRc::borrow(item.item_tree())).as_ptr() as usize;
-        self.cache.borrow_mut().add_tree_screen_rect(tree_key, &rect);
-    }
-
-    /// The transform from the coordinates of `item`'s parent to the screen, and the screen
-    /// region that `item`'s ancestors clip it to, from their cached geometry.
-    fn parent_transform_and_clip(
-        &self,
-        item: &ItemRc,
-        components: &[(ItemTreeWeak, LogicalPoint)],
-        screen: LogicalRect,
-    ) -> Option<(ItemTransform, LogicalRect)> {
-        let ancestors = item.ancestors_from_root();
-        let root = ancestors.first().unwrap_or(item);
-        let origin = components.iter().find_map(|(component, origin)| {
-            component.upgrade().filter(|component| root.is_root_item_of(component)).map(|_| *origin)
-        })?;
-        let mut transform = ItemTransform::translation(origin.x as f32, origin.y as f32);
-        let mut clip = screen;
-        let mut cache = self.cache.borrow_mut();
-        for ancestor in &ancestors {
-            let entry = ancestor.borrow().cached_rendering_data_offset().get_entry(&mut cache)?;
-            clip = clipped_item_dirty_region(&entry.data, (transform, None), &clip);
-            transform = entry.data.transform().then(&transform);
-        }
-        Some((transform, clip))
     }
 
     /// Adds everything that each backdrop blur reading from `region` reads,
@@ -1336,7 +1440,7 @@ impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_
             .borrow()
             .cached_rendering_data_offset()
             .get_entry(&mut self.cache.borrow_mut())
-            .filter(|e| !e.data.subtree_may_overflow())
+            .filter(|e| !e.data.subtree().may_overflow())
             .map(|e| *e.data.bounding_rect())
             .is_some_and(|rect| !self.item_is_drawn(&rect))
     }
@@ -1479,7 +1583,7 @@ pub struct PartialRenderingState {
 struct FullWalkKey {
     generation: usize,
     size: LogicalSize,
-    components: alloc::vec::Vec<(usize, LogicalPoint)>,
+    components: alloc::vec::Vec<(ItemTreeKey, LogicalPoint)>,
     /// Backdrop blurs are only collected by the walk over all items.
     has_backdrop_blur: bool,
 }
@@ -1512,17 +1616,19 @@ impl PartialRenderingState {
                 .iter()
                 .filter_map(|(component, origin)| {
                     let component = component.upgrade()?;
-                    Some((
-                        vtable::VRef::as_ptr(ItemTreeRc::borrow(&component)).as_ptr() as usize,
-                        *origin,
-                    ))
+                    Some((item_tree_key(ItemTreeRc::borrow(&component)), *origin))
                 })
                 .collect(),
             has_backdrop_blur: false,
         };
         let window = self.partial_cache.borrow().window;
-        let needs_full_walk =
-            with_window(window, |window| window.needs_full_walk.get()).unwrap_or(true);
+        let (needs_full_walk, changed_entries) = with_window(window, |window| {
+            (window.needs_full_walk.get() || window.always_full_walk.get(), window.changed.take())
+        })
+        .unwrap_or_else(|| {
+            crate::debug_log!("Slint: the partial renderer lost the state of its window");
+            (true, Default::default())
+        });
         if !(!needs_full_walk
             && self.last_full_walk.borrow().as_ref().is_some_and(|last| {
                 !last.has_backdrop_blur
@@ -1532,16 +1638,16 @@ impl PartialRenderingState {
             })
             // The greedy path: only the changed items are visited.
             // Returns `false` if it failed and the full walk must run.
-            && partial_renderer.compute_dirty_regions_greedy(components, logical_window_size))
+            && partial_renderer.compute_dirty_regions_greedy(
+                &changed_entries,
+                &key.components,
+                logical_window_size,
+            ))
         {
             // TODO: Once the greedy path covers all cases, rename this to `legacy_fallback`
             // and remove it.
             // Changes made while walking stay for the next frame.
-            let changed_before_walk = with_window(window, |window| {
-                window.needs_full_walk.set(false);
-                window.changed.take()
-            })
-            .unwrap_or_default();
+            with_window(window, |window| window.needs_full_walk.set(false));
             let structure_tracker = new_structure_tracker(window);
             structure_tracker.as_ref().evaluate_as_dependency_root(|| {
                 for (component, origin) in components {
@@ -1554,7 +1660,7 @@ impl PartialRenderingState {
                     }
                 }
             });
-            partial_renderer.rearm_dirty_changed_items(window, &changed_before_walk);
+            partial_renderer.rearm_dirty_changed_items(window, &changed_entries);
             self.structure_tracker.replace(Some(structure_tracker));
             self.last_full_walk.replace(Some(FullWalkKey {
                 has_backdrop_blur: !partial_renderer.backdrop_blurs.is_empty(),
@@ -1599,19 +1705,52 @@ impl PartialRenderingState {
     /// covered is repainted in the next frame.
     pub fn free_graphics_resources(
         &self,
-        component: crate::item_tree::ItemTreeRef,
+        component: ItemTreeRef,
         items: &mut dyn Iterator<Item = Pin<ItemRef<'_>>>,
     ) {
+        self.mark_destroyed_tree(component);
+
         let mut cache = self.partial_cache.borrow_mut();
-
-        let tree_key = vtable::VRef::as_ptr(component).as_ptr() as usize;
-        if let Some(rect) = cache.tree_screen_rects.remove(&tree_key) {
-            self.force_dirty.borrow_mut().add_rect(rect);
-        }
-
         for item in items {
             item.cached_rendering_data_offset().release(&mut cache);
         }
+    }
+
+    /// Marks the screen region of `component`, including the item trees nested in it, as dirty.
+    fn mark_destroyed_tree(&self, component: ItemTreeRef) {
+        #![allow(unsafe_code)]
+        let last_walk = self.last_full_walk.borrow();
+        let Some(last_walk) = last_walk.as_ref() else { return };
+        // Safety: item trees live in an `ItemTreeRc`, which pins them.
+        let tree = unsafe { Pin::new_unchecked(component) };
+
+        let mut ancestors = alloc::vec::Vec::new();
+        if let Some(parent) =
+            ItemRc::parent_item_of_tree(tree, ParentItemTraversalMode::StopAtPopups)
+        {
+            ancestors = parent.ancestors_from_root();
+            ancestors.push(parent);
+        }
+        let root = ancestors.first().map_or(component, |root| ItemTreeRc::borrow(root.item_tree()));
+
+        let mut cache = self.partial_cache.borrow_mut();
+        if last_walk.components.iter().any(|(key, _)| *key == item_tree_key(component)) {
+            // A new component can get the same address, and would then look like this one.
+            with_window(cache.window, |window| window.needs_full_walk.set(true));
+        }
+        // A tree nested in one that is being destroyed can't reach its parent anymore,
+        // so it isn't found here. The region of the outer tree covers it.
+        let Some((transform, clip)) = parent_transform_and_clip(
+            &mut cache,
+            &ancestors,
+            item_tree_key(root),
+            &last_walk.components,
+            LogicalRect::from_size(last_walk.size),
+        ) else {
+            return;
+        };
+        let mut region = self.force_dirty.borrow_mut();
+        add_subtree_screen_rects(&mut cache, tree, 0, &transform, &clip, &mut region);
     }
 
     /// Clears the partial rendering cache. Use this for example when the entire underlying window surface changes.
@@ -1669,17 +1808,6 @@ fn tracker_reports_its_entry() {
 }
 
 #[test]
-fn tracker_of_an_entry_that_does_not_fit_requests_a_full_walk() {
-    let max_index = CacheKey::max_right(0).unwrap() as usize;
-    assert_eq!(
-        changed_by_tracker_for_entry(max_index - 1),
-        (alloc::vec![max_index as u32 - 1], false)
-    );
-    assert_eq!(changed_by_tracker_for_entry(max_index), (alloc::vec![], true));
-    assert_eq!(changed_by_tracker_for_entry(usize::MAX), (alloc::vec![], true));
-}
-
-#[test]
 fn windows_get_distinct_ids_that_are_reused() {
     let first = PartialRendererCache::default();
     let second = PartialRendererCache::default();
@@ -1694,4 +1822,18 @@ fn many_windows_can_exist_at_once() {
     let caches: alloc::vec::Vec<_> = (0..100).map(|_| PartialRendererCache::default()).collect();
     assert_eq!(caches.last().unwrap().window, 99);
     let _tracker = new_change_tracker(caches.last().unwrap().window, 1);
+}
+
+#[test]
+fn an_entry_that_does_not_fit_makes_every_frame_walk_all_items() {
+    let cache = PartialRendererCache::default();
+    let max_index = CacheKey::max_right(cache.window).unwrap() as usize;
+    let always_full_walk = || with_window(cache.window, |w| w.always_full_walk.get()).unwrap();
+    let _fits = new_change_tracker(cache.window, max_index - 1);
+    assert!(!always_full_walk());
+    let _overflows = new_change_tracker(cache.window, max_index);
+    assert!(always_full_walk());
+    // A frame clears the one-off request, but not this one.
+    with_window(cache.window, |w| w.needs_full_walk.set(false));
+    assert!(always_full_walk());
 }

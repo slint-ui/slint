@@ -435,9 +435,17 @@ impl ItemRc {
             return Some(ItemRc::new(self.item_tree.clone(), parent_index));
         }
 
+        Self::parent_item_of_tree(comp_ref_pin, find_mode)
+    }
+
+    /// Return the parent item of the root item of `item_tree`.
+    pub(crate) fn parent_item_of_tree(
+        item_tree: ItemTreeRefPin<'_>,
+        find_mode: ParentItemTraversalMode,
+    ) -> Option<ItemRc> {
         // It is a root item so check if it is a dynamic tree object like a repeater or if a window/popup
         let mut r = ItemWeak::default();
-        comp_ref_pin.as_ref().parent_node(&mut r);
+        item_tree.as_ref().parent_node(&mut r);
         let parent = r.upgrade()?;
         let comp_ref_pin = vtable::VRc::borrow_pin(&parent.item_tree);
         let item_tree_array = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
