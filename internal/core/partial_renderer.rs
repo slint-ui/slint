@@ -539,6 +539,26 @@ impl PartialRendererCache {
         self.slab.remove(index)
     }
 
+    /// Sets the subtree bits of `new`, which replaces `old` as the cached geometry of `item`.
+    /// The bits stay as they were, unless the geometry changes:
+    /// the descendants may then reach outside the item and its ancestors.
+    fn carry_over_subtree_bits(
+        &mut self,
+        item: &ItemRc,
+        old: &CachedItemBoundingBoxAndTransform,
+        new: &mut CachedItemBoundingBoxAndTransform,
+    ) {
+        let geometry_changed = !old.same_geometry(new);
+        new.subtree_mut().set_may_overflow(old.subtree().may_overflow() || geometry_changed);
+        new.subtree_mut().set_has_uncached(old.subtree().has_uncached());
+        if geometry_changed {
+            self.propagate_may_overflow(item, *new.bounding_rect(), false);
+            if new.subtree().has_uncached() {
+                self.propagate_has_uncached(item);
+            }
+        }
+    }
+
     /// Visits the descendants of `item`, which the walk over all items skips.
     /// This updates their `has_uncached` bit and their `sibling_index`.
     /// It also registers the `for` and `if` below as dependencies,
@@ -1142,20 +1162,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             // An item that starts or stops clipping changes what its descendants show.
             let kind_changed =
                 core::mem::discriminant(&old_geom) != core::mem::discriminant(&new_geom);
-            // The bit stays as it was, unless the geometry changes:
-            // the descendants may then reach outside the item and its ancestors.
-            new_geom
-                .subtree_mut()
-                .set_may_overflow(old_geom.subtree().may_overflow() || geometry_changed);
-            new_geom.subtree_mut().set_has_uncached(old_geom.subtree().has_uncached());
-            if geometry_changed {
-                let rect = *new_geom.bounding_rect();
-                let mut cache = self.cache.borrow_mut();
-                cache.propagate_may_overflow(&item_rc, rect, false);
-                if new_geom.subtree().has_uncached() {
-                    cache.propagate_has_uncached(&item_rc);
-                }
-            }
+            self.cache.borrow_mut().carry_over_subtree_bits(&item_rc, &old_geom, &mut new_geom);
             if geometry_changed || rendering_dirty {
                 self.mark_screen_rect(&item_rc, new_geom.bounding_rect(), &transform, &clip);
                 if geometry_changed {
@@ -1223,14 +1230,18 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             if let Some(item_rc) = item_rc
                 && let Some(entry) = cache.get_mut(index as usize)
             {
-                let (tracker, geometry) = self.evaluate_geometry(
+                let (tracker, mut geometry) = self.evaluate_geometry(
                     window,
                     &item_rc,
                     index as usize,
                     *entry.data.sibling_index(),
                 );
                 entry.geometry_tracker = Some(tracker);
-                entry.data = geometry;
+                let old_geometry = entry.data.clone();
+                cache.carry_over_subtree_bits(&item_rc, &old_geometry, &mut geometry);
+                if let Some(entry) = cache.get_mut(index as usize) {
+                    entry.data = geometry;
+                }
             }
         }
     }

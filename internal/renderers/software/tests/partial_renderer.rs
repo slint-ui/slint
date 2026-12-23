@@ -1926,3 +1926,119 @@ fn item_created_in_hidden_page_is_drawn() {
     ui.set_page_visible(true);
     assert_eq!(draw_and_read(&window, &mut buffer, 125, 5), RED);
 }
+
+#[test]
+/// A child that moves outside its parent while a walk over all items skips it
+/// is still drawn when it changes after it is shown again.
+fn hidden_child_moves_outside_parent_during_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <length> pos: 0px;
+            in property <color> c: #f00;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100px;
+                height: 100px;
+                visible: root.page-visible;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 20px;
+                    height: 20px;
+                    background: #020202;
+                    Rectangle { x: root.pos; y: 0px; width: 10px; height: 10px; background: root.c; }
+                }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED);
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), BLACK);
+    ui.set_pos(40.);
+    ui.set_extra(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert_eq!(
+        draw_and_read(&window, &mut buffer, 45, 5),
+        slint::Rgb8Pixel::new(0, 255, 0),
+        "the child outside its parent isn't drawn"
+    );
+}
+
+#[test]
+/// A parent that is resized while a walk over all items skips it
+/// still erases its overflowing child when it moves later.
+fn hidden_parent_of_overflowing_child_changes_during_full_walk() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> extra;
+            in property <length> pos: 0px;
+            in property <length> w: 20px;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 200px;
+                height: 100px;
+                visible: root.page-visible;
+                Rectangle {
+                    x: root.pos;
+                    y: 0px;
+                    width: 100px;
+                    height: 20px;
+                    background: #010101;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: root.w;
+                        height: 20px;
+                        background: #020202;
+                        Rectangle { x: 0px; y: 40px; width: 10px; height: 10px; background: #f00; }
+                    }
+                }
+            }
+            if root.extra: Rectangle {
+                x: 150px; y: 150px; width: 10px; height: 10px; background: #00f;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), RED);
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), BLACK);
+    ui.set_w(30.);
+    ui.set_extra(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), RED);
+
+    ui.set_pos(50.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 45), BLACK, "drawn at the old position");
+    assert_eq!(buffer[45 * 200 + 55], RED, "not drawn at the new position");
+}
