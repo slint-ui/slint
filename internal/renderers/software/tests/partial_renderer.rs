@@ -1501,3 +1501,61 @@ fn row_added_after_hidden_full_walk() {
     ui.set_rows(2);
     assert_eq!(draw_and_read(&window, &mut buffer, 75, 5), RED, "the added row isn't drawn");
 }
+
+#[test]
+/// A hidden item that changes in the frame in which another item is shown for the first time,
+/// which falls back to the walk over all items, is repainted when it changes later.
+fn hidden_item_changes_while_another_is_first_shown() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> first-visible: false;
+            in property <bool> second-visible: true;
+            in property <length> w: 60px;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                visible: root.first-visible;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 10px;
+                    height: 10px;
+                    background: #020202;
+                    Rectangle { x: 0px; y: 0px; width: 5px; height: 5px; background: #00f; }
+                }
+            }
+            Rectangle {
+                x: 0px;
+                y: 50px;
+                width: 100px;
+                height: 20px;
+                visible: root.second-visible;
+                Rectangle { x: 0px; y: 0px; width: root.w; height: 20px; background: #f00; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 55, 55), RED);
+    ui.set_second_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 55, 55), BLACK);
+
+    ui.set_first_visible(true);
+    ui.set_w(10.);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_second_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 55), RED);
+    assert_eq!(buffer[55 * 200 + 55], BLACK);
+
+    ui.set_w(80.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 75, 55), RED, "the later change was missed");
+}

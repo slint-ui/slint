@@ -959,19 +959,19 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         (tracker, geometry)
     }
 
-    /// Marks the old and the new region of each changed item and its descendants as dirty,
+    /// Marks the old and the new region of each item in `changed_entries` and its descendants as dirty,
     /// without visiting the other items.
     /// Returns false when an item can't be placed on screen, and all items must be walked.
     // TODO: Drop "greedy" from the name once the full walk is gone.
     fn compute_dirty_regions_greedy(
         &mut self,
+        changed_entries: &[u32],
         components: &[(ItemTreeWeak, LogicalPoint)],
         size: LogicalSize,
     ) -> bool {
         let window = self.cache.borrow().window;
-        let items = with_window(window, |window| window.changed.take()).unwrap_or_default();
         let screen = LogicalRect::from_size(size);
-        for index in items {
+        for &index in changed_entries {
             let Some(item_rc) = self.cache.borrow().item_at(index as usize) else { continue };
             let Some((transform, clip)) =
                 self.parent_transform_and_clip(&item_rc, components, screen)
@@ -1411,8 +1411,9 @@ impl PartialRenderingState {
             has_backdrop_blur: false,
         };
         let window = self.partial_cache.borrow().window;
-        let needs_full_walk =
-            with_window(window, |window| window.needs_full_walk.get()).unwrap_or(true);
+        let (needs_full_walk, changed_entries) =
+            with_window(window, |window| (window.needs_full_walk.get(), window.changed.take()))
+                .unwrap_or((true, Default::default()));
         if !(!needs_full_walk
             && self.last_full_walk.borrow().as_ref().is_some_and(|last| {
                 !last.has_backdrop_blur
@@ -1422,16 +1423,16 @@ impl PartialRenderingState {
             })
             // The greedy path: only the changed items are visited.
             // Returns `false` if it failed and the full walk must run.
-            && partial_renderer.compute_dirty_regions_greedy(components, logical_window_size))
+            && partial_renderer.compute_dirty_regions_greedy(
+                &changed_entries,
+                components,
+                logical_window_size,
+            ))
         {
             // TODO: Once the greedy path covers all cases, rename this to `legacy_fallback`
             // and remove it.
             // Changes made while walking stay for the next frame.
-            let changed_before_walk = with_window(window, |window| {
-                window.needs_full_walk.set(false);
-                window.changed.take()
-            })
-            .unwrap_or_default();
+            with_window(window, |window| window.needs_full_walk.set(false));
             let structure_tracker = new_structure_tracker(window);
             structure_tracker.as_ref().evaluate_as_dependency_root(|| {
                 for (component, origin) in components {
@@ -1444,7 +1445,7 @@ impl PartialRenderingState {
                     }
                 }
             });
-            partial_renderer.rearm_dirty_changed_items(window, &changed_before_walk);
+            partial_renderer.rearm_dirty_changed_items(window, &changed_entries);
             self.structure_tracker.replace(Some(structure_tracker));
             self.last_full_walk.replace(Some(FullWalkKey {
                 has_backdrop_blur: !partial_renderer.backdrop_blurs.is_empty(),
