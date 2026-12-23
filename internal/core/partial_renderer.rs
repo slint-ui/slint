@@ -38,6 +38,7 @@ use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
 use bitfield_struct::bitfield;
 use core::cell::{Cell, RefCell};
+use core::ops::ControlFlow;
 use core::pin::Pin;
 
 /// This structure must be present in items that are Rendered and contains information.
@@ -340,41 +341,6 @@ impl PropertyDirtyHandler for StructureHandler {
 type ChangeTracker = PropertyTracker<false, ChangeHandler>;
 type StructureTracker = PropertyTracker<false, StructureHandler>;
 
-/// Sets `may_overflow` on the ancestors of `item`, going up from its parent.
-///
-/// With `stop_at_first_fit`, `rect` is in the coordinates of `item`'s parent.
-/// The walk marks the ancestors that don't cover `rect` and stops at the first one that does:
-/// that ancestor's own check against its parent covers the rest.
-/// Without it, the walk marks all the ancestors and ignores `rect`.
-/// A clip item ends the walk either way, since it clips its descendants.
-fn propagate_may_overflow(
-    cache: &mut PartialRendererCache,
-    item: &ItemRc,
-    mut rect: LogicalRect,
-    stop_at_first_fit: bool,
-) {
-    let mut current = item.clone();
-    while !(stop_at_first_fit && rect.is_empty()) {
-        let Some((parent, entry)) =
-            current.parent_item(ParentItemTraversalMode::StopAtPopups).and_then(|parent| {
-                let entry = parent.borrow().cached_rendering_data_offset().get_entry(cache)?;
-                Some((parent, entry))
-            })
-        else {
-            return;
-        };
-        if matches!(entry.data, CachedItemBoundingBoxAndTransform::ClipItem { .. }) {
-            return;
-        }
-        rect = entry.data.transform().outer_transformed_rect(&rect.cast()).cast();
-        if stop_at_first_fit && entry.data.bounding_rect().contains_rect(&rect) {
-            return;
-        }
-        entry.data.subtree_mut().set_may_overflow(true);
-        current = parent;
-    }
-}
-
 // The key fits in the padding of a tracker, so that the handlers don't make it any bigger.
 const _: () = assert!(
     core::mem::size_of::<ChangeTracker>() == core::mem::size_of::<PropertyTracker<false, ()>>()
@@ -484,6 +450,54 @@ impl PartialRendererCache {
     /// The item of the entry at `index`, if it is still alive.
     fn item_at(&self, index: usize) -> Option<ItemRc> {
         self.slab.get(index).and_then(|entry| entry.item.upgrade())
+    }
+
+    /// Calls `f` with the geometry entry of each ancestor of `item`, from its parent upwards.
+    /// It stops when `f` returns `Break`, or when an ancestor has no cache entry.
+    fn visit_ancestors(
+        &mut self,
+        item: &ItemRc,
+        mut f: impl FnMut(&mut CachedItemBoundingBoxAndTransform) -> ControlFlow<()>,
+    ) {
+        let mut current = item.parent_item(ParentItemTraversalMode::StopAtPopups);
+        while let Some(parent) = current {
+            let Some(entry) = parent.borrow().cached_rendering_data_offset().get_entry(self) else {
+                return;
+            };
+            if f(&mut entry.data).is_break() {
+                return;
+            }
+            current = parent.parent_item(ParentItemTraversalMode::StopAtPopups);
+        }
+    }
+
+    /// Sets `may_overflow` on the ancestors of `item`, going up from its parent.
+    ///
+    /// With `stop_at_first_fit`, `rect` is in the coordinates of `item`'s parent.
+    /// The walk marks the ancestors that don't cover `rect` and stops at the first one that does:
+    /// that ancestor's own check against its parent covers the rest.
+    /// Without it, the walk marks all the ancestors and ignores `rect`.
+    /// A clip item ends the walk either way, since it clips its descendants.
+    fn propagate_may_overflow(
+        &mut self,
+        item: &ItemRc,
+        mut rect: LogicalRect,
+        stop_at_first_fit: bool,
+    ) {
+        if stop_at_first_fit && rect.is_empty() {
+            return;
+        }
+        self.visit_ancestors(item, |geom| {
+            if matches!(geom, CachedItemBoundingBoxAndTransform::ClipItem { .. }) {
+                return ControlFlow::Break(());
+            }
+            rect = geom.transform().outer_transformed_rect(&rect.cast()).cast();
+            if stop_at_first_fit && geom.bounding_rect().contains_rect(&rect) {
+                return ControlFlow::Break(());
+            }
+            geom.subtree_mut().set_may_overflow(true);
+            ControlFlow::Continue(())
+        });
     }
 
     /// The index that the next [`Self::insert`] returns.
@@ -934,7 +948,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             new_geom.subtree_mut().set_may_overflow(true);
                             let rect = *new_geom.bounding_rect();
                             *cached_geom = new_geom;
-                            propagate_may_overflow(&mut cache, &item_rc, rect, false);
+                            cache.propagate_may_overflow(&item_rc, rect, false);
 
                             return ItemVisitorResult::Continue(new_state);
                         }
@@ -990,7 +1004,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         rendering_data.cache_index.set(index);
                         rendering_data.cache_generation.set(cache.generation());
                         let rect = *new_geom.bounding_rect();
-                        propagate_may_overflow(&mut cache, &item_rc, rect, true);
+                        cache.propagate_may_overflow(&item_rc, rect, true);
 
                         new_state.adjust_transforms_for_child(
                             &new_geom.transform(),
@@ -1101,7 +1115,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 .set_may_overflow(old_geom.subtree().may_overflow() || geometry_changed);
             if geometry_changed {
                 let rect = *new_geom.bounding_rect();
-                propagate_may_overflow(&mut self.cache.borrow_mut(), &item_rc, rect, false);
+                self.cache.borrow_mut().propagate_may_overflow(&item_rc, rect, false);
             }
             if geometry_changed || rendering_dirty {
                 self.mark_screen_rect(&item_rc, new_geom.bounding_rect(), &transform, &clip);
