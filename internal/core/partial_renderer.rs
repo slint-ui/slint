@@ -212,11 +212,7 @@ impl CachedItemBoundingBoxAndTransform {
             return Self::ClipItem { geometry, sibling_index, subtree_may_overflow: false };
         }
 
-        // Evaluate the bounding rect untracked, as properties that affect the bounding rect are already tracked
-        // at rendering time.
-        let bounding_rect = crate::properties::evaluate_no_tracking(|| {
-            item_rc.bounding_rect(&geometry, window_adapter)
-        });
+        let bounding_rect = item_rc.bounding_rect(&geometry, window_adapter);
 
         if let Some(complex_child_transform) = (T::SUPPORTS_TRANSFORMATIONS
             && window_adapter.renderer().supports_transformations())
@@ -1335,6 +1331,16 @@ macro_rules! forward_rendering_call2 {
 }
 
 impl<T: ItemRenderer + ItemRendererFeatures> ItemRenderer for PartialRenderer<'_, T> {
+    fn skip_subtree(&mut self, item_rc: &ItemRc) -> bool {
+        item_rc
+            .borrow()
+            .cached_rendering_data_offset()
+            .get_entry(&mut self.cache.borrow_mut())
+            .filter(|e| !e.data.subtree_may_overflow())
+            .map(|e| *e.data.bounding_rect())
+            .is_some_and(|rect| !self.item_is_drawn(&rect))
+    }
+
     fn filter_item(
         &mut self,
         item_rc: &ItemRc,

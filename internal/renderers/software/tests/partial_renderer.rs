@@ -1595,3 +1595,71 @@ fn shrunk_parent_moves_its_overflowing_child() {
     }));
     do_test_no_repaint(&window);
 }
+
+#[test]
+/// A child outside its parent's geometry that changes is repainted,
+/// although the parent doesn't intersect the changed region.
+fn changed_child_outside_parent_is_rendered() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <color> c: red;
+            background: transparent;
+            Rectangle {
+                x: 10px;
+                y: 10px;
+                width: 20px;
+                height: 20px;
+                background: skyblue;
+                Rectangle {
+                    x: 0px;
+                    y: 100px;
+                    width: 20px;
+                    height: 20px;
+                    background: root.c;
+                }
+            }
+            Rectangle {
+                x: 200px;
+                y: 10px;
+                width: 20px;
+                height: 20px;
+                background: gray;
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(400, 200));
+    ui.show().unwrap();
+    assert!(window.draw_if_needed(|renderer| {
+        do_test_render_region(renderer, 0, 0, 400, 200);
+    }));
+    do_test_no_repaint(&window);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert!(window.draw_if_needed(|renderer| {
+        #[derive(Clone, Copy, Default, PartialEq, Debug)]
+        struct ColorPixel([u8; 3]);
+        impl TargetPixel for ColorPixel {
+            fn blend(&mut self, color: PremultipliedRgbaColor) {
+                if color.alpha == 255 {
+                    *self = Self([color.red, color.green, color.blue]);
+                }
+            }
+
+            fn from_rgb(red: u8, green: u8, blue: u8) -> Self {
+                Self([red, green, blue])
+            }
+        }
+
+        let mut buffer = vec![ColorPixel::default(); 400 * 200];
+        let region = renderer.render(buffer.as_mut_slice(), 400);
+        assert_eq!(region.bounding_box_origin(), PhysicalPosition { x: 10, y: 110 });
+        assert_eq!(region.bounding_box_size(), PhysicalSize { width: 20, height: 20 });
+        assert_eq!(buffer[120 * 400 + 20], ColorPixel([0, 255, 0]), "The child wasn't rendered");
+    }));
+    do_test_no_repaint(&window);
+}
