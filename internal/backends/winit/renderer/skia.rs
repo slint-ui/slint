@@ -14,7 +14,7 @@ pub struct WinitSkiaRenderer {
     renderer: SkiaRenderer,
     requested_graphics_api: Option<RequestedGraphicsAPI>,
     /// In the browser, sets up wgpu for Skia Graphite. The software renderer has none.
-    #[cfg(target_family = "wasm")]
+    #[cfg(skia_graphite_web)]
     wgpu: Option<super::wgpu_setup::WgpuSetup>,
 }
 
@@ -30,7 +30,7 @@ impl WinitSkiaRenderer {
                 Ok(Box::new(Self {
                     renderer: SkiaRenderer::default(&shared_backend_data.skia_context),
                     requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
-                    #[cfg(target_family = "wasm")]
+                    #[cfg(skia_graphite_web)]
                     wgpu: Some(super::wgpu_setup::WgpuSetup::new(
                         shared_backend_data.requested_graphics_api.clone(),
                         // Keep WebGL2 for browsers without WebGPU.
@@ -54,7 +54,7 @@ impl WinitSkiaRenderer {
         Ok(Box::new(Self {
             renderer: SkiaRenderer::default_software(&shared_backend_data.skia_context),
             requested_graphics_api: None,
-            #[cfg(target_family = "wasm")]
+            #[cfg(skia_graphite_web)]
             wgpu: None,
         }))
     }
@@ -197,7 +197,7 @@ impl WinitSkiaRenderer {
 
 impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
     fn render(&self, _window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError> {
-        #[cfg(target_family = "wasm")]
+        #[cfg(skia_graphite_web)]
         if let Some(wgpu) = &self.wgpu
             && wgpu.is_device_lost()
         {
@@ -214,7 +214,7 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
 
     fn suspend(&self) -> Result<(), PlatformError> {
         self.renderer.set_pre_present_callback(None);
-        #[cfg(target_family = "wasm")]
+        #[cfg(skia_graphite_web)]
         if let Some(wgpu) = &self.wgpu {
             wgpu.suspend();
         }
@@ -255,7 +255,7 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
             }
         })));
 
-        #[cfg(target_family = "wasm")]
+        #[cfg(skia_graphite_web)]
         if let Some(wgpu) = &self.wgpu {
             wgpu.resume(winit_window.clone(), window_adapter_weak)?;
             return Ok(winit_window);
@@ -280,7 +280,7 @@ impl super::WinitCompatibleRenderer for WinitSkiaRenderer {
 }
 
 /// Hands Skia a Graphite surface for the wgpu objects of the browser window.
-#[cfg(target_family = "wasm")]
+#[cfg(skia_graphite_web)]
 fn install_graphite_surface(
     window_adapter: &crate::winitwindowadapter::WinitWindowAdapter,
     parts: super::wgpu_setup::WgpuParts,

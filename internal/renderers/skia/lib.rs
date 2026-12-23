@@ -110,6 +110,8 @@ impl TextureEncoding {
 /// An sRGB attachment applies the transfer function when storing, so Skia has to hand it linear
 /// values. A UNORM attachment stores what it is given, so Skia keeps working in gamma encoded
 /// sRGB and no conversion happens at all.
+// The software renderer, which has no GPU texture to render to, is the only one without a caller.
+#[allow(dead_code)]
 pub(crate) fn attachment_color_space(encoding: TextureEncoding) -> skia_safe::ColorSpace {
     match encoding {
         TextureEncoding::Srgb => linear_srgb_color_space(),
