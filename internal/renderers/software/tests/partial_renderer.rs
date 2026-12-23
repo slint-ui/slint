@@ -1601,3 +1601,56 @@ fn popup_reopened_within_a_frame_is_erased() {
     ui.invoke_shut();
     assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), BLACK, "the popup is still there");
 }
+
+slint::slint! {
+    #[edition = "1.20"]
+    export component HiddenPageUi inherits Window {
+        in property <bool> page-visible: true;
+        in property <length> pos: 40px;
+        background: black;
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 20px;
+            height: 20px;
+            visible: root.page-visible;
+            for i in 8: Rectangle {
+                x: i * 10px; y: 100px; width: 5px; height: 5px; background: #00f;
+            }
+            Rectangle { x: root.pos; y: 0px; width: 10px; height: 10px; background: #f00; }
+        }
+    }
+}
+
+/// Moves an item, also while it is hidden, in a window that is created after `other_windows`.
+fn do_test_move_with_other_windows(other_windows: usize) {
+    let _others: Vec<_> = (0..other_windows).map(|_| SoftwareRenderer::new()).collect();
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = HiddenPageUi::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 45, 5), RED);
+    ui.set_pos(60.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 65, 5), RED);
+    assert_eq!(buffer[5 * 200 + 45], BLACK);
+
+    ui.set_page_visible(false);
+    assert_eq!(draw_and_read(&window, &mut buffer, 65, 5), BLACK);
+    ui.set_pos(80.);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 85, 5), RED);
+    assert_eq!(buffer[5 * 200 + 65], BLACK);
+    ui.set_pos(100.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 105, 5), RED);
+    assert_eq!(buffer[5 * 200 + 85], BLACK);
+    do_test_no_repaint(&window);
+}
+
+#[test]
+/// The 25th and later windows on a thread work as well.
+fn more_than_24_windows() {
+    do_test_move_with_other_windows(30);
+}
