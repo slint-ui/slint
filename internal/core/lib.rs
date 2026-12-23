@@ -71,6 +71,7 @@ pub mod rtti;
 pub mod shared_pointer;
 pub mod sharedvector;
 pub mod slice;
+mod split_precision_number_pair;
 pub mod string;
 pub mod styled_text;
 #[cfg(test)]

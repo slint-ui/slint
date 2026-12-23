@@ -556,6 +556,18 @@ impl ItemRc {
         step
     }
 
+    /// The ancestors of this item up to the nearest popup, from the outermost one down.
+    pub(crate) fn ancestors_from_root(&self) -> Vec<Self> {
+        let mut ancestors = Vec::new();
+        let mut cur = self.parent_item(ParentItemTraversalMode::StopAtPopups);
+        while let Some(ancestor) = cur {
+            cur = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
+            ancestors.push(ancestor);
+        }
+        ancestors.reverse();
+        ancestors
+    }
+
     /// Returns the clip rect that applies to this item (in window coordinates) as well as the
     /// item's (unclipped) geometry (also in window coordinates).
     fn absolute_clip_rect_and_geometry(&self) -> (LogicalRect, LogicalRect) {
@@ -563,18 +575,11 @@ impl ItemRc {
             .window_adapter()
             .is_none_or(|adapter| adapter.renderer().supports_transformations());
 
-        let mut ancestors = Vec::new();
-        let mut cur = self.parent_item(ParentItemTraversalMode::StopAtPopups);
-        while let Some(ancestor) = cur {
-            cur = ancestor.parent_item(ParentItemTraversalMode::StopAtPopups);
-            ancestors.push(ancestor);
-        }
-
         // `transform` maps the ancestor's parent's space to window coordinates; each step
         // composes before the accumulated chain, like in `local_to_window_transform`.
         let mut clip = LogicalRect::from_size((crate::Coord::MAX, crate::Coord::MAX).into());
         let mut transform = ItemTransform::identity();
-        for ancestor in ancestors.iter().rev() {
+        for ancestor in self.ancestors_from_root() {
             if ancestor.borrow().as_ref().clips_children() {
                 let ancestor_geom =
                     transform.outer_transformed_rect(&ancestor.geometry().cast()).cast();
@@ -1131,15 +1136,19 @@ impl ItemRc {
     /// When the visitor breaks, the function returns the value.
     /// If it doesn't break, the function returns None.
     ///
-    /// Runs [`ensure_item_tree_instantiated`] once before the walk so all
-    /// repeaters, conditionals, and component containers are materialized.
+    /// With `ensure_instantiated`, runs [`ensure_item_tree_instantiated`] once before the walk
+    /// so all repeaters, conditionals, and component containers are materialized.
+    /// Pass false when the tree is already instantiated, for example while rendering.
     /// The recursive descent uses the private `visit_descendants_impl`,
     /// which doesn't call it again.
     pub fn visit_descendants<R>(
         &self,
+        ensure_instantiated: bool,
         mut visitor: impl FnMut(&ItemRc) -> ControlFlow<R>,
     ) -> Option<R> {
-        ensure_item_tree_instantiated(self.item_tree());
+        if ensure_instantiated {
+            ensure_item_tree_instantiated(self.item_tree());
+        }
         self.visit_descendants_impl(&mut visitor)
     }
 
@@ -1471,14 +1480,17 @@ pub enum ItemVisitorResult<State> {
 ///
 /// The state parameter returned by the visitor is passed to each child.
 ///
+/// With `start_index`, only the descendants of that item of `item_tree` are visited.
+///
 /// Returns the index of the item that cancelled, or -1 if nobody cancelled
 pub fn visit_items<State>(
     item_tree: &ItemTreeRc,
     order: TraversalOrder,
     mut visitor: impl FnMut(&ItemTreeRc, Pin<ItemRef>, u32, &State) -> ItemVisitorResult<State>,
     state: State,
+    start_index: Option<u32>,
 ) -> VisitChildrenResult {
-    visit_internal(item_tree, order, &mut visitor, -1, &state)
+    visit_internal(item_tree, order, &mut visitor, start_index.map_or(-1, |i| i as isize), &state)
 }
 
 fn visit_internal<State>(

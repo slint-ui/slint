@@ -407,7 +407,7 @@ impl ElementHandle {
 
         visit_attached_popups(&self_item, visitor);
 
-        self_item.visit_descendants(move |item_rc| {
+        self_item.visit_descendants(true, move |item_rc| {
             if !item_rc.is_visible() {
                 return ControlFlow::Continue(());
             }
