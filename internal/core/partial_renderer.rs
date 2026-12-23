@@ -1496,6 +1496,18 @@ impl PartialRenderingState {
         let mut cache = self.partial_cache.borrow_mut();
 
         let tree_key = vtable::VRef::as_ptr(component).as_ptr() as usize;
+        if self
+            .last_full_walk
+            .borrow()
+            .as_ref()
+            .is_some_and(|walk| walk.components.iter().any(|(key, _)| *key == tree_key))
+        {
+            // The allocator can give the address of this component to a new one, for example a
+            // popup that is closed and opened again before the next frame.
+            // `FullWalkKey` then still matches, the walk over all items is skipped,
+            // and the new component's items never get a cache entry or trackers.
+            with_window(cache.window, |window| window.needs_full_walk.set(true));
+        }
         if let Some(rect) = cache.tree_screen_rects.remove(&tree_key) {
             self.force_dirty.borrow_mut().add_rect(rect);
         }

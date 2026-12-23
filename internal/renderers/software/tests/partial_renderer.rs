@@ -1559,3 +1559,45 @@ fn hidden_item_changes_while_another_is_first_shown() {
     ui.set_w(80.);
     assert_eq!(draw_and_read(&window, &mut buffer, 75, 55), RED, "the later change was missed");
 }
+
+#[test]
+/// A popup that is closed and shown again before the next frame leaves nothing behind
+/// when it is closed later, not even the content that sticks out of it.
+fn popup_reopened_within_a_frame_is_erased() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            background: black;
+            popup := PopupWindow {
+                x: 10px;
+                y: 10px;
+                width: 40px;
+                height: 40px;
+                close-policy: no-auto-close;
+                Rectangle { x: 0px; y: 60px; width: 50px; height: 30px; background: #f00; }
+            }
+            public function open() {
+                popup.show();
+            }
+            public function shut() {
+                popup.close();
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.invoke_open();
+    assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), RED);
+
+    ui.invoke_shut();
+    ui.invoke_open();
+    assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), RED);
+    ui.invoke_shut();
+    assert_eq!(draw_and_read(&window, &mut buffer, 15, 80), BLACK, "the popup is still there");
+}
