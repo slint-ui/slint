@@ -1788,3 +1788,141 @@ fn shrunk_parent_moves_its_overflowing_child() {
     }));
     do_test_no_repaint(&window);
 }
+
+#[test]
+/// A clip that is offscreen at first hides its child from every walk.
+/// Once an ancestor moves the clip onto the screen, a change of the child is repainted.
+fn child_of_revealed_clip_changes() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 250px;
+            in property <color> c: #f00;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 0px;
+                width: 100px;
+                height: 100px;
+                background: #010101;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 50px;
+                    height: 50px;
+                    background: #020202;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 20px;
+                        height: 20px;
+                        clip: true;
+                        Rectangle { x: 0px; y: 0px; width: 10px; height: 10px; background: root.c; }
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_pos(50.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 55, 5), RED);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert_eq!(
+        draw_and_read(&window, &mut buffer, 55, 5),
+        slint::Rgb8Pixel::new(0, 255, 0),
+        "the change of the child was missed"
+    );
+}
+
+#[test]
+/// A clip without a size hides its child from every walk.
+/// Once the clip grows, a change of the child is repainted.
+fn child_of_grown_clip_changes() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> w: 0px;
+            in property <color> c: #f00;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.w;
+                height: 20px;
+                clip: true;
+                Rectangle { x: 0px; y: 0px; width: 10px; height: 10px; background: root.c; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), BLACK);
+    ui.set_w(20.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED);
+
+    ui.set_c(slint::Color::from_rgb_u8(0, 255, 0));
+    assert_eq!(
+        draw_and_read(&window, &mut buffer, 5, 5),
+        slint::Rgb8Pixel::new(0, 255, 0),
+        "the change of the child was missed"
+    );
+}
+
+#[test]
+/// An item that is created while the page is hidden is drawn when the page is shown,
+/// although its parent is offscreen.
+fn item_created_in_hidden_page_is_drawn() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <bool> page-visible: true;
+            in property <bool> cond;
+            background: black;
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: 100px;
+                height: 100px;
+                visible: root.page-visible;
+                Rectangle {
+                    x: 250px;
+                    y: 0px;
+                    width: 20px;
+                    height: 20px;
+                    background: #020202;
+                    if root.cond: Rectangle {
+                        x: -125px; y: 0px; width: 10px; height: 10px; background: #f00;
+                    }
+                }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_page_visible(false);
+    draw_and_read(&window, &mut buffer, 0, 0);
+    ui.set_cond(true);
+    draw_and_read(&window, &mut buffer, 0, 0);
+
+    ui.set_page_visible(true);
+    assert_eq!(draw_and_read(&window, &mut buffer, 125, 5), RED);
+}
