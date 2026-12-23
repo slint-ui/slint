@@ -144,16 +144,16 @@ impl FlickAnimation {
 
     /// The speed that a new fling at `new_estimated_velocity` adds from the motion it stopped,
     /// which moved at `current_velocity`.
-    /// `stopped_swipe` is how long ago that motion stopped,
-    /// if both it and the new fling come from touchpad swipes.
+    /// `swipe_duration` is how long the touchpad swipe of the new fling lasted,
+    /// if it carries momentum as in GTK: since that swipe stopped the motion.
     pub fn carried_momentum(
         new_estimated_velocity: f32,
         current_velocity: f32,
         carry_momentum: AutoBool,
         bounce: AutoBool,
-        stopped_swipe: Option<Duration>,
+        swipe_duration: Option<Duration>,
     ) -> f32 {
-        let glide = stopped_swipe.filter(|_| Self::use_glide(bounce));
+        let glide = swipe_duration.filter(|_| Self::use_glide(bounce));
         let cm = match carry_momentum {
             // On Android this momentum carry does not exist, GTK carries a glide's
             AutoBool::Auto => cfg!(target_os = "ios") || glide.is_some(),
@@ -278,8 +278,8 @@ mod tests {
     #[test]
     fn carried_momentum_of_a_glide_follows_gtk() {
         let elapsed = Duration::from_millis(100);
-        let carry = |carry_momentum, bounce, stopped_swipe| {
-            FlickAnimation::carried_momentum(2000., 1000., carry_momentum, bounce, stopped_swipe)
+        let carry = |carry_momentum, bounce, swipe_duration| {
+            FlickAnimation::carried_momentum(2000., 1000., carry_momentum, bounce, swipe_duration)
         };
         let gtk = GtkFlick::carried_velocity(2000., 1000., elapsed);
         assert!(gtk > 0. && gtk != 1000.);

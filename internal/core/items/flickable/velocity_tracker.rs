@@ -104,7 +104,7 @@ pub(crate) enum GestureVelocity {
     Drag(PlatformTracker),
     /// Touchpad swipes on Linux, boxed so that only Flickables that get swiped allocate it.
     #[cfg(target_os = "linux")]
-    Swipe(Box<GtkVelocityTracker>),
+    Swipe { tracker: Box<GtkVelocityTracker>, start_time: Instant },
 }
 
 impl Default for GestureVelocity {
@@ -118,14 +118,32 @@ impl GestureVelocity {
         *self = Self::Drag(Default::default());
     }
 
-    pub(crate) fn start_swipe(&mut self) {
+    pub(crate) fn start_swipe(
+        &mut self,
+        #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] start_time: Instant,
+    ) {
         #[cfg(target_os = "linux")]
         match self {
-            Self::Swipe(tracker) => **tracker = Default::default(),
-            Self::Drag(_) => *self = Self::Swipe(Default::default()),
+            Self::Swipe { tracker, start_time: start } => {
+                **tracker = Default::default();
+                *start = start_time;
+            }
+            Self::Drag(_) => *self = Self::Swipe { tracker: Default::default(), start_time },
         }
         #[cfg(not(target_os = "linux"))]
         self.start_drag();
+    }
+
+    /// How long the touchpad swipe lasted until `release_time`, if it carries momentum as in GTK.
+    pub(crate) fn swipe_duration(
+        &self,
+        #[cfg_attr(not(target_os = "linux"), expect(unused_variables))] release_time: Instant,
+    ) -> Option<Duration> {
+        match self {
+            Self::Drag(_) => None,
+            #[cfg(target_os = "linux")]
+            Self::Swipe { start_time, .. } => Some(release_time - *start_time),
+        }
     }
 }
 
@@ -134,7 +152,7 @@ impl VelocityTracker for GestureVelocity {
         match self {
             Self::Drag(tracker) => tracker.push(time, position_delta),
             #[cfg(target_os = "linux")]
-            Self::Swipe(tracker) => tracker.push(time, position_delta),
+            Self::Swipe { tracker, .. } => tracker.push(time, position_delta),
         }
     }
 
@@ -142,7 +160,7 @@ impl VelocityTracker for GestureVelocity {
         match self {
             Self::Drag(tracker) => tracker.last_time(),
             #[cfg(target_os = "linux")]
-            Self::Swipe(tracker) => tracker.last_time(),
+            Self::Swipe { tracker, .. } => tracker.last_time(),
         }
     }
 
@@ -150,7 +168,7 @@ impl VelocityTracker for GestureVelocity {
         match self {
             Self::Drag(tracker) => tracker.estimate_velocity(release_time),
             #[cfg(target_os = "linux")]
-            Self::Swipe(tracker) => tracker
+            Self::Swipe { tracker, .. } => tracker
                 .velocity(release_time)
                 .map(|velocity| VelocityEstimate { velocity, confidence: 1.0 }),
         }
@@ -162,7 +180,7 @@ impl VelocityEstimator for GestureVelocity {
         match self {
             Self::Drag(tracker) => tracker.estimate_velocity_internal(),
             #[cfg(target_os = "linux")]
-            Self::Swipe(_) => self.estimate_velocity(self.last_time()?),
+            Self::Swipe { .. } => self.estimate_velocity(self.last_time()?),
         }
     }
 }

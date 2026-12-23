@@ -504,8 +504,6 @@ enum SimulationSource {
     InputEvent,
     /// A call such as `scroll-to()`; a following wheel scroll or fling replaces its motion.
     Synthetic,
-    /// A touchpad fling; a following swipe carries its momentum as the platform does.
-    TouchpadFling,
 }
 
 #[derive(Default)]
@@ -537,8 +535,6 @@ struct FlickableDataInner {
     running_animation: Option<RunningSimulation>,
 
     retained_velocity: Velocity,
-    /// When a swipe stopped a [`SimulationSource::TouchpadFling`], whose speed is the retained velocity.
-    stopped_swipe: Option<Instant>,
 
     pending_flicked: bool,
 }
@@ -692,9 +688,12 @@ impl FlickableDataInner {
 
         if self.capture_events.is_none()
             && matches!(phase, TouchPhase::Moved)
-            && let Some(RunningSimulation { x_simulation, y_simulation, source, .. }) =
-                &self.running_animation
-            && *source != SimulationSource::Synthetic
+            && let Some(RunningSimulation {
+                x_simulation,
+                y_simulation,
+                source: SimulationSource::InputEvent,
+                ..
+            }) = &self.running_animation
         {
             // If the animation is not finished, we add the remaining animations delta.
             let now = crate::animations::current_tick();
@@ -709,7 +708,7 @@ impl FlickableDataInner {
 
         if phase != TouchPhase::Ended {
             if phase == TouchPhase::Started {
-                self.capture_momentum(event_time);
+                self.capture_momentum();
             }
 
             content_x.remove_binding();
@@ -725,7 +724,7 @@ impl FlickableDataInner {
                     self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
             }
             TouchPhase::Started => {
-                self.velocity_rb.start_swipe();
+                self.velocity_rb.start_swipe(event_time);
                 self.capture_events = Some(CaptureEvents::WheelStart);
                 self.last_scroll_event = Some((crate::animations::current_tick(), position));
             }
@@ -818,12 +817,11 @@ impl FlickableDataInner {
         }
     }
 
-    fn capture_momentum(&mut self, event_time: Instant) {
-        let running =
-            self.running_animation.as_ref().filter(|sim| sim.source != SimulationSource::Synthetic);
-        self.stopped_swipe =
-            running.filter(|sim| sim.source == SimulationSource::TouchpadFling).map(|_| event_time);
-        self.retained_velocity = running
+    fn capture_momentum(&mut self) {
+        self.retained_velocity = self
+            .running_animation
+            .as_ref()
+            .filter(|sim| sim.source == SimulationSource::InputEvent)
             .map(|sim| {
                 let now = crate::animations::current_tick();
                 Velocity::new(
@@ -1058,8 +1056,7 @@ impl FlickableDataInner {
             let estimated_velocity =
                 self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity);
             let touchpad_swipe = self.capture_events == Some(CaptureEvents::WheelMove);
-            let stopped_swipe =
-                self.stopped_swipe.filter(|_| touchpad_swipe).map(|stopped| release_time - stopped);
+            let swipe_duration = self.velocity_rb.swipe_duration(release_time);
 
             // The release simulation generic over the Dimension
             let release_simulation =
@@ -1098,7 +1095,7 @@ impl FlickableDataInner {
                             retained_velocity,
                             flick.carry_momentum(),
                             bounce,
-                            stopped_swipe,
+                            swipe_duration,
                         );
                     let parameter = if touchpad_swipe {
                         let scale_factor =
@@ -1135,16 +1132,11 @@ impl FlickableDataInner {
                 self.pending_flicked = true;
             }
 
-            let source = if touchpad_swipe {
-                SimulationSource::TouchpadFling
-            } else {
-                SimulationSource::InputEvent
-            };
             self.running_animation = Some(RunningSimulation {
                 weak: flick_rc.downgrade(),
                 x_simulation,
                 y_simulation,
-                source,
+                source: SimulationSource::InputEvent,
             });
         }
     }
@@ -1275,9 +1267,8 @@ impl FlickableData {
                 }
 
                 inner.pressed_mouse_state = Some((crate::animations::current_tick(), *position));
-                let event_time = event_time.unwrap_or_else(crate::animations::current_tick);
-                inner.track_press(event_time);
-                inner.capture_momentum(event_time);
+                inner.track_press(event_time.unwrap_or_else(crate::animations::current_tick));
+                inner.capture_momentum();
                 inner.running_animation = None;
                 let content_x = (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick);
                 content_x.remove_binding(); // Stop animation by removing the binding
@@ -1592,37 +1583,6 @@ fn inside_bounds(flick: Pin<&Flickable>, p: LogicalPoint, geo: &LogicalRect) -> 
 #[cfg(test)]
 mod velocity_history_tests {
     use super::*;
-
-    /// A gesture that stops a fling retains the speed the fling had when its content stopped,
-    /// and the time the gesture was sampled, however late the event is delivered.
-    #[test]
-    fn momentum_is_captured_when_the_content_stops() {
-        let start = crate::animations::current_tick();
-        let simulation: Rc<RefCell<dyn PositionSimulation>> =
-            Rc::new(RefCell::new(FlickAnimation::create_animation(
-                FlickAnimationParameter::Velocity { velocity: 1000. },
-                AutoBool::Off,
-                0.,
-                crate::animations::simulations::test_limit_property(1e9),
-            )));
-        let event_time = start + Duration::from_millis(100);
-        let delivery_time = event_time + Duration::from_millis(50);
-        let expected = simulation.borrow().remaining_velocity(delivery_time);
-        assert!(expected > 0. && expected < simulation.borrow().remaining_velocity(event_time));
-        let mut inner = FlickableDataInner {
-            running_animation: Some(RunningSimulation {
-                weak: Default::default(),
-                x_simulation: None,
-                y_simulation: Some(simulation),
-                source: SimulationSource::TouchpadFling,
-            }),
-            ..Default::default()
-        };
-        crate::animations::update_animations(delivery_time);
-        inner.capture_momentum(event_time);
-        assert_eq!(inner.retained_velocity.y, expected);
-        assert_eq!(inner.stopped_swipe, Some(event_time));
-    }
 
     #[test]
     fn original_sample_time_is_independent_of_delivery_delay() {
