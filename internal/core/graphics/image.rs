@@ -702,6 +702,10 @@ impl ImageInner {
                     None
                 }
             },
+            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+            ImageInner::HTMLImage(html_image) => html_image
+                .render(_target_size_for_scalable_source)
+                .map(SharedImageBuffer::RGBA8Premultiplied),
             ImageInner::StaticTextures(ts) => {
                 Some(textures_to_buffer(ts.size, &ts.data, &ts.textures))
             }

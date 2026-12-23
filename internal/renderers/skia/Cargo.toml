@@ -46,7 +46,7 @@ unstable-wgpu-31 = ["i-slint-core/unstable-wgpu-31", "wgpu-31"]
 default = ["softbuffer", "wgpu-31"]
 
 [dependencies]
-i-slint-core = { workspace = true, features = ["default", "box-shadow-cache", "shared-parley", "image-decoders", "svg"] }
+i-slint-core = { workspace = true, features = ["default", "box-shadow-cache", "shared-parley"] }
 i-slint-core-macros = { workspace = true, features = ["default"] }
 i-slint-common = { workspace = true, features = ["default"] }
 
@@ -74,6 +74,10 @@ skia-safe = { workspace = true, features = ["wgpu-31"] }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 skia-safe = { workspace = true, features = ["gl"] }
+
+# The browser decodes images on the web; decode with the image and resvg crates elsewhere.
+[target.'cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))'.dependencies]
+i-slint-core = { workspace = true, features = ["image-decoders", "svg"] }
 
 # In the browser, Skia draws only with Graphite, on WebGPU or on wgpu's WebGL2 backend.
 [target.'cfg(target_family = "wasm")'.dependencies]

@@ -6,9 +6,12 @@
 use alloc::rc::Rc;
 use alloc::string::String;
 
-use super::ImageCacheKey;
+use wasm_bindgen::JsCast;
+
+use super::{Image, ImageCacheKey, aspect_preserving_render_size};
 use crate::Property;
-use crate::graphics::IntSize;
+use crate::graphics::{IntSize, Rgba8Pixel, SharedPixelBuffer};
+use crate::lengths::PhysicalPx;
 
 pub struct HTMLImage {
     pub dom_element: web_sys::HtmlImageElement,
@@ -109,6 +112,58 @@ impl HTMLImage {
                 self.dom_element.natural_height(),
             )),
         }
+    }
+
+    /// Returns the pixels of the image, with the alpha channel pre-multiplied,
+    /// or `None` while the browser is still loading it.
+    /// An SVG is rasterized to fit into `target_size`; other images keep their own size.
+    pub fn render(
+        &self,
+        target_size: Option<euclid::Size2D<u32, PhysicalPx>>,
+    ) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+        if !self.is_loaded() {
+            return None;
+        }
+        let source_size = self.size()?;
+        let size = target_size.filter(|_| self.is_svg).map_or(source_size, |target| {
+            aspect_preserving_render_size(source_size, target).cast_unit()
+        });
+        if size.is_empty() {
+            return None;
+        }
+
+        let canvas = web_sys::OffscreenCanvas::new(size.width, size.height).ok()?;
+        let options = web_sys::ContextAttributes2d::new();
+        // Keeps the canvas on the CPU, so that reading it doesn't wait for the GPU.
+        options.set_will_read_frequently(true);
+        let context = canvas
+            .get_context_with_context_options("2d", &options)
+            .ok()??
+            .dyn_into::<web_sys::OffscreenCanvasRenderingContext2d>()
+            .ok()?;
+        let pixels = context
+            .draw_image_with_html_image_element_and_dw_and_dh(
+                &self.dom_element,
+                0.,
+                0.,
+                size.width as f64,
+                size.height as f64,
+            )
+            // The type of the arguments depends on `--cfg web_sys_unstable_apis`.
+            .and_then(|()| {
+                context.get_image_data(0 as _, 0 as _, size.width as _, size.height as _)
+            })
+            .map_err(|err| crate::debug_log!("Error reading the pixels of an image: {err:?}"))
+            .ok()?
+            .data();
+
+        let mut buffer = SharedPixelBuffer::new(size.width, size.height);
+        for (target, &[r, g, b, a]) in
+            buffer.make_mut_slice().iter_mut().zip(pixels.as_chunks::<4>().0)
+        {
+            *target = Image::rgba_to_premultiplied_rgba(Rgba8Pixel { r, g, b, a });
+        }
+        Some(buffer)
     }
 
     /// The size declared by the SVG's width, height and viewBox, when created from data.

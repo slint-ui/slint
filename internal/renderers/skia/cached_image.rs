@@ -42,34 +42,6 @@ pub(crate) fn as_skia_image(
             })?;
             Some(skia_safe::Image::clone(&image))
         }
-        ImageInner::Svg(svg) => {
-            // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
-            let target_size = i_slint_core::graphics::transformed_scalable_render_size(
-                svg.size(),
-                image_fit,
-                target_size_fn(),
-                scale_factor,
-                Default::default(),
-                transform_scale,
-            )?;
-            let SharedImageBuffer::RGBA8Premultiplied(pixels) =
-                svg.render(Some(target_size)).ok()?
-            else {
-                unreachable!()
-            };
-
-            let image_info = crate::image_info(
-                skia_safe::ISize::new(pixels.width() as i32, pixels.height() as i32),
-                skia_safe::ColorType::RGBA8888,
-                skia_safe::AlphaType::Premul,
-            );
-
-            skia_safe::images::raster_from_data(
-                &image_info,
-                shared_pixel_data(&pixels),
-                pixels.width() as usize * 4,
-            )
-        }
         ImageInner::BorrowedOpenGLTexture(texture) => {
             surface.and_then(|surface| surface.import_opengl_texture(canvas, texture))
         }
@@ -94,6 +66,28 @@ pub(crate) fn as_skia_image(
         #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
         ImageInner::WGPUTexture(any_wgpu_texture) => {
             surface.and_then(|surface| surface.import_wgpu_texture(canvas, any_wgpu_texture))
+        }
+        _ if image_inner.is_svg() => {
+            // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
+            let target_size = i_slint_core::graphics::transformed_scalable_render_size(
+                image_inner.size(),
+                image_fit,
+                target_size_fn(),
+                scale_factor,
+                Default::default(),
+                transform_scale,
+            )?;
+            image_buffer_to_skia_image(&image_inner.render_to_buffer(Some(target_size))?)
+        }
+        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+        ImageInner::HTMLImage(_) => {
+            let cache_key = i_slint_core::graphics::ImageCacheKey::new(image_inner)?;
+            cache::cached(&cache_key, || {
+                let image = image_buffer_to_skia_image(&image_inner.render_to_buffer(None)?)?;
+                let weight = image.image_info().compute_min_byte_size();
+                Some((image, weight))
+            })
+            .map(|image| skia_safe::Image::clone(&image))
         }
         _ => image_inner
             .render_to_buffer(None)
