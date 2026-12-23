@@ -125,7 +125,7 @@ also with `git commit -m`, which skips it.
 
 When an agent creates a pull request or drafts or updates its description,
 use the [PR description skill](../../.agents/skills/pr-description/SKILL.md)
-to summarize decisions and alternatives from the development session.
+to summarize decisions and alternatives from the development session, if the user consents.
 
 ## ChangeLog
 
