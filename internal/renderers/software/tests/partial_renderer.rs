@@ -1031,3 +1031,73 @@ fn destroy_never_rendered_item() {
     // The instance is destroyed without ever having been rendered: nothing repaints.
     do_test_no_repaint(&window);
 }
+
+/// A new scale factor alone requests a frame,
+/// which repaints the whole window even if the buffer is reused.
+#[test]
+fn scale_factor_change_repaints_reused_buffers() {
+    use slint::Rgb8Pixel;
+    use slint::platform::software_renderer::RepaintBufferType;
+
+    const WINDOW_SIZE: usize = 30;
+    const STRIDE: usize = WINDOW_SIZE * 2;
+    const BLACK: Rgb8Pixel = Rgb8Pixel::new(0, 0, 0);
+    const LIME: Rgb8Pixel = Rgb8Pixel::new(0, 255, 0);
+    const STALE: Rgb8Pixel = Rgb8Pixel::new(255, 0, 0);
+
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            background: black;
+            Rectangle { x: 5px; y: 5px; width: 10px; height: 10px; background: lime; }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(PhysicalSize::new(WINDOW_SIZE as u32, WINDOW_SIZE as u32));
+    ui.show().unwrap();
+
+    for (repaint, buffer_count) in
+        [(RepaintBufferType::ReusedBuffer, 1), (RepaintBufferType::SwappedBuffers, 2)]
+    {
+        let render = |buffer: &mut [Rgb8Pixel]| {
+            window.draw_if_needed(|renderer| {
+                renderer.set_repaint_buffer_type(repaint);
+                renderer.render(buffer, STRIDE);
+            })
+        };
+        let mut buffers = vec![vec![STALE; STRIDE * STRIDE]; buffer_count];
+        for buffer in &mut buffers {
+            window.request_redraw();
+            assert!(render(buffer));
+        }
+
+        for scale in [2, 1] {
+            window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+                scale_factor: scale as f32,
+            });
+            for (i, buffer) in buffers.iter_mut().enumerate() {
+                if i > 0 {
+                    window.request_redraw();
+                }
+                buffer.fill(STALE);
+                assert!(render(buffer), "no frame requested with {repaint:?} at scale {scale}");
+
+                let item = 5 * scale..15 * scale;
+                for y in 0..WINDOW_SIZE * scale {
+                    for x in 0..WINDOW_SIZE * scale {
+                        let expected =
+                            if item.contains(&x) && item.contains(&y) { LIME } else { BLACK };
+                        assert_eq!(
+                            buffer[y * STRIDE + x],
+                            expected,
+                            "({x}, {y}) in buffer {i} with {repaint:?} at scale {scale}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

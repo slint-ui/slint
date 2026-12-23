@@ -2471,6 +2471,9 @@ impl WindowInner {
             Self::render_image_overlay(&self.cursor_image_overlay, renderer);
         };
         let render = || {
+            // Makes the redraw tracker depend on the scale factor.
+            // Some renderers read it only before calling `draw_contents`.
+            self.scale_factor();
             let has_child_popup =
                 self.children.borrow().iter().any(|c| matches!(c, ChildWindow::Embedded(_)));
             let has_overlay = !self.overlays.borrow().is_empty();

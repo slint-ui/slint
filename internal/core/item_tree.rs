@@ -1835,6 +1835,7 @@ mod tests {
     struct WindowAdapter {
         renderer: Renderer,
         window: Window,
+        redraw_requests: std::cell::Cell<usize>,
     }
 
     impl WindowAdapter {
@@ -1846,6 +1847,7 @@ mod tests {
             Rc::<Self>::new_cyclic(|w| Self {
                 window: Window::new(w.clone()),
                 renderer: Renderer { supports_transformations, ..Default::default() },
+                redraw_requests: Default::default(),
             })
         }
     }
@@ -1861,6 +1863,10 @@ mod tests {
 
         fn renderer(&self) -> &dyn crate::platform::Renderer {
             &self.renderer
+        }
+
+        fn request_redraw(&self) {
+            self.redraw_requests.set(self.redraw_requests.get() + 1);
         }
     }
 
@@ -3503,6 +3509,31 @@ mod tests {
             size: physical_size.to_logical(scale_factor),
         });
         assert_eq!(window_adapter.renderer.resized_to.get(), Some(physical_size));
+    }
+
+    /// A new scale factor requests a frame,
+    /// even if the renderer doesn't read the scale factor inside `draw_contents`.
+    #[test]
+    fn scale_factor_change_requests_redraw() {
+        let (window_adapter, component) = create_one_node_component(Some(WindowItem::default()));
+        let window = &window_adapter.window;
+        window.0.set_context(crate::SlintContext::new(Box::new(crate::testing::NoWindowPlatform)));
+        window.0.set_component(&component);
+        window_adapter.redraw_requests.set(0);
+        let set_scale_factor = |scale_factor| {
+            window
+                .dispatch_event(crate::platform::WindowEvent::ScaleFactorChanged { scale_factor });
+            window_adapter.redraw_requests.take()
+        };
+
+        assert_eq!(set_scale_factor(1.5), 0, "the first frame isn't drawn yet");
+        window.0.draw_contents(|_, _| ()).unwrap();
+        assert_eq!(set_scale_factor(1.5), 0, "the scale factor is the same");
+        assert_eq!(set_scale_factor(2.), 1);
+        assert_eq!(set_scale_factor(3.), 0, "a frame is already requested");
+        window.0.draw_contents(|_, _| ()).unwrap();
+        window.0.set_const_scale_factor(4.);
+        assert_eq!(window_adapter.redraw_requests.get(), 1);
     }
 
     impl crate::renderer::RendererSealed for Renderer {
