@@ -3516,17 +3516,9 @@ fn build(l: &mut Loader) {
         /// :::
         /// \group:window
         PopupWindow {
-            //property <length> x;
-            //property <length> y;
-            in property <length> width: computed;
-            in property <length> height: computed;
             /// The background brush of the popup. It's painted first and covers the whole popup.
             /// \default transparent
             @since("1.20") in property <brush> background;
-            /*property <length> anchor_x;
-            in property <length> anchor-y;
-            in property <length> anchor-height;
-            in property <length> anchor-width;*/
 
             @since("1.1") @constexpr in property <bool> close-on-click;
             /// Use this property to choose when the `PopupWindow` closes automatically.
@@ -3559,6 +3551,10 @@ fn build(l: &mut Loader) {
             /// }
             /// ```
             @since("1.17") out property <bool> is-open;
+
+            /// Additional anchor possibilities. See `PopupAnchor` for further information.
+            @since("1.20") in property <PopupAnchor> anchor;
+
             /// Show the popup on the screen.
             function show() { BuiltinFunction.ShowPopupWindow }
             /// Closes the popup. Use this if you set the `close-policy` property to `no-auto-close`.

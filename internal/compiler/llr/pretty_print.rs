@@ -302,7 +302,7 @@ impl PrettyPrinter<'_> {
         for (i, w) in sc.sub_windows.iter().enumerate() {
             self.indent()?;
             let parent = ParentScope::new(&ctx, None);
-            let crate::llr::SubWindowKind::Popup { position, is_tooltip } = &w.kind;
+            let crate::llr::SubWindowKind::Popup { position, is_tooltip, .. } = &w.kind;
             // The position is evaluated in the popup's own scope.
             let popup_ctx =
                 EvaluationContext::new_sub_component(root, w.item_tree.root, (), Some(&parent));

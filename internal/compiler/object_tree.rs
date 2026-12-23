@@ -396,6 +396,7 @@ impl SubWindow {
             SubWindowKind::Popup(p) => {
                 vis(&mut p.x);
                 vis(&mut p.y);
+                vis(&mut p.anchor);
                 if let Some(is_open) = &mut p.is_open {
                     vis(is_open);
                 }
@@ -409,6 +410,7 @@ pub struct PopupWindow {
     pub x: NamedReference,
     pub y: NamedReference,
     pub close_policy: EnumerationValue,
+    pub anchor: NamedReference,
     pub is_tooltip: bool,
     /// A reference to a synthesized property on the *parent* component that the runtime keeps in sync
     /// with the popup's visibility (`true` while shown, `false` once closed). This is `Some` only when

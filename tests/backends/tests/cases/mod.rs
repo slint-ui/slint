@@ -9,6 +9,7 @@ pub mod menubar;
 pub mod popup_close_during_focus_change;
 pub mod popup_focus_in_conditional_init;
 pub mod popup_nested_close;
+pub mod popupwindow_anchor;
 pub mod popupwindow_location;
 pub mod popupwindow_size;
 pub mod popupwindow_size2;

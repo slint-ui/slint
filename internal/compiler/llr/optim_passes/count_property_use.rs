@@ -177,7 +177,7 @@ pub fn count_property_use(root: &CompilationUnit) {
 
         // 10. popup x/y coordinates
         for sub_window in &sc.sub_windows {
-            let crate::llr::SubWindowKind::Popup { position, .. } = &sub_window.kind;
+            let crate::llr::SubWindowKind::Popup { position, anchor, .. } = &sub_window.kind;
             let parent_ctx = ParentScope::new(ctx, None);
             let popup_ctx = EvaluationContext::new_sub_component(
                 root,
@@ -185,7 +185,8 @@ pub fn count_property_use(root: &CompilationUnit) {
                 (),
                 Some(&parent_ctx),
             );
-            position.borrow().visit_property_references(&popup_ctx, &mut visit_property)
+            position.borrow().visit_property_references(&popup_ctx, &mut visit_property);
+            visit_property(anchor, &popup_ctx);
         }
         // 11. timer
         for timer in &sc.timers {

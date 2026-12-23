@@ -787,6 +787,7 @@ impl Snapshotter {
                         x: popup_window.x.snapshot(self),
                         y: popup_window.y.snapshot(self),
                         close_policy: popup_window.close_policy.clone(),
+                        anchor: popup_window.anchor.snapshot(self),
                         is_tooltip: popup_window.is_tooltip,
                         is_open: popup_window
                             .is_open

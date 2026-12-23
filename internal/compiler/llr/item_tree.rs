@@ -700,7 +700,7 @@ pub struct SubWindow {
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SubWindowKind {
-    Popup { position: MutExpression, is_tooltip: bool },
+    Popup { position: MutExpression, anchor: MemberReference, is_tooltip: bool },
 }
 
 #[derive(Debug, Clone)]

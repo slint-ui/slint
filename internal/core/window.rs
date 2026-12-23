@@ -20,7 +20,8 @@ use crate::item_tree::{
     ParentItemTraversalMode,
 };
 use crate::items::{
-    BuiltInMouseCursor, InputMethodHints, InputType, ItemRef, MenuEntry, PopupClosePolicy,
+    BuiltInMouseCursor, InputMethodHints, InputType, ItemRef, MenuEntry, PopupAnchor,
+    PopupClosePolicy,
 };
 use crate::lengths::{LogicalLength, LogicalPoint, LogicalRect, LogicalVector, SizeLengths};
 use crate::menus::MenuVTable;
@@ -171,6 +172,25 @@ pub trait WindowAdapter {
     ) -> Result<raw_window_handle_06::DisplayHandle<'_>, raw_window_handle_06::HandleError> {
         Err(raw_window_handle_06::HandleError::NotSupported)
     }
+
+    /// Re-implement this to place a popup window relative to an anchor rectangle
+    ///
+    /// Slint calls this only on a window adapter that shows a `PopupWindow` to position the Popup
+    /// constraint by additional properties. So when a popup is not implemented as own `WindowAdapter` because
+    /// `create_child_window_adapter` returned None this function is never called and the positioning is done internally
+    /// automatically
+    ///
+    /// For a popup, the position passed to [`Self::set_position()`] is the corner of the anchor rectangle,
+    /// in the coordinates of the parent window (See `PopupAnchorLocation` which corner is used).
+    ///  - `width` and `height` are the size of the anchor rectangle.
+    ///  - `location` is the anchor point on that rectangle.
+    ///  - `x` and `y` offset the popup from the anchor point.
+    ///  - `gravity` is the direction in which the popup extends from the anchor point.
+    ///  - `constraint_adjustment_x` and `constraint_adjustment_y` select how to slide, flip, or resize the popup
+    ///    when it doesn't fit on the screen.
+    ///
+    /// The default implementation does nothing, so the popup stays at the position passed to [`Self::set_position()`].
+    fn set_position_anchor(&self, _anchor: &crate::items::PopupAnchor) {}
 }
 
 /// What a `DragArea` offers to start a native (OS-level) drag, passed to
@@ -627,6 +647,10 @@ impl WindowRole {
         }
     }
 
+    fn popup_anchor(&self) -> Option<PopupAnchor> {
+        self.popup().map(|popup| (popup.anchor_access)())
+    }
+
     fn sub_window_role(&self) -> Option<SubWindowRole> {
         match self {
             WindowRole::Window => None,
@@ -683,6 +707,10 @@ pub struct PopupData {
     /// Overlay tooltip: no focus steal, unclamped placement, skipped in main mouse routing.
     /// Context / popup menu: participates in menu-chain hit testing and cascading close.
     pub window_kind: WindowKind,
+    /// Callback that returns the current anchor/gravity/constraint-adjustment positioner data,
+    /// re-evaluated alongside the position so that native backends can
+    /// re-apply it when a dependency of the `anchor` property changes.
+    anchor_access: Box<dyn Fn() -> PopupAnchor>,
     /// Keeps the parent component's `PopupWindow::is-open` property in sync.
     /// It's a no-op for popups whose parent doesn't read `is-open`, such as menus and tooltips.
     is_open_setter: Box<dyn Fn(bool)>,
@@ -2394,21 +2422,25 @@ impl WindowInner {
                             h
                         };
 
-                        let clip_region = Some(LogicalRect::new(
+                        let clip_region = LogicalRect::new(
                             LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
                             self.window_adapter()
                                 .size()
                                 .to_logical(self.scale_factor())
                                 .to_euclid(),
-                        ));
+                        );
 
+                        let anchor = role.popup_anchor().unwrap_or_default();
+                        let anchor_offset = LogicalPoint::new(anchor.x, anchor.y);
                         let new_region_clipped = popup::place_popup(
-                            popup::Placement::Fixed(LogicalRect::new(
-                                offset,
-                                crate::lengths::LogicalSize::new(width, height),
-                            )),
+                            anchor,
+                            offset,
+                            anchor_offset,
+                            crate::lengths::LogicalSize::new(width, height),
                             &clip_region,
                         );
+                        window_item.width.set(new_region_clipped.size.width_length());
+                        window_item.height.set(new_region_clipped.size.height_length());
 
                         (old_popup_region, new_region_clipped)
                     });
@@ -2430,11 +2462,17 @@ impl WindowInner {
             ChildWindow::Native(adapter) => {
                 // The size is already tracked in the windowadapter
                 let mut new_position: Option<LogicalPosition> = None;
+                let mut new_anchor: Option<PopupAnchor> = None;
                 sub_window.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
                     new_position = Some(LogicalPosition::from_euclid(anchor()));
+                    new_anchor = role.popup_anchor();
                 });
-                if let (Some(pos), Some(adapter)) = (new_position, adapter.upgrade()) {
+                let Some(adapter) = adapter.upgrade() else { return };
+                if let Some(pos) = new_position {
                     adapter.window().set_position(pos);
+                }
+                if let Some(anchor) = new_anchor {
+                    adapter.set_position_anchor(&anchor);
                 }
             }
         }
@@ -2796,10 +2834,14 @@ impl WindowInner {
     /// `is_open_setter` keeps the parent component's `PopupWindow::is-open` property in sync with this
     /// popup: it is invoked immediately with `true`, and again with `false` when the popup is closed
     /// through any path. Pass a no-op closure for popups (such as menus) that do not expose `is-open`.
+    ///
+    /// `popup_access_anchor` provides the positioner data (anchor rect, gravity, constraint
+    /// adjustment) that native backends supporting it use to place the popup.
     pub fn show_popup(
         &self,
         popup_componentrc: &ItemTreeRc,
         popup_access_position: Box<dyn Fn() -> LogicalPosition>,
+        popup_access_anchor: Box<dyn Fn() -> PopupAnchor>,
         close_policy: PopupClosePolicy,
         parent_item: &ItemRc,
         window_kind: WindowKind,
@@ -2879,6 +2921,7 @@ impl WindowInner {
             ),
             close_policy,
             window_kind,
+            anchor_access: popup_access_anchor,
             is_open_setter,
         });
 
@@ -2952,13 +2995,15 @@ impl WindowInner {
 
         // The popup is shown in a native window of its own if the backend created one for it.
         let window = if !is_native {
-            // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
-            let clip_region = Some(LogicalRect::new(
+            let clip_region = LogicalRect::new(
                 LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
                 self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
-            ));
+            );
             let rect = popup::place_popup(
-                popup::Placement::Fixed(LogicalRect::new(position, size)),
+                (popup.anchor_access)(),
+                position,
+                LogicalPoint::zero(),
+                size,
                 &clip_region,
             );
             self.window_adapter().request_redraw();
@@ -2978,6 +3023,7 @@ impl WindowInner {
             popup_window_inner
                 .strong_component_ref
                 .replace(Some((popup_componentrc.clone(), None)));
+            popup_window_adapter.set_position_anchor(&(popup.anchor_access)());
 
             popup_window_adapter.set_visible(true).expect("unable to show popup window");
             ChildWindow::Native(Rc::downgrade(&popup_window_adapter))
@@ -3507,6 +3553,14 @@ pub mod ffi {
         }
     }
 
+    impl WithUserData<extern "C" fn(user_data: *mut c_void, anchor: &mut PopupAnchor)> {
+        fn call(&self) -> PopupAnchor {
+            let mut anchor = PopupAnchor::default();
+            (self.callback)(self.user_data, &mut anchor);
+            anchor
+        }
+    }
+
     impl WithUserData<extern "C" fn(user_data: *mut c_void, pos: &mut LogicalPosition)> {
         fn call(&self) -> LogicalPosition {
             let mut logical_position = LogicalPosition::default();
@@ -3730,6 +3784,9 @@ pub mod ffi {
         position: extern "C" fn(user_data: *mut c_void, pos: &mut LogicalPosition),
         drop_user_data: extern "C" fn(user_data: *mut c_void),
         user_data: *mut c_void,
+        anchor: extern "C" fn(user_data: *mut c_void, anchor: &mut PopupAnchor),
+        anchor_drop_user_data: extern "C" fn(user_data: *mut c_void),
+        anchor_user_data: *mut c_void,
         close_policy: PopupClosePolicy,
         parent_item: &ItemRc,
         window_kind: WindowKind,
@@ -3739,6 +3796,11 @@ pub mod ffi {
     ) -> NonZeroU32 {
         unsafe {
             let with_user_data = WithUserData { callback: position, drop_user_data, user_data };
+            let anchor_with_user_data = WithUserData {
+                callback: anchor,
+                drop_user_data: anchor_drop_user_data,
+                user_data: anchor_user_data,
+            };
             let is_open_with_user_data = WithUserData {
                 callback: is_open_setter,
                 drop_user_data: is_open_setter_drop_user_data,
@@ -3748,6 +3810,7 @@ pub mod ffi {
             WindowInner::from_pub(window_adapter.window()).show_popup(
                 popup,
                 Box::new(move || with_user_data.call()),
+                Box::new(move || anchor_with_user_data.call()),
                 close_policy,
                 parent_item,
                 window_kind,

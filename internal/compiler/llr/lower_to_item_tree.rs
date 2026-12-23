@@ -1452,7 +1452,8 @@ fn lower_sub_window(
                     ("y", PR(sc.mapping.map_property_reference(&popup.y, ctx.state))),
                 ],
             );
-            SubWindowKind::Popup { position: position.into(), is_tooltip: popup.is_tooltip }
+            let anchor = sc.mapping.map_property_reference(&popup.anchor, ctx.state);
+            SubWindowKind::Popup { position: position.into(), anchor, is_tooltip: popup.is_tooltip }
         }
     };
     let item_tree = ItemTree {
