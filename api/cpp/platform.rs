@@ -365,6 +365,8 @@ mod software_renderer {
         PhysicalRegion, RepaintBufferType, Rgb565Pixel, SoftwareRenderer,
     };
 
+    #[cfg(feature = "experimental")]
+    use i_slint_core::items::Orientation;
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
     use i_slint_renderer_software::RecordedRasterCommands;
     #[cfg(feature = "experimental")]
@@ -495,6 +497,7 @@ mod software_renderer {
             &DrawTextureArgs,
             &PhysicalRegion,
         ) -> bool,
+        scroll: unsafe extern "C" fn(CppTargetPixelBufferUserData, Orientation, i32),
     }
 
     #[cfg(feature = "experimental")]
@@ -543,6 +546,10 @@ mod software_renderer {
             let texture = texture.into();
             unsafe { (self.draw_texture)(self.user_data, &texture, clip) }
         }
+
+        fn scroll(&mut self, axis: Orientation, physical_px: i32) {
+            unsafe { (self.scroll)(self.user_data, axis, physical_px) }
+        }
     }
 
     #[unsafe(no_mangle)]
@@ -583,9 +590,10 @@ mod software_renderer {
     pub unsafe extern "C" fn slint_software_renderer_render_accel_rgb8(
         r: SoftwareRendererOpaque,
         buffer: &mut CppTargetPixelBuffer<Rgb8Pixel>,
+        scrollable: bool,
     ) -> PhysicalRegion {
         let renderer = unsafe { &*(r as *const SoftwareRenderer) };
-        renderer.render_into_buffer(buffer)
+        renderer.render_into_buffer(buffer, scrollable)
     }
 
     #[cfg(feature = "experimental")]
@@ -593,9 +601,10 @@ mod software_renderer {
     pub unsafe extern "C" fn slint_software_renderer_render_accel_rgb565(
         r: SoftwareRendererOpaque,
         buffer: &mut CppTargetPixelBuffer<Rgb565Pixel>,
+        scrollable: bool,
     ) -> PhysicalRegion {
         let renderer = unsafe { &*(r as *const SoftwareRenderer) };
-        renderer.render_into_buffer(buffer)
+        renderer.render_into_buffer(buffer, scrollable)
     }
 
     #[unsafe(no_mangle)]
@@ -620,7 +629,7 @@ mod software_renderer {
         num_lines: usize,
     ) -> *mut c_void {
         let renderer = unsafe { &*(r as *const SoftwareRenderer) };
-        Box::into_raw(Box::new(renderer.record_frame(pixels_per_line, num_lines))) as _
+        Box::into_raw(Box::new(renderer.record_frame(pixels_per_line, num_lines, false))) as _
     }
 
     #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]

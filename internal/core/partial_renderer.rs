@@ -27,6 +27,8 @@ use crate::items::Path;
 use crate::items::{
     BackdropBlur, BoxShadow, Clip, ItemRc, ItemRef, Layer, Opacity, RenderingResult, TextInput,
 };
+#[cfg(feature = "experimental")]
+use crate::items::{Flickable, Orientation};
 use crate::lengths::{
     ItemTransform, LogicalBorderRadius, LogicalPoint, LogicalPx, LogicalRect, LogicalSize,
     LogicalVector, ScaleFactor,
@@ -39,6 +41,9 @@ use alloc::rc::{Rc, Weak};
 use core::cell::{Cell, RefCell};
 use core::ops::ControlFlow;
 use core::pin::Pin;
+#[cfg(feature = "experimental")]
+#[allow(unused)]
+use num_traits::Float;
 
 /// This structure must be present in items that are Rendered and contains information.
 /// Used by the backend.
@@ -201,6 +206,22 @@ impl CachedItemBoundingBoxAndTransform {
         }
     }
 
+    /// Returns how far `other` moved from this geometry, if it only moved.
+    #[cfg(feature = "experimental")]
+    fn moved_to(&self, other: &Self) -> Option<LogicalVector> {
+        use CachedItemBoundingBoxAndTransform::*;
+        match (self, other) {
+            (
+                RegularItem { bounding_rect: a, offset: oa, .. },
+                RegularItem { bounding_rect: b, offset: ob, .. },
+            ) => {
+                let delta = *ob - *oa;
+                (a.translate(delta) == *b).then_some(delta)
+            }
+            _ => None,
+        }
+    }
+
     fn new<T: ItemRendererFeatures>(
         item_rc: &ItemRc,
         window_adapter: &Rc<dyn WindowAdapter>,
@@ -340,6 +361,51 @@ impl PropertyDirtyHandler for StructureHandler {
 
 type ChangeTracker = PropertyTracker<false, ChangeHandler>;
 type StructureTracker = PropertyTracker<false, StructureHandler>;
+
+/// Whether `item` is a child of a `Flickable`, which a scroll moves.
+#[cfg(feature = "experimental")]
+fn is_flickable_content(item: &ItemRc) -> bool {
+    item.parent_item(ParentItemTraversalMode::StopAtPopups)
+        .is_some_and(|parent| ItemRef::downcast_pin::<Flickable>(parent.borrow()).is_some())
+}
+
+/// Adds to `region` everything in `screen` outside of `viewport`.
+#[cfg(feature = "experimental")]
+fn add_outside(region: &mut DirtyRegion, screen: LogicalRect, viewport: LogicalRect) {
+    let viewport = viewport.intersection(&screen).unwrap_or_default();
+    let (top, bottom) = (viewport.min_y(), viewport.max_y());
+    region.add_box(euclid::Box2D::new(screen.min(), euclid::point2(screen.max_x(), top)));
+    region.add_box(euclid::Box2D::new(euclid::point2(screen.min_x(), bottom), screen.max()));
+    region.add_box(euclid::Box2D::new(
+        euclid::point2(screen.min_x(), top),
+        euclid::point2(viewport.min_x(), bottom),
+    ));
+    region.add_box(euclid::Box2D::new(
+        euclid::point2(viewport.max_x(), top),
+        euclid::point2(screen.max_x(), bottom),
+    ));
+}
+
+/// Adds to `region` the part of `viewport` that no pixel moves into when the pixels move by `delta`.
+#[cfg(feature = "experimental")]
+fn add_exposed(region: &mut DirtyRegion, viewport: LogicalRect, delta: LogicalVector) {
+    let zero = 0 as Coord;
+    if delta.x != zero && delta.y != zero {
+        region.add_rect(viewport);
+        return;
+    }
+    let (min, max) = (viewport.min(), viewport.max());
+    let exposed = if delta.y < zero {
+        euclid::Box2D::new(euclid::point2(min.x, (max.y + delta.y).max(min.y)), max)
+    } else if delta.y > zero {
+        euclid::Box2D::new(min, euclid::point2(max.x, (min.y + delta.y).min(max.y)))
+    } else if delta.x < zero {
+        euclid::Box2D::new(euclid::point2((max.x + delta.x).max(min.x), min.y), max)
+    } else {
+        euclid::Box2D::new(min, euclid::point2((min.x + delta.x).min(max.x), max.y))
+    };
+    region.add_box(exposed);
+}
 
 /// Marks the ancestors of `item` as `subtree_may_overflow`, going up from its parent.
 ///
@@ -723,6 +789,17 @@ pub struct PartialRenderer<'a, T> {
     /// What each `BackdropBlur` item reads, including the parts outside of its clip,
     /// see [`Self::expand_to_backdrop_blurs`].
     backdrop_blurs: alloc::vec::Vec<LogicalRect>,
+    /// The axis of the window that the renderer can scroll along, if it can scroll.
+    /// Set it before computing the dirty regions.
+    #[cfg(feature = "experimental")]
+    pub scroll_axis: Option<Orientation>,
+    /// How far, in physical pixels, the dirty regions took the window to be scrolled.
+    /// The renderer scrolls what it already rendered by this before it draws the dirty regions.
+    #[cfg(feature = "experimental")]
+    pub scroll: Option<euclid::default::Vector2D<i32>>,
+    /// The scroll of [`Self::scroll`], in logical pixels.
+    #[cfg(feature = "experimental")]
+    scroll_delta: LogicalVector,
     _frame: FrameGuard,
 }
 
@@ -744,6 +821,12 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             actual_renderer,
             window_adapter,
             backdrop_blurs: Default::default(),
+            #[cfg(feature = "experimental")]
+            scroll_axis: None,
+            #[cfg(feature = "experimental")]
+            scroll: None,
+            #[cfg(feature = "experimental")]
+            scroll_delta: LogicalVector::zero(),
             _frame: FrameGuard::new(window),
         }
     }
@@ -1050,7 +1133,16 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
         size: LogicalSize,
     ) -> bool {
         let window = self.cache.borrow().window;
-        let items = with_window(window, |window| window.changed.take()).unwrap_or_default();
+        #[cfg_attr(not(feature = "experimental"), allow(unused_mut))]
+        let mut items = with_window(window, |window| window.changed.take()).unwrap_or_default();
+        #[cfg(feature = "experimental")]
+        if self.scroll_axis.is_some() {
+            // The scrolled content goes first, so that its descendants see its new position.
+            let cache = self.cache.borrow();
+            items.sort_by_key(|&index| {
+                !cache.item_at(index as usize).is_some_and(|item| is_flickable_content(&item))
+            });
+        }
         let screen = LogicalRect::from_size(size);
         for index in items {
             let Some(item_rc) = self.cache.borrow().item_at(index as usize) else { continue };
@@ -1086,6 +1178,17 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 let rect = *new_geom.bounding_rect();
                 propagate_may_overflow(&mut self.cache.borrow_mut(), &item_rc, rect, false);
             }
+            #[cfg(feature = "experimental")]
+            let scrolled = if geometry_changed
+                && !rendering_dirty
+                && is_flickable_content(&item_rc)
+                && let Some(delta) = old_geom.moved_to(&new_geom)
+                && self.scroll(clip, delta, size)
+            {
+                Some((self.dirty_region.clone(), delta))
+            } else {
+                None
+            };
             if geometry_changed || rendering_dirty {
                 self.mark_screen_rect(&item_rc, new_geom.bounding_rect(), &transform, &clip);
                 if geometry_changed {
@@ -1100,6 +1203,9 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         && (ItemRef::downcast_pin::<Clip>(item).is_some()
                             || ItemRef::downcast_pin::<Opacity>(item).is_some()
                             || ItemRef::downcast_pin::<Layer>(item).is_some()));
+                // The descendants of scrolled content moved with the pixels.
+                #[cfg(feature = "experimental")]
+                let affects_children = affects_children && scrolled.is_none();
                 if affects_children
                     && (old_geom.subtree_may_overflow() || new_geom.subtree_may_overflow())
                     && !self.mark_descendants(
@@ -1121,7 +1227,45 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 entry.geometry_tracker = Some(geometry_tracker);
                 entry.data = new_geom;
             }
+            drop(cache);
+            #[cfg(feature = "experimental")]
+            if let Some((dirty_before, delta)) = scrolled {
+                // The content moved with the pixels: keep the tree rects that the marks
+                // refreshed, but not the dirt. Everything outside of the viewport moved, too.
+                self.dirty_region = dirty_before;
+                add_outside(&mut self.dirty_region, screen, clip);
+                add_exposed(&mut self.dirty_region, clip, delta);
+            }
         }
+        true
+    }
+
+    /// Takes the move of the content of a `Flickable` that covers the `viewport`, by `delta`, as
+    /// a scroll of the whole window, if the window scrolls along that axis, the content moved
+    /// by a whole number of pixels along it and by less than the window, and the viewport
+    /// covers more than half of the screen. Returns whether it did, and sets [`Self::scroll`].
+    #[cfg(feature = "experimental")]
+    fn scroll(&mut self, viewport: LogicalRect, delta: LogicalVector, size: LogicalSize) -> bool {
+        let Some(axis) = self.scroll_axis else { return false };
+        let (along, across, window) = match axis {
+            Orientation::Horizontal => (delta.x, delta.y, size.width),
+            Orientation::Vertical => (delta.y, delta.x, size.height),
+        };
+        let pixels = along as f32 * self.actual_renderer.scale_factor().get();
+        if self.scroll.is_some()
+            || across != 0 as Coord
+            || (pixels - pixels.round()).abs() >= 0.01
+            || along.abs() >= window
+            || viewport.size.width * viewport.size.height * 2 as Coord <= size.width * size.height
+        {
+            return false;
+        }
+        let pixels = pixels.round() as i32;
+        self.scroll_delta = delta;
+        self.scroll = Some(match axis {
+            Orientation::Horizontal => euclid::default::Vector2D::new(pixels, 0),
+            Orientation::Vertical => euclid::default::Vector2D::new(0, pixels),
+        });
         true
     }
 
@@ -1577,6 +1721,19 @@ impl PartialRenderingState {
 
         let region_to_repaint =
             partial_renderer.expand_to_backdrop_blurs(partial_renderer.dirty_region.clone());
+
+        // The scroll moves what the previous frames drew into the buffer, too.
+        #[cfg(feature = "experimental")]
+        let dirty_region_of_existing_buffer = match dirty_region_of_existing_buffer {
+            Some(region) if partial_renderer.scroll.is_some() => {
+                let mut moved = DirtyRegion::default();
+                for b in region.iter() {
+                    moved.add_box(b.translate(partial_renderer.scroll_delta));
+                }
+                Some(moved)
+            }
+            region => region,
+        };
 
         partial_renderer.dirty_region = match dirty_region_of_existing_buffer {
             Some(dirty_region) => {

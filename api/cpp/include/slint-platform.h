@@ -654,6 +654,24 @@ public:
         /// the given region.
         virtual bool draw_rectangle(const DrawRectangleArgs &args, const PhysicalRegion &clip) = 0;
 
+        /// Scrolls the pixels in the buffer, which the renderer then doesn't draw again.
+        /// The renderer calls it only for a frame that was rendered with `scrollable`.
+        ///
+        /// A buffer that scrolls holds exactly the lines of the window.
+        /// A scroll moves the line that the window starts at, and the lines wrap around:
+        /// the lines that scroll out at one end are the lines that the renderer draws at the other.
+        /// line_slice() takes the window's line numbers.
+        /// With RepaintBufferType::SwappedBuffers, each buffer starts a frame at the line that the
+        /// other buffer's previous frame ended at.
+        ///
+        /// Moves the pixels by \a physical_px lines along \a axis, which is always `Vertical`,
+        /// the lines of the buffer. A negative value moves them towards the first line,
+        /// and the distance is less than the number of lines.
+        virtual void scroll([[maybe_unused]] cbindgen_private::Orientation axis,
+                            [[maybe_unused]] int32_t physical_px)
+        {
+        }
+
     private:
         friend class SoftwareRenderer;
         cbindgen_private::CppTargetPixelBuffer<PixelType> wrap()
@@ -693,6 +711,11 @@ public:
                             auto *buffer = reinterpret_cast<TargetPixelBuffer<PixelType> *>(self);
                             auto clip_region = PhysicalRegion { *clip };
                             return buffer->draw_texture(*texture, clip_region);
+                        },
+                .scroll =
+                        [](void *self, cbindgen_private::Orientation axis, int32_t physical_px) {
+                            auto *buffer = reinterpret_cast<TargetPixelBuffer<PixelType> *>(self);
+                            buffer->scroll(axis, physical_px);
                         }
             };
         }
@@ -787,26 +810,36 @@ public:
 
 #    ifdef SLINT_FEATURE_EXPERIMENTAL
     /// Renders into the given TargetPixelBuffer.
+    /// With \a scrollable, the buffer scrolls instead of the renderer drawing a large `Flickable`
+    /// again when it moves, see TargetPixelBuffer::scroll().
+    /// That needs RepaintBufferType::ReusedBuffer or RepaintBufferType::SwappedBuffers,
+    /// and a buffer that implements it.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
     /// option.
-    PhysicalRegion render(TargetPixelBuffer<Rgb8Pixel> *buffer) const
+    PhysicalRegion render(TargetPixelBuffer<Rgb8Pixel> *buffer, bool scrollable = false) const
     {
         auto wrapper = buffer->wrap();
-        auto r = cbindgen_private::slint_software_renderer_render_accel_rgb8(inner, &wrapper);
+        auto r = cbindgen_private::slint_software_renderer_render_accel_rgb8(inner, &wrapper,
+                                                                             scrollable);
         return PhysicalRegion { r };
     }
 
     /// Renders into the given TargetPixelBuffer.
+    /// With \a scrollable, the buffer scrolls instead of the renderer drawing a large `Flickable`
+    /// again when it moves, see TargetPixelBuffer::scroll().
+    /// That needs RepaintBufferType::ReusedBuffer or RepaintBufferType::SwappedBuffers,
+    /// and a buffer that implements it.
     ///
     /// **Note**: This class is still experimental - its API is subject to changes and not
     /// stabilized yet. To use the class, you must enable the `SLINT_FEATURE_EXPERIMENTAL=ON` CMake
     /// option.
-    PhysicalRegion render(TargetPixelBuffer<Rgb565Pixel> *buffer) const
+    PhysicalRegion render(TargetPixelBuffer<Rgb565Pixel> *buffer, bool scrollable = false) const
     {
         auto wrapper = buffer->wrap();
-        auto r = cbindgen_private::slint_software_renderer_render_accel_rgb565(inner, &wrapper);
+        auto r = cbindgen_private::slint_software_renderer_render_accel_rgb565(inner, &wrapper,
+                                                                               scrollable);
         return PhysicalRegion { r };
     }
 

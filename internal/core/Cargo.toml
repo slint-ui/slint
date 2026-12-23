@@ -22,6 +22,8 @@ path = "lib.rs"
 [features]
 ffi = ["dep:static_assertions", "i-slint-core-macros/ffi"] # Expose C ABI
 libm = ["num-traits/libm", "euclid/libm"]
+# Unstable APIs, such as scrolling the pixels that are already rendered
+experimental = []
 # Allow the viewer to query at runtime information about item types
 rtti = []
 # Use the standard library
