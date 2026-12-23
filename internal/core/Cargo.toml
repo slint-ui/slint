@@ -154,6 +154,7 @@ serde = { workspace = true, optional = true }
 
 raw-window-handle-06 = { workspace = true, optional = true }
 bitflags = { version = "2.4.2" }
+bitfield-struct = "0.13"
 
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 skrifa = { workspace = true, optional = true }
