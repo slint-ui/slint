@@ -21,7 +21,7 @@ use crate::item_rendering::{
     RenderText,
 };
 use crate::item_tree::ItemWeak;
-use crate::item_tree::{ItemTreeRc, ItemTreeWeak, ItemVisitorResult};
+use crate::item_tree::{ItemTreeRc, ItemTreeWeak, ItemVisitorResult, ParentItemTraversalMode};
 #[cfg(feature = "path")]
 use crate::items::Path;
 use crate::items::{
@@ -88,6 +88,18 @@ impl CachedRenderingData {
 /// that already had a cache entry, so appearing siblings don't shift it) is a `u16` stored
 /// in each variant, so it fits the enum's padding without growing the cache entry on 32- or
 /// 64-bit. It is excluded from geometry comparisons.
+///
+/// `subtree_may_overflow` is clear only when it's safe to assume that no descendant reaches
+/// outside the item's bounding rect, so the bounding rect covers the item's whole subtree.
+/// When it is set, a descendant may reach outside, or it isn't known.
+/// It is a `bool` in each variant for the same reason as `sibling_index`.
+///
+/// **TODO:** `subtree_may_overflow` is in the wrong place. It isn't geometry, and every
+/// place that replaces the geometry has to carry it over. It belongs in
+/// `PartialRenderingCachedData`.
+/// It stays here because this enum's padding is free, while a new field in
+/// `PartialRenderingCachedData` has no spare bytes to use and grows every cache entry.
+/// Move it once `PartialRenderingCachedData` can reuse the unused bytes of this enum.
 #[derive(Clone)]
 pub enum CachedItemBoundingBoxAndTransform {
     /// A regular item with a translation
@@ -97,6 +109,7 @@ pub enum CachedItemBoundingBoxAndTransform {
         /// The item's offset relative to its parent.
         offset: LogicalVector,
         sibling_index: u16,
+        subtree_may_overflow: bool,
     },
     /// An item such as Rotate that defines an additional transformation
     ItemWithTransform {
@@ -105,12 +118,14 @@ pub enum CachedItemBoundingBoxAndTransform {
         /// The item's transform to apply to children.
         transform: Box<ItemTransform>,
         sibling_index: u16,
+        subtree_may_overflow: bool,
     },
     /// A clip item.
     ClipItem {
         /// The item's geometry relative to its parent.
         geometry: LogicalRect,
         sibling_index: u16,
+        subtree_may_overflow: bool,
     },
 }
 
@@ -145,6 +160,30 @@ impl CachedItemBoundingBoxAndTransform {
         }
     }
 
+    fn subtree_may_overflow_mut(&mut self) -> &mut bool {
+        match self {
+            CachedItemBoundingBoxAndTransform::RegularItem { subtree_may_overflow, .. }
+            | CachedItemBoundingBoxAndTransform::ItemWithTransform {
+                subtree_may_overflow, ..
+            }
+            | CachedItemBoundingBoxAndTransform::ClipItem { subtree_may_overflow, .. } => {
+                subtree_may_overflow
+            }
+        }
+    }
+
+    fn subtree_may_overflow(&self) -> bool {
+        match self {
+            CachedItemBoundingBoxAndTransform::RegularItem { subtree_may_overflow, .. }
+            | CachedItemBoundingBoxAndTransform::ItemWithTransform {
+                subtree_may_overflow, ..
+            }
+            | CachedItemBoundingBoxAndTransform::ClipItem { subtree_may_overflow, .. } => {
+                *subtree_may_overflow
+            }
+        }
+    }
+
     /// Compare the geometry (bounding rect, transform, clip), ignoring `sibling_index`.
     fn same_geometry(&self, other: &Self) -> bool {
         use CachedItemBoundingBoxAndTransform::*;
@@ -170,7 +209,7 @@ impl CachedItemBoundingBoxAndTransform {
         let geometry = item_rc.geometry();
 
         if item_rc.borrow().as_ref().clips_children() {
-            return Self::ClipItem { geometry, sibling_index };
+            return Self::ClipItem { geometry, sibling_index, subtree_may_overflow: false };
         }
 
         // Evaluate the bounding rect untracked, as properties that affect the bounding rect are already tracked
@@ -190,9 +229,15 @@ impl CachedItemBoundingBoxAndTransform {
                     .then_translate(geometry.origin.to_vector().cast())
                     .into(),
                 sibling_index,
+                subtree_may_overflow: false,
             }
         } else {
-            Self::RegularItem { bounding_rect, offset: geometry.origin.to_vector(), sibling_index }
+            Self::RegularItem {
+                bounding_rect,
+                offset: geometry.origin.to_vector(),
+                sibling_index,
+                subtree_may_overflow: false,
+            }
         }
     }
 }
@@ -299,6 +344,41 @@ impl PropertyDirtyHandler for StructureHandler {
 
 type ChangeTracker = PropertyTracker<false, ChangeHandler>;
 type StructureTracker = PropertyTracker<false, StructureHandler>;
+
+/// Marks the ancestors of `item` as `subtree_may_overflow`, going up from its parent.
+///
+/// With `stop_at_first_fit`, `rect` is in the coordinates of `item`'s parent.
+/// The walk marks the ancestors that don't cover `rect` and stops at the first one that does:
+/// that ancestor's own check against its parent covers the rest.
+/// Without it, the walk marks all the ancestors and ignores `rect`.
+/// A clip item ends the walk either way, since it clips its descendants.
+fn propagate_may_overflow(
+    cache: &mut PartialRendererCache,
+    item: &ItemRc,
+    mut rect: LogicalRect,
+    stop_at_first_fit: bool,
+) {
+    let mut current = item.clone();
+    while !(stop_at_first_fit && rect.is_empty()) {
+        let Some((parent, entry)) =
+            current.parent_item(ParentItemTraversalMode::StopAtPopups).and_then(|parent| {
+                let entry = parent.borrow().cached_rendering_data_offset().get_entry(cache)?;
+                Some((parent, entry))
+            })
+        else {
+            return;
+        };
+        if matches!(entry.data, CachedItemBoundingBoxAndTransform::ClipItem { .. }) {
+            return;
+        }
+        rect = entry.data.transform().outer_transformed_rect(&rect.cast()).cast();
+        if stop_at_first_fit && entry.data.bounding_rect().contains_rect(&rect) {
+            return;
+        }
+        *entry.data.subtree_may_overflow_mut() = true;
+        current = parent;
+    }
+}
 
 // The key fits in the padding of a tracker, so that the handlers don't make it any bigger.
 const _: () = assert!(
@@ -744,7 +824,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         cache.next_index()
                     }
                 };
-                let (geometry_tracker, new_geom) =
+                let (geometry_tracker, mut new_geom) =
                     self.evaluate_geometry(window, &item_rc, entry_index, my_sibling_index);
 
                 // The region the item covers on screen. It is merged into the owning
@@ -836,7 +916,10 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             new_state
                                 .adjust_transforms_for_child(&new_geom.transform(), &old_transform);
 
+                            *new_geom.subtree_may_overflow_mut() = true;
+                            let rect = *new_geom.bounding_rect();
                             *cached_geom = new_geom;
+                            propagate_may_overflow(&mut cache, &item_rc, rect, false);
 
                             return ItemVisitorResult::Continue(new_state);
                         }
@@ -894,6 +977,8 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         debug_assert_eq!(index, entry_index);
                         rendering_data.cache_index.set(index);
                         rendering_data.cache_generation.set(cache.generation());
+                        let rect = *new_geom.bounding_rect();
+                        propagate_may_overflow(&mut cache, &item_rc, rect, true);
 
                         new_state.adjust_transforms_for_child(
                             &new_geom.transform(),
@@ -980,7 +1065,7 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
             };
             let item = item_rc.borrow();
             let rendering_data = item.cached_rendering_data_offset();
-            let (old_geom, geometry_tracker, new_geom, rendering_dirty) = {
+            let (old_geom, geometry_tracker, mut new_geom, rendering_dirty) = {
                 let mut cache = self.cache.borrow_mut();
                 let Some(entry) = rendering_data.get_entry(&mut cache) else { return false };
                 let rendering_dirty =
@@ -994,17 +1079,33 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                 (entry.data.clone(), geometry_tracker, new_geom, rendering_dirty)
             };
             let geometry_changed = !old_geom.same_geometry(&new_geom);
+            // An item that starts or stops clipping changes what its descendants show.
+            let kind_changed =
+                core::mem::discriminant(&old_geom) != core::mem::discriminant(&new_geom);
+            // The bit stays as it was, unless the geometry changes:
+            // the descendants may then reach outside the item and its ancestors.
+            *new_geom.subtree_may_overflow_mut() =
+                old_geom.subtree_may_overflow() || geometry_changed;
+            if geometry_changed {
+                let rect = *new_geom.bounding_rect();
+                propagate_may_overflow(&mut self.cache.borrow_mut(), &item_rc, rect, false);
+            }
             if geometry_changed || rendering_dirty {
                 self.mark_screen_rect(&item_rc, new_geom.bounding_rect(), &transform, &clip);
                 if geometry_changed {
                     self.mark_screen_rect(&item_rc, old_geom.bounding_rect(), &transform, &clip);
                 }
-                let affects_children = geometry_changed
+                // The descendants move with the item only if the transform of its children
+                // changed. They're already covered by the rects marked above if the item's
+                // bounding rect covered them at both positions.
+                let affects_children = old_geom.transform() != new_geom.transform()
+                    || kind_changed
                     || (rendering_dirty
                         && (ItemRef::downcast_pin::<Clip>(item).is_some()
                             || ItemRef::downcast_pin::<Opacity>(item).is_some()
                             || ItemRef::downcast_pin::<Layer>(item).is_some()));
                 if affects_children
+                    && (old_geom.subtree_may_overflow() || new_geom.subtree_may_overflow())
                     && !self.mark_descendants(
                         &item_rc,
                         &old_geom.transform().then(&transform),
@@ -1087,6 +1188,9 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                         &new_transform,
                         &clip,
                     );
+                }
+                if !geometry.subtree_may_overflow() {
+                    return ItemVisitorResult::SkipChildren;
                 }
                 let child_clip = clipped_item_dirty_region(
                     &geometry,
