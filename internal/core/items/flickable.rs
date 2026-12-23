@@ -12,8 +12,6 @@ use super::{
 };
 use crate::animations::Instant;
 use crate::animations::simulations::ease_in_out_sine::EaseInOutSine;
-#[cfg(target_os = "linux")]
-use crate::animations::simulations::gtk::GtkFlick;
 use crate::animations::simulations::rubber_band;
 use crate::animations::simulations::spring::SpringPhysicalParameters;
 use crate::animations::simulations::spring_flick::SpringFlick;
@@ -27,20 +25,7 @@ use crate::input::{InternalKeyEvent, TouchHistory};
 use crate::item_rendering::CachedRenderingData;
 use crate::item_tree::ItemWeak;
 use crate::items::ScrollBehavior;
-#[cfg(not(any(
-    target_os = "ios",
-    target_os = "linux",
-    target_os = "none",
-    target_os = "macos"
-)))]
-use crate::items::flickable::velocity_tracker::GeneralVelocityTracker;
-#[cfg(target_os = "linux")]
-use crate::items::flickable::velocity_tracker::GtkVelocityTracker;
-#[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
-use crate::items::flickable::velocity_tracker::IOsVelocityTracker;
-#[cfg(target_os = "macos")]
-use crate::items::flickable::velocity_tracker::MacOsVelocityTracker;
-use crate::items::flickable::velocity_tracker::{Velocity, VelocityTracker as _};
+use crate::items::flickable::velocity_tracker::{GestureVelocity, Velocity, VelocityTracker as _};
 use crate::layout::{LayoutInfo, Orientation};
 use crate::lengths::{
     LogicalBorderRadius, LogicalLength, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
@@ -71,8 +56,6 @@ use animation::{FlickAnimation, FlickAnimationParameter};
 /// information to derive a fling velocity.
 /// The unit is: millisecond
 const WHEEL_SCROLL_DURATION: Duration = Duration::from_millis(180);
-#[cfg(not(any(target_os = "ios", target_os = "linux", target_os = "none", target_os = "macos")))]
-const VELOCITY_TRACKER_SAMPLES: usize = 20;
 /// How long a pause between two tracked move samples is still considered part of the same
 /// flick
 const MOMENTUM_RETAIN_TIMEOUT: Duration = Duration::from_millis(100);
@@ -83,14 +66,6 @@ const MOMENTUM_RETAIN_TIMEOUT: Duration = Duration::from_millis(100);
 const ANDROID_SCROLL_TO_STIFFNESS: f32 = 1500.;
 // Measured on an iPhone
 const UIKIT_SCROLL_TO_DURATION: Duration = Duration::from_millis(300);
-
-// Linux and bare metal use the iOS tracker, which is cheaper than the least-squares fit.
-#[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
-type VelocityTracker = IOsVelocityTracker;
-#[cfg(target_os = "macos")]
-type VelocityTracker = MacOsVelocityTracker;
-#[cfg(not(any(target_os = "ios", target_os = "linux", target_os = "none", target_os = "macos")))]
-type VelocityTracker = GeneralVelocityTracker<VELOCITY_TRACKER_SAMPLES>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Dimension {
@@ -529,9 +504,8 @@ enum SimulationSource {
     InputEvent,
     /// A call such as `scroll-to()`; a following wheel scroll or fling replaces its motion.
     Synthetic,
-    /// A touchpad fling with GTK's physics; a following swipe carries its momentum as GTK does.
-    #[cfg(target_os = "linux")]
-    TouchpadGlide,
+    /// A touchpad fling; a following swipe carries its momentum as the platform does.
+    TouchpadFling,
 }
 
 #[derive(Default)]
@@ -555,10 +529,7 @@ struct FlickableDataInner {
 
     /// Ringbuffer to store the last move deltas. From those data the velocity can be
     /// calculated required for the animation after the release event
-    velocity_rb: VelocityTracker,
-    /// Tracks touchpad swipes as GTK does, boxed so that only Flickables that get swiped allocate it.
-    #[cfg(target_os = "linux")]
-    swipe_velocity: Option<Box<GtkVelocityTracker>>,
+    velocity_rb: GestureVelocity,
 
     /// The animation details of the currently running animation for smooth mouse wheel, touchpad and touch screen scrolling.
     /// This allows us to add the missing delta of the animation to the next scroll event if the user scrolls again
@@ -566,9 +537,8 @@ struct FlickableDataInner {
     running_animation: Option<RunningSimulation>,
 
     retained_velocity: Velocity,
-    /// When a swipe stopped a [`SimulationSource::TouchpadGlide`], whose speed is the retained velocity.
-    #[cfg(target_os = "linux")]
-    stopped_glide: Option<Instant>,
+    /// When a swipe stopped a [`SimulationSource::TouchpadFling`], whose speed is the retained velocity.
+    stopped_swipe: Option<Instant>,
 
     pending_flicked: bool,
 }
@@ -641,7 +611,7 @@ impl FlickableDataInner {
 
     fn track_press(&mut self, event_time: Instant) {
         self.last_mouse_position = None;
-        self.velocity_rb = VelocityTracker::default();
+        self.velocity_rb.start_drag();
         self.velocity_rb.push(event_time, LogicalVector::default());
     }
 
@@ -665,29 +635,6 @@ impl FlickableDataInner {
     fn track_delta(&mut self, event_time: Instant, delta: LogicalVector) {
         self.maybe_lose_momentum(&event_time);
         self.velocity_rb.push(event_time, delta);
-    }
-
-    /// The velocity of the tracked motion, released at `release_time` on the clock of its samples.
-    fn release_velocity(&self, release_time: Instant) -> Option<Velocity> {
-        self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity)
-    }
-
-    fn track_swipe(&mut self, event_time: Instant, delta: LogicalVector) {
-        #[cfg(target_os = "linux")]
-        {
-            self.maybe_lose_momentum(&event_time);
-            self.swipe_velocity.get_or_insert_with(Default::default).push(event_time, delta);
-        }
-        #[cfg(not(target_os = "linux"))]
-        self.track_delta(event_time, delta);
-    }
-
-    /// The velocity of a touchpad swipe, released at `release_time` on the clock of its samples.
-    fn swipe_release_velocity(&self, release_time: Instant) -> Option<Velocity> {
-        #[cfg(target_os = "linux")]
-        return self.swipe_velocity.as_ref()?.velocity(release_time);
-        #[cfg(not(target_os = "linux"))]
-        self.release_velocity(release_time)
     }
 
     /// Execute a scroll move
@@ -762,7 +709,7 @@ impl FlickableDataInner {
 
         if phase != TouchPhase::Ended {
             if phase == TouchPhase::Started {
-                self.capture_momentum();
+                self.capture_momentum(event_time);
             }
 
             content_x.remove_binding();
@@ -778,11 +725,7 @@ impl FlickableDataInner {
                     self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
             }
             TouchPhase::Started => {
-                self.velocity_rb = VelocityTracker::default();
-                #[cfg(target_os = "linux")]
-                if let Some(tracker) = &mut self.swipe_velocity {
-                    **tracker = Default::default();
-                }
+                self.velocity_rb.start_swipe();
                 self.capture_events = Some(CaptureEvents::WheelStart);
                 self.last_scroll_event = Some((crate::animations::current_tick(), position));
             }
@@ -796,7 +739,7 @@ impl FlickableDataInner {
                         delta.y = Self::subtract_distance_threshold(delta.y);
                     }
 
-                    self.track_swipe(event_time, delta);
+                    self.track_delta(event_time, delta);
                     // Touchpad case with different phases
                     flicked =
                         self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
@@ -844,8 +787,7 @@ impl FlickableDataInner {
                 let moved =
                     self.capture_events.is_some_and(|capture| capture == CaptureEvents::WheelMove);
                 if moved {
-                    let velocity = self.swipe_release_velocity(event_time);
-                    self.animate(flick, flick_rc, velocity);
+                    self.animate(flick, flick_rc, event_time);
                 }
                 self.capture_events = None;
                 if !moved {
@@ -876,17 +818,14 @@ impl FlickableDataInner {
         }
     }
 
-    fn capture_momentum(&mut self) {
-        let now = crate::animations::current_tick();
+    fn capture_momentum(&mut self, event_time: Instant) {
         let running =
             self.running_animation.as_ref().filter(|sim| sim.source != SimulationSource::Synthetic);
-        #[cfg(target_os = "linux")]
-        {
-            self.stopped_glide =
-                running.filter(|sim| sim.source == SimulationSource::TouchpadGlide).map(|_| now);
-        }
+        self.stopped_swipe =
+            running.filter(|sim| sim.source == SimulationSource::TouchpadFling).map(|_| event_time);
         self.retained_velocity = running
             .map(|sim| {
+                let now = crate::animations::current_tick();
                 Velocity::new(
                     sim.x_simulation
                         .as_ref()
@@ -1106,12 +1045,8 @@ impl FlickableDataInner {
         }
     }
 
-    fn animate(
-        &mut self,
-        flick: Pin<&Flickable>,
-        flick_rc: &ItemRc,
-        estimated_velocity: Option<Velocity>,
-    ) {
+    /// `release_time` is when the pointer was released, on the clock of the tracked samples.
+    fn animate(&mut self, flick: Pin<&Flickable>, flick_rc: &ItemRc, release_time: Instant) {
         if self.capture_events.is_some() {
             let geo = Flickable::geometry_without_virtual_keyboard(flick_rc);
             let (inside_bounds_x, inside_bounds_y) = inside_bounds(
@@ -1120,74 +1055,69 @@ impl FlickableDataInner {
                 &geo,
             );
             let reduced_motion = Flickable::reduced_motion(flick_rc);
-            #[cfg(target_os = "linux")]
+            let estimated_velocity =
+                self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity);
             let touchpad_swipe = self.capture_events == Some(CaptureEvents::WheelMove);
+            let stopped_swipe =
+                self.stopped_swipe.filter(|_| touchpad_swipe).map(|stopped| release_time - stopped);
 
             // The release simulation generic over the Dimension
-            let release_simulation = |dimension: Dimension,
-                                      velocity: Option<f32>,
-                                      inside_bounds: bool| {
-                if !inside_bounds {
-                    if reduced_motion {
-                        Self::put_back_in_bounds(flick, dimension, &geo);
-                        return None;
+            let release_simulation =
+                |dimension: Dimension, velocity: Option<f32>, inside_bounds: bool| {
+                    if !inside_bounds {
+                        if reduced_motion {
+                            Self::put_back_in_bounds(flick, dimension, &geo);
+                            return None;
+                        }
+                        return Some(Self::spring_back(
+                            flick,
+                            flick_rc,
+                            dimension,
+                            &geo,
+                            velocity.unwrap_or(0.),
+                        ));
                     }
-                    return Some(Self::spring_back(
-                        flick,
-                        flick_rc,
-                        dimension,
-                        &geo,
-                        velocity.unwrap_or(0.),
-                    ));
-                }
-                let velocity = velocity.filter(|velocity| {
-                    velocity.abs() >= FlickAnimation::minimum_flick_velocity_animation()
-                })?;
-                let (retained_velocity, content) = match dimension {
-                    Dimension::X => (
-                        self.retained_velocity.x,
-                        (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick),
-                    ),
-                    Dimension::Y => (
-                        self.retained_velocity.y,
-                        (Flickable::FIELD_OFFSETS.content_y()).apply_pin(flick),
-                    ),
-                };
-                let carried_velocity = FlickAnimation::carried_momentum(
-                    velocity,
-                    retained_velocity,
-                    flick.carry_momentum(),
-                );
-                let limit = Self::flick_limits(flick_rc, velocity, dimension);
-                let bounce = effective_bounce(flick, &geo, dimension);
-                #[cfg(target_os = "linux")]
-                if touchpad_swipe && !FlickAnimation::use_bounce(bounce) {
-                    let now = crate::animations::current_tick();
-                    let carried_velocity = self
-                        .stopped_glide
-                        .filter(|_| flick.carry_momentum() != AutoBool::Off)
-                        .map_or(0., |stopped| {
-                            GtkFlick::carried_velocity(velocity, retained_velocity, now - stopped)
-                        });
-                    let scale_factor =
-                        flick_rc.window_adapter().map_or(1., |w| w.window().scale_factor());
+                    let velocity = velocity.filter(|velocity| {
+                        velocity.abs() >= FlickAnimation::minimum_flick_velocity_animation()
+                    })?;
+                    let (retained_velocity, content) = match dimension {
+                        Dimension::X => (
+                            self.retained_velocity.x,
+                            (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick),
+                        ),
+                        Dimension::Y => (
+                            self.retained_velocity.y,
+                            (Flickable::FIELD_OFFSETS.content_y()).apply_pin(flick),
+                        ),
+                    };
+                    let limit = Self::flick_limits(flick_rc, velocity, dimension);
+                    let bounce = effective_bounce(flick, &geo, dimension);
+                    let velocity = velocity
+                        + FlickAnimation::carried_momentum(
+                            velocity,
+                            retained_velocity,
+                            flick.carry_momentum(),
+                            bounce,
+                            stopped_swipe,
+                        );
+                    let parameter = if touchpad_swipe {
+                        let scale_factor =
+                            flick_rc.window_adapter().map_or(1., |w| w.window().scale_factor());
+                        FlickAnimationParameter::Swipe { velocity, scale_factor }
+                    } else {
+                        FlickAnimationParameter::Velocity { velocity }
+                    };
                     let simulation = Self::set_simulation(
                         &content,
-                        GtkFlick::new(limit, velocity + carried_velocity, scale_factor, now),
+                        FlickAnimation::create_animation(
+                            parameter,
+                            bounce,
+                            content.get().0 as f32,
+                            limit,
+                        ),
                     );
-                    return Some(simulation as Rc<RefCell<dyn PositionSimulation>>);
-                }
-                let simulation = Self::set_simulation(
-                    &content,
-                    FlickAnimation::create_animation(
-                        FlickAnimationParameter::Velocity { velocity: velocity + carried_velocity },
-                        bounce,
-                        content.get().0 as f32,
-                        limit,
-                    ),
-                );
-                Some(simulation as Rc<RefCell<dyn PositionSimulation>>)
-            };
+                    Some(simulation as Rc<RefCell<dyn PositionSimulation>>)
+                };
 
             let x_simulation = release_simulation(
                 Dimension::X,
@@ -1205,14 +1135,11 @@ impl FlickableDataInner {
                 self.pending_flicked = true;
             }
 
-            #[cfg(target_os = "linux")]
             let source = if touchpad_swipe {
-                SimulationSource::TouchpadGlide
+                SimulationSource::TouchpadFling
             } else {
                 SimulationSource::InputEvent
             };
-            #[cfg(not(target_os = "linux"))]
-            let source = SimulationSource::InputEvent;
             self.running_animation = Some(RunningSimulation {
                 weak: flick_rc.downgrade(),
                 x_simulation,
@@ -1348,8 +1275,9 @@ impl FlickableData {
                 }
 
                 inner.pressed_mouse_state = Some((crate::animations::current_tick(), *position));
-                inner.track_press(event_time.unwrap_or_else(crate::animations::current_tick));
-                inner.capture_momentum();
+                let event_time = event_time.unwrap_or_else(crate::animations::current_tick);
+                inner.track_press(event_time);
+                inner.capture_momentum(event_time);
                 inner.running_animation = None;
                 let content_x = (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick);
                 content_x.remove_binding(); // Stop animation by removing the binding
@@ -1516,8 +1444,7 @@ impl FlickableData {
                             MouseEvent::Released { event_time: Some(time), .. } => *time,
                             _ => crate::animations::current_tick(),
                         };
-                        let velocity = inner.release_velocity(release_time);
-                        inner.animate(flick, flick_rc, velocity);
+                        inner.animate(flick, flick_rc, release_time);
                         inner.capture_events = None;
                         InputEventResult::EventAccepted
                     } else if c == CaptureEvents::MouseStart {
@@ -1665,6 +1592,37 @@ fn inside_bounds(flick: Pin<&Flickable>, p: LogicalPoint, geo: &LogicalRect) -> 
 #[cfg(test)]
 mod velocity_history_tests {
     use super::*;
+
+    /// A gesture that stops a fling retains the speed the fling had when its content stopped,
+    /// and the time the gesture was sampled, however late the event is delivered.
+    #[test]
+    fn momentum_is_captured_when_the_content_stops() {
+        let start = crate::animations::current_tick();
+        let simulation: Rc<RefCell<dyn PositionSimulation>> =
+            Rc::new(RefCell::new(FlickAnimation::create_animation(
+                FlickAnimationParameter::Velocity { velocity: 1000. },
+                AutoBool::Off,
+                0.,
+                crate::animations::simulations::test_limit_property(1e9),
+            )));
+        let event_time = start + Duration::from_millis(100);
+        let delivery_time = event_time + Duration::from_millis(50);
+        let expected = simulation.borrow().remaining_velocity(delivery_time);
+        assert!(expected > 0. && expected < simulation.borrow().remaining_velocity(event_time));
+        let mut inner = FlickableDataInner {
+            running_animation: Some(RunningSimulation {
+                weak: Default::default(),
+                x_simulation: None,
+                y_simulation: Some(simulation),
+                source: SimulationSource::TouchpadFling,
+            }),
+            ..Default::default()
+        };
+        crate::animations::update_animations(delivery_time);
+        inner.capture_momentum(event_time);
+        assert_eq!(inner.retained_velocity.y, expected);
+        assert_eq!(inner.stopped_swipe, Some(event_time));
+    }
 
     #[test]
     fn original_sample_time_is_independent_of_delivery_delay() {

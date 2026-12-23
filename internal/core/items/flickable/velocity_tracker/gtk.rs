@@ -27,6 +27,10 @@ impl GtkVelocityTracker {
         self.buffer.push(time, delta);
     }
 
+    pub(crate) fn last_time(&self) -> Option<Instant> {
+        self.buffer.last_time()
+    }
+
     pub(crate) fn velocity(&self, release_time: Instant) -> Option<Velocity> {
         let mut recent =
             self.buffer.iter().filter(|(time, _)| release_time.duration_since(*time) <= HISTORY);

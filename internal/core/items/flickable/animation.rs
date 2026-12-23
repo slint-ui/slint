@@ -12,6 +12,8 @@ use crate::Property;
 use crate::animations::Instant;
 use crate::animations::simulations::android::{AndroidFlick, AndroidFlickParameters};
 use crate::animations::simulations::bounce::{BounceFlick, BounceFlickParameters};
+#[cfg(target_os = "linux")]
+use crate::animations::simulations::gtk::GtkFlick;
 use crate::animations::simulations::rubber_band;
 use crate::animations::simulations::{Parameter, PositionSimulation, Simulation};
 use crate::items::AutoBool;
@@ -22,12 +24,20 @@ pub enum FlickAnimationParameter {
     Distance { delta: f32, duration: Duration },
     /// Start from an estimated release velocity, e.g. a touch flick.
     Velocity { velocity: f32 },
+    /// Start from the release velocity of a touchpad swipe.
+    Swipe {
+        velocity: f32,
+        #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+        scale_factor: f32,
+    },
 }
 
 /// Common flick animation type to dynamically switching between simulations
 pub enum FlickAnimation {
     Android(AndroidFlick),
     Bounce(BounceFlick),
+    #[cfg(target_os = "linux")]
+    Gtk(GtkFlick),
 }
 
 impl Simulation for FlickAnimation {
@@ -35,6 +45,8 @@ impl Simulation for FlickAnimation {
         match self {
             FlickAnimation::Android(s) => s.step(current, new_tick),
             FlickAnimation::Bounce(s) => s.step(current, new_tick),
+            #[cfg(target_os = "linux")]
+            FlickAnimation::Gtk(s) => s.step(current, new_tick),
         }
     }
 }
@@ -44,6 +56,8 @@ impl PositionSimulation for FlickAnimation {
         match self {
             FlickAnimation::Android(s) => s.remaining_distance(now),
             FlickAnimation::Bounce(s) => s.remaining_distance(now),
+            #[cfg(target_os = "linux")]
+            FlickAnimation::Gtk(s) => s.remaining_distance(now),
         }
     }
 
@@ -51,6 +65,8 @@ impl PositionSimulation for FlickAnimation {
         match self {
             FlickAnimation::Android(s) => s.remaining_velocity(now),
             FlickAnimation::Bounce(s) => s.remaining_velocity(now),
+            #[cfg(target_os = "linux")]
+            FlickAnimation::Gtk(s) => s.remaining_velocity(now),
         }
     }
 }
@@ -126,22 +142,33 @@ impl FlickAnimation {
         return 50.;
     }
 
+    /// The speed that a new fling at `new_estimated_velocity` adds from the motion it stopped,
+    /// which moved at `current_velocity`.
+    /// `stopped_swipe` is how long ago that motion stopped,
+    /// if both it and the new fling come from touchpad swipes.
     pub fn carried_momentum(
         new_estimated_velocity: f32,
         current_velocity: f32,
         carry_momentum: AutoBool,
+        bounce: AutoBool,
+        stopped_swipe: Option<Duration>,
     ) -> f32 {
+        let glide = stopped_swipe.filter(|_| Self::use_glide(bounce));
         let cm = match carry_momentum {
-            #[cfg(target_os = "ios")]
-            AutoBool::Auto => true,
-            // On Android this momentum carry does not exist
-            #[cfg(not(target_os = "ios"))]
-            AutoBool::Auto => false,
+            // On Android this momentum carry does not exist, GTK carries a glide's
+            AutoBool::Auto => cfg!(target_os = "ios") || glide.is_some(),
             AutoBool::On => true,
             AutoBool::Off => false,
         };
+        if !cm {
+            return 0.;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(elapsed) = glide {
+            return GtkFlick::carried_velocity(new_estimated_velocity, current_velocity, elapsed);
+        }
         let same_direction = new_estimated_velocity.signum() == current_velocity.signum();
-        if cm && same_direction { current_velocity } else { 0. }
+        if same_direction { current_velocity } else { 0. }
     }
 
     /// Whether to bounce or not depending on the bounce variable
@@ -154,17 +181,34 @@ impl FlickAnimation {
         }
     }
 
+    /// Whether a touchpad swipe glides with GTK's physics, as on Linux unless it bounces.
+    fn use_glide(bounce: AutoBool) -> bool {
+        cfg!(target_os = "linux") && !Self::use_bounce(bounce)
+    }
+
     /// Builds and starts the flick animation for one axis, choosing between
-    /// the Android and the bouncing physics based on `bounce` and the platform.
+    /// the Android, the bouncing, and GTK's physics based on `bounce` and the platform.
     pub fn create_animation(
         animation_parameter: FlickAnimationParameter,
         bounce: AutoBool,
         start_value: f32,
         limit_value: Pin<Box<Property<f32>>>,
     ) -> FlickAnimation {
+        #[cfg(target_os = "linux")]
+        if let FlickAnimationParameter::Swipe { velocity, scale_factor } = animation_parameter
+            && Self::use_glide(bounce)
+        {
+            return FlickAnimation::Gtk(GtkFlick::new(
+                limit_value,
+                velocity,
+                scale_factor,
+                crate::animations::current_tick(),
+            ));
+        }
         if Self::use_bounce(bounce) {
             let params = match animation_parameter {
-                FlickAnimationParameter::Velocity { velocity } => {
+                FlickAnimationParameter::Velocity { velocity }
+                | FlickAnimationParameter::Swipe { velocity, .. } => {
                     BounceFlickParameters::new(velocity)
                 }
                 FlickAnimationParameter::Distance { delta, duration } => {
@@ -174,7 +218,8 @@ impl FlickAnimation {
             FlickAnimation::Bounce(params.simulation(start_value, limit_value))
         } else {
             let params = match animation_parameter {
-                FlickAnimationParameter::Velocity { velocity } => {
+                FlickAnimationParameter::Velocity { velocity }
+                | FlickAnimationParameter::Swipe { velocity, .. } => {
                     AndroidFlickParameters::new_with_default_friction(velocity)
                 }
                 FlickAnimationParameter::Distance { delta, duration } => {
@@ -213,9 +258,37 @@ mod tests {
 
     #[test]
     fn carried_momentum_is_zero_when_off_stopped_or_reversed() {
-        assert_eq!(FlickAnimation::carried_momentum(2000., 2000., AutoBool::Off), 0.);
-        assert_eq!(FlickAnimation::carried_momentum(2000., 0., AutoBool::On), 0.);
-        assert_eq!(FlickAnimation::carried_momentum(-2000., 2000., AutoBool::On), 0.);
+        assert_eq!(
+            FlickAnimation::carried_momentum(2000., 2000., AutoBool::Off, AutoBool::Off, None),
+            0.
+        );
+        assert_eq!(
+            FlickAnimation::carried_momentum(2000., 0., AutoBool::On, AutoBool::Off, None),
+            0.
+        );
+        assert_eq!(
+            FlickAnimation::carried_momentum(-2000., 2000., AutoBool::On, AutoBool::Off, None),
+            0.
+        );
+    }
+
+    /// On Linux, a touchpad glide carries its momentum as in GTK unless `carry-momentum` is `Off`.
+    /// A bouncing swipe carries it as other flings do.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn carried_momentum_of_a_glide_follows_gtk() {
+        let elapsed = Duration::from_millis(100);
+        let carry = |carry_momentum, bounce, stopped_swipe| {
+            FlickAnimation::carried_momentum(2000., 1000., carry_momentum, bounce, stopped_swipe)
+        };
+        let gtk = GtkFlick::carried_velocity(2000., 1000., elapsed);
+        assert!(gtk > 0. && gtk != 1000.);
+        assert_eq!(carry(AutoBool::Auto, AutoBool::Off, Some(elapsed)), gtk);
+        assert_eq!(carry(AutoBool::On, AutoBool::Off, Some(elapsed)), gtk);
+        assert_eq!(carry(AutoBool::Off, AutoBool::Off, Some(elapsed)), 0.);
+        assert_eq!(carry(AutoBool::Auto, AutoBool::Off, None), 0.);
+        assert_eq!(carry(AutoBool::On, AutoBool::On, Some(elapsed)), 1000.);
+        assert_eq!(carry(AutoBool::Auto, AutoBool::On, Some(elapsed)), 0.);
     }
 
     /// A Flickable with no laid-out size yet, or one the virtual keyboard fully
