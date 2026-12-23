@@ -939,7 +939,7 @@ pub struct WindowInner {
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
     focus_item_visibility_tracker: ChangeTracker,
-    focus_item_position_tracker: ChangeTracker,
+    focus_item_changes_tracker: ChangeTracker,
     /// The last text that was sent to the input method
     pub(crate) last_ime_text: RefCell<SharedString>,
     /// Don't let ComponentContainers's instantiation change the focus.
@@ -949,6 +949,8 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     /// True while the focus moves between items.
     focus_changing: Cell<bool>,
+    /// Set by the focus item when it sent its own input method request as it got the focus.
+    pub(crate) focus_item_sent_input_method_request: Cell<bool>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
     pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
@@ -1074,7 +1076,7 @@ impl WindowInner {
             }),
             focus_item: Default::default(),
             focus_item_visibility_tracker: Default::default(),
-            focus_item_position_tracker: Default::default(),
+            focus_item_changes_tracker: Default::default(),
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
@@ -1090,6 +1092,7 @@ impl WindowInner {
             click_state: ClickState::default(),
             prevent_focus_change: Default::default(),
             focus_changing: Default::default(),
+            focus_item_sent_input_method_request: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
@@ -1116,7 +1119,7 @@ impl WindowInner {
         self.close_all_popups();
         self.clear_overlays();
         self.focus_item_visibility_tracker.clear();
-        self.focus_item_position_tracker.clear();
+        self.focus_item_changes_tracker.clear();
         self.focus_item.replace(Default::default());
         self.mouse_input_state.replace(Default::default());
         self.buttons_blocked_by_menu.set(0);
@@ -2068,8 +2071,8 @@ impl WindowInner {
     /// `move_focus` gives the focus to another item and returns the start and new focus items.
     /// It isn't called if a FocusOut handler has already set the focus, so the latest request wins.
     ///
-    /// The input method is only disabled afterwards if the new focus item isn't a `TextInput`,
-    /// which sends its own request.
+    /// The input method is only disabled afterwards if the new focus item didn't send its own
+    /// request.
     /// Disabling and then enabling it would hide the virtual keyboard and show it again (#14968).
     fn change_focus(
         &self,
@@ -2084,13 +2087,7 @@ impl WindowInner {
         let change = (!focus_set_during_focus_out).then(|| move_focus(old));
         if outermost {
             self.focus_changing.set(false);
-            let is_text_input = || {
-                self.focus_item
-                    .borrow()
-                    .upgrade()
-                    .is_some_and(|item| item.downcast::<crate::items::TextInput>().is_some())
-            };
-            if was_text_input_focused && !is_text_input() {
+            if was_text_input_focused && !self.focus_item_sent_input_method_request.get() {
                 self.disable_input_method();
             }
         }
@@ -2106,7 +2103,7 @@ impl WindowInner {
         ItemRc::new(self.sub_windows().pop().map_or_else(|| self.component(), |p| p.component), 0)
     }
 
-    fn disable_input_method(&self) {
+    pub(crate) fn disable_input_method(&self) {
         if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
             window_adapter.input_method_request(InputMethodRequest::Disable);
         }
@@ -2117,7 +2114,8 @@ impl WindowInner {
     /// This sends the event which must be either FocusOut or WindowLostFocus for popups
     fn take_focus_item(&self, event: &FocusEvent) -> Option<ItemRc> {
         self.focus_item_visibility_tracker.clear();
-        self.focus_item_position_tracker.clear();
+        self.focus_item_changes_tracker.clear();
+        self.focus_item_sent_input_method_request.set(false);
         let focus_item = self.focus_item.take();
         assert!(matches!(event, FocusEvent::FocusOut(_)));
 
@@ -2159,7 +2157,7 @@ impl WindowInner {
             }
             None => {
                 self.focus_item_visibility_tracker.clear();
-                self.focus_item_position_tracker.clear();
+                self.focus_item_changes_tracker.clear();
                 *self.focus_item.borrow_mut() = Default::default();
                 crate::input::FocusEventResult::FocusAccepted // We were removing the focus, treat that as OK
             }
@@ -2192,30 +2190,32 @@ impl WindowInner {
         );
     }
 
-    /// Calls `on_moved` whenever the position of the focused `item` in the native window changes.
+    /// Calls `on_change` whenever the position of the focused `item` in the native window changes,
+    /// or what `state` returns for it.
     /// The tracking is reset when the item loses focus.
     ///
     /// This is called by the item itself (e.g. TextInput) rather than from `track_focus_item`,
     /// so that the window doesn't reference the item's code and pull it into the binary of
     /// applications that don't use that item.
-    pub(crate) fn track_focus_item_position(
+    pub(crate) fn track_focus_item_changes<T: Default + PartialEq + 'static>(
         &self,
         item: &ItemRc,
-        on_moved: fn(&ItemRc, &Rc<dyn WindowAdapter>),
+        state: fn(&ItemRc) -> T,
+        on_change: fn(&ItemRc, &Rc<dyn WindowAdapter>),
     ) {
-        self.focus_item_position_tracker.init(
+        self.focus_item_changes_tracker.init(
             self.context().change_handler_queue(),
-            (item.downgrade(), self.window_adapter_weak.clone(), on_moved),
-            |(item, _, _)| {
+            (item.downgrade(), self.window_adapter_weak.clone(), state, on_change),
+            |(item, _, state, _)| {
                 let Some(item) = item.upgrade() else { return Default::default() };
-                Some(item.map_to_native_window(item.geometry().origin))
+                (Some(item.map_to_native_window(item.geometry().origin)), state(&item))
             },
-            |(item, window_adapter, on_moved), _| {
+            |(item, window_adapter, _, on_change), _| {
                 let (Some(item), Some(window_adapter)) = (item.upgrade(), window_adapter.upgrade())
                 else {
                     return;
                 };
-                on_moved(&item, &window_adapter);
+                on_change(&item, &window_adapter);
             },
         );
     }

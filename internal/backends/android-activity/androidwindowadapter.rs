@@ -216,7 +216,7 @@ impl AndroidWindowAdapter {
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
         }
     }
-    /// Makes the focused `TextInput` the client of the input view.
+    /// Makes the focused text item the client of the input view.
     /// The input view draws its cursor and selection handles.
     #[cfg(feature = "native-activity")]
     fn set_text_input_client(
@@ -239,10 +239,17 @@ impl AndroidWindowAdapter {
             )
             .unwrap_or_else(|e| print_jni_error(&self.app, e));
 
-        if let Some(focus_item) = focus_item.upgrade()
-            && let Some(text_input) = focus_item.downcast::<i_slint_core::items::TextInput>()
-        {
-            let color = text_input.as_pin_ref().selection_background_color();
+        let color = focus_item.upgrade().and_then(|item| {
+            None.or_else(|| {
+                item.downcast::<i_slint_core::items::TextInput>()
+                    .map(|text| text.as_pin_ref().selection_background_color())
+            })
+            .or_else(|| {
+                item.downcast::<i_slint_core::items::StyledTextItem>()
+                    .map(|text| text.as_pin_ref().selection_background_color())
+            })
+        });
+        if let Some(color) = color {
             self.java_helper
                 .set_handle_color(color.with_alpha(1.))
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
@@ -810,7 +817,13 @@ fn long_press_timeout() {
         return;
     }
     let Some(item) = WindowInner::from_pub(&adaptor.window).pressed_item() else { return };
-    let Some(text_input) = item.downcast::<i_slint_core::items::TextInput>() else { return };
+    let text_input = item.downcast::<i_slint_core::items::TextInput>();
+    let styled_text = item
+        .downcast::<i_slint_core::items::StyledTextItem>()
+        .filter(|text| text.as_pin_ref().selectable());
+    if text_input.is_none() && styled_text.is_none() {
+        return;
+    }
     // The handles show for a selection made by touch, even if the input method moved the
     // cursor and hid them since the finger went down.
     adaptor.show_cursor_handles.set(true);
@@ -820,9 +833,13 @@ fn long_press_timeout() {
         .java_helper
         .defer_action_menu(true)
         .unwrap_or_else(|e| print_jni_error(&adaptor.app, e));
-    text_input
-        .as_pin_ref()
-        .select_word_on_long_press(&(adaptor.clone() as Rc<dyn WindowAdapter>), &item);
+    if let Some(text_input) = text_input {
+        text_input
+            .as_pin_ref()
+            .select_word_on_long_press(&(adaptor.clone() as Rc<dyn WindowAdapter>), &item);
+    } else if let Some(styled_text) = styled_text {
+        styled_text.as_pin_ref().select_word_on_long_press();
+    }
 }
 
 /// Convert raw pointer coordinates to a LogicalPosition, applying the

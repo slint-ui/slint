@@ -379,9 +379,7 @@ impl Item for StyledTextItem {
         #[cfg(feature = "shared-parley")]
         let renderer = window_adapter.renderer();
         #[cfg(feature = "shared-parley")]
-        let scale_factor = crate::lengths::ScaleFactor::new(
-            WindowInner::from_pub(window_adapter.window()).scale_factor(),
-        );
+        let scale_factor = scale_factor(window_adapter);
         #[cfg(feature = "shared-parley")]
         let find_link = |position: &LogicalPoint| {
             crate::textlayout::sharedparley::link_under_cursor(
@@ -398,17 +396,8 @@ impl Item for StyledTextItem {
         // The offsets come from the parley layout, so a renderer drawing another one (the
         // software renderer with a bitmap font) gets no mouse selection.
         if self.selectable() && renderer.text_has_parley_layout(self, self_rc) {
-            let offset_at = |position: &LogicalPoint| {
-                crate::textlayout::sharedparley::byte_offset_under_cursor(
-                    scale_factor,
-                    self,
-                    self_rc,
-                    LogicalSize::from_lengths(self.width(), self.height()),
-                    *position * scale_factor,
-                    window_adapter.window(),
-                    renderer.text_layout_cache(),
-                )
-            };
+            let offset_at =
+                |position: &LogicalPoint| self.byte_offset_at(position, window_adapter, self_rc);
             if let Some(result) = self.selection_mouse_event(
                 event,
                 &find_link,
@@ -480,26 +469,52 @@ impl Item for StyledTextItem {
         }
     }
 
+    #[cfg_attr(not(feature = "shared-parley"), allow(unused))]
     fn focus_event(
         self: Pin<&Self>,
         event: &FocusEvent,
-        _window_adapter: &Rc<dyn WindowAdapter>,
-        _self_rc: &ItemRc,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
     ) -> FocusEventResult {
+        let window_inner = WindowInner::from_pub(window_adapter.window());
         match event {
             // A selecting press takes the focus, as in a `TextInput`, so that at most one item
             // shows a mouse selection. Tabbing skips the text: there is nothing to type into.
             FocusEvent::FocusIn(reason) => {
-                if self.selectable() && *reason != FocusReason::TabNavigation {
-                    FocusEventResult::FocusAccepted
-                } else {
-                    FocusEventResult::FocusIgnored
+                if !self.selectable() || *reason == FocusReason::TabNavigation {
+                    return FocusEventResult::FocusIgnored;
                 }
+                // Ends the text input of the item that had the focus.
+                window_inner.disable_input_method();
+                window_inner.focus_item_sent_input_method_request.set(true);
+                #[cfg(feature = "shared-parley")]
+                {
+                    self.show_selection(window_adapter, self_rc);
+                    window_inner.track_focus_item_changes(
+                        self_rc,
+                        |item| {
+                            item.downcast::<StyledTextItem>().map(|text| {
+                                let text = text.as_pin_ref();
+                                (
+                                    text.anchor_position_byte_offset(),
+                                    text.cursor_position_byte_offset(),
+                                )
+                            })
+                        },
+                        |item, window_adapter| {
+                            if let Some(text) = item.downcast::<StyledTextItem>() {
+                                text.as_pin_ref().show_selection(window_adapter, item);
+                            }
+                        },
+                    );
+                }
+                FocusEventResult::FocusAccepted
             }
             FocusEvent::FocusOut(reason) => {
                 if !matches!(reason, FocusReason::WindowActivation | FocusReason::PopupActivation) {
                     self.clear_selection();
                 }
+                window_inner.disable_input_method();
                 FocusEventResult::FocusAccepted
             }
         }
@@ -696,6 +711,121 @@ impl StyledTextItem {
         self.set_selection_offsets(anchor as i32, focus as i32);
     }
 
+    /// The raw text offset nearest to `position`, in item coordinates.
+    #[cfg(feature = "shared-parley")]
+    fn byte_offset_at(
+        self: Pin<&Self>,
+        position: &LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> Option<(usize, TextCursorAffinity)> {
+        let scale_factor = scale_factor(window_adapter);
+        crate::textlayout::sharedparley::byte_offset_under_cursor(
+            scale_factor,
+            self,
+            self_rc,
+            LogicalSize::from_lengths(self.width(), self.height()),
+            *position * scale_factor,
+            window_adapter.window(),
+            window_adapter.renderer().text_layout_cache(),
+        )
+    }
+
+    /// Sends the selection to the input method.
+    /// On some platforms, it draws selection handles and a Copy menu.
+    #[cfg(feature = "shared-parley")]
+    fn show_selection(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>, self_rc: &ItemRc) {
+        let renderer = window_adapter.renderer();
+        let Some(w) = window_adapter.internal(crate::InternalToken) else { return };
+        if !renderer.text_has_parley_layout(self, self_rc) {
+            return;
+        }
+        let styled = self.text();
+        let clamp = |offset| crate::styled_text::clamp_byte_offset(&styled, offset);
+        let anchor = clamp(self.anchor_position_byte_offset());
+        let cursor = clamp(self.cursor_position_byte_offset());
+        // The end of the selection stays on its line at a soft line break.
+        let affinity = |offset| {
+            if offset == anchor.max(cursor) && anchor != cursor {
+                TextCursorAffinity::PreviousCharacter
+            } else {
+                TextCursorAffinity::NextCharacter
+            }
+        };
+        let Some([cursor_rect, anchor_rect]) =
+            crate::textlayout::sharedparley::cursor_rects_for_byte_offsets(
+                scale_factor(window_adapter),
+                self,
+                self_rc,
+                LogicalSize::from_lengths(self.width(), self.height()),
+                [(cursor, affinity(cursor)), (anchor, affinity(anchor))],
+                window_adapter.window(),
+                renderer.text_layout_cache(),
+            )
+        else {
+            return;
+        };
+        let origin = self_rc.map_to_native_window(self_rc.geometry().origin).to_vector();
+        w.input_method_request(InputMethodRequest::ShowSelection(InputMethodProperties {
+            text: crate::styled_text::get_raw_text(&styled).as_ref().into(),
+            cursor_position: cursor,
+            anchor_position: (anchor != cursor).then_some(anchor),
+            cursor_rect_origin: crate::api::LogicalPosition::from_euclid(
+                cursor_rect.origin + origin,
+            ),
+            cursor_rect_size: crate::api::LogicalSize::from_euclid(cursor_rect.size),
+            anchor_point: crate::api::LogicalPosition::from_euclid(
+                anchor_rect.origin + origin + cursor_rect.size,
+            ),
+            clip_rect: input_method_clip_rect(self_rc),
+            ..Default::default()
+        }));
+    }
+
+    /// Selects the word where a long press started.
+    /// While the press is held, dragging then extends the selection by words.
+    /// A held double or triple press keeps its selection.
+    #[cfg(feature = "shared-parley")]
+    pub fn select_word_on_long_press(self: Pin<&Self>) {
+        if self.mouse_selection.get().get() != Some(SelectionUnit::Character) {
+            return;
+        }
+        self.mouse_selection.set(Some(SelectionUnit::Word).into());
+        let cursor =
+            crate::styled_text::clamp_byte_offset(&self.text(), self.cursor_position_byte_offset());
+        self.select_to_pointer(
+            (cursor, TextCursorAffinity::NextCharacter),
+            SelectionUnit::Word,
+            false,
+        );
+    }
+
+    /// Moves one end of the selection to `position`, in item coordinates,
+    /// as a dragged selection handle does.
+    /// `start` picks the end that comes first in the text.
+    #[cfg(feature = "shared-parley")]
+    pub fn move_selection_handle(
+        self: Pin<&Self>,
+        start: bool,
+        position: LogicalPoint,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) {
+        let Some((offset, _)) = self.byte_offset_at(&position, window_adapter, self_rc) else {
+            return;
+        };
+        let (first, last) = ordered_raw_offsets(
+            &self.text(),
+            self.anchor_position_byte_offset(),
+            self.cursor_position_byte_offset(),
+        );
+        let other_end = if start { last } else { first };
+        // An empty selection would hide the handle being dragged.
+        if offset != other_end {
+            self.set_selection_offsets(other_end as i32, offset as i32);
+        }
+    }
+
     /// Pressing and dragging selects; a double click selects a word, a triple click a paragraph.
     /// `None` for the events the selection doesn't handle, a click without a drag among them:
     /// `input_event` then follows a link under it, as without `selectable`.
@@ -761,6 +891,19 @@ impl StyledTextItem {
             _ => None,
         }
     }
+}
+
+/// The scale factor of the window of `window_adapter`.
+#[cfg(feature = "shared-parley")]
+fn scale_factor(window_adapter: &Rc<dyn WindowAdapter>) -> crate::lengths::ScaleFactor {
+    crate::lengths::ScaleFactor::new(WindowInner::from_pub(window_adapter.window()).scale_factor())
+}
+
+/// The clip rect of `item` for the input method: its parent's geometry, in window coordinates.
+fn input_method_clip_rect(item: &ItemRc) -> Option<LogicalRect> {
+    let parent = item.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups)?;
+    let geom = parent.geometry();
+    Some(LogicalRect::new(parent.map_to_native_window(geom.origin), geom.size))
 }
 
 /// The pointer over a link, an I-beam over the rest of selectable text.
@@ -1640,13 +1783,18 @@ impl Item for TextInput {
                 let window_inner = WindowInner::from_pub(window_adapter.window());
                 window_inner.set_text_input_focused(true);
                 // Keep the IME cursor rectangle in sync when the TextInput moves, e.g. in a Flickable
-                window_inner.track_focus_item_position(self_rc, |item, window_adapter| {
-                    if let Some(text_input) = item.downcast::<TextInput>() {
-                        text_input.as_pin_ref().update_ime(window_adapter, item);
-                    }
-                });
+                window_inner.track_focus_item_changes(
+                    self_rc,
+                    |_| (),
+                    |item, window_adapter| {
+                        if let Some(text_input) = item.downcast::<TextInput>() {
+                            text_input.as_pin_ref().update_ime(window_adapter, item);
+                        }
+                    },
+                );
                 // FIXME: This should be tracked by a PropertyTracker in window and toggled when read_only() toggles.
                 self.enable_input_method(window_adapter, self_rc);
+                window_inner.focus_item_sent_input_method_request.set(true);
                 // Like line edits on Windows and Linux.
                 if !self.read_only()
                     && cfg!(not(target_vendor = "apple"))
@@ -2367,12 +2515,7 @@ impl TextInput {
                 + origin_vector
                 + cursor_relative.size,
         );
-        let maybe_parent =
-            self_rc.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups);
-        let clip_rect = maybe_parent.map(|parent| {
-            let geom = parent.geometry();
-            LogicalRect::new(parent.map_to_native_window(geom.origin), geom.size)
-        });
+        let clip_rect = input_method_clip_rect(self_rc);
 
         InputMethodProperties {
             text,
