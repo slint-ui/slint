@@ -1654,3 +1654,43 @@ fn do_test_move_with_other_windows(other_windows: usize) {
 fn more_than_24_windows() {
     do_test_move_with_other_windows(30);
 }
+
+#[test]
+/// The stacking order of the items inside an offscreen clip changes.
+/// Once the clip is on screen again, changing the order back must still repaint them.
+fn z_changes_back_after_change_in_offscreen_clip() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <length> pos: 0px;
+            in property <float> red-z: 1;
+            background: black;
+            Rectangle {
+                x: root.pos;
+                y: 0px;
+                width: 20px;
+                height: 20px;
+                clip: true;
+                Rectangle { z: root.red-z; background: #f00; }
+                Rectangle { background: #0f0; }
+            }
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    window.set_size(slint::PhysicalSize::new(200, 200));
+    ui.show().unwrap();
+    let mut buffer = vec![slint::Rgb8Pixel::default(); 200 * 200];
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED);
+    ui.set_pos(250.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), BLACK);
+    ui.set_red_z(-1.);
+    draw_and_read(&window, &mut buffer, 5, 5);
+    ui.set_pos(0.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), slint::Rgb8Pixel::new(0, 255, 0));
+
+    ui.set_red_z(1.);
+    assert_eq!(draw_and_read(&window, &mut buffer, 5, 5), RED, "the new order was missed");
+}
