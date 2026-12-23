@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*!
 This crate serves as a companion crate of the slint crate.
@@ -482,6 +482,7 @@ pub fn compile_with_config(
     println!("cargo:rerun-if-env-changed=SLINT_STYLE");
     println!("cargo:rerun-if-env-changed=SLINT_FONT_SIZES");
     println!("cargo:rerun-if-env-changed=SLINT_SCALE_FACTOR");
+    println!("cargo:rerun-if-env-changed=SLINT_BGRA_TEXTURES");
     println!("cargo:rerun-if-env-changed=SLINT_ASSET_SECTION");
     println!("cargo:rerun-if-env-changed=SLINT_EMBED_RESOURCES");
     println!("cargo:rerun-if-env-changed=SLINT_EMIT_DEBUG_INFO");
@@ -524,7 +525,7 @@ pub fn compile_with_output_path(
 /// and the files it was found and read from.
 fn load_input(path: PathBuf) -> Result<(project_file::Input, Vec<PathBuf>), CompileError> {
     let mut diag = BuildDiagnostics::default();
-    let (input, input_files) = spin_on::spin_on(project_file::load_input(
+    let (input, input_files) = i_slint_compiler::poll_ready(project_file::load_input(
         &SourcePath::File(path),
         None,
         None,
@@ -549,9 +550,10 @@ fn compile_resolved(
     mut compiler_config: i_slint_compiler::CompilerConfiguration,
 ) -> Result<Vec<std::path::PathBuf>, CompileError> {
     compiler_config.translation_domain = std::env::var("CARGO_PKG_NAME").ok();
+    compiler_config.input_project_directory =
+        input.project_file.as_ref().map(|project_file| project_file.source_path().parent());
 
-    // 'spin_on' is ok here because the compiler in single threaded and does not block if there is no blocking future
-    let (doc, mut diag, loader) = spin_on::spin_on(i_slint_compiler::compile_source(
+    let (doc, mut diag, loader) = i_slint_compiler::poll_ready(i_slint_compiler::compile_source(
         &input.source,
         input.source_code,
         BuildDiagnostics::default(),
@@ -1018,6 +1020,38 @@ fn output_path_compilation_tracks_project_file_dependency() {
             dependencies.iter().any(|dependency| dependency == &project_file),
             "expected: {:?}\ndeps: {dependencies:#?}",
             project_file
+        );
+    });
+}
+
+#[test]
+fn output_path_compilation_tracks_project_file_fonts() {
+    use std::fs;
+
+    with_temp_test_dir("font-deps", |test_root| {
+        let project_file = project_file_path_in(test_root);
+        let output_file = test_root.join("main.rs");
+        let font = test_root.join("Font.ttf");
+
+        fs::write(
+            &project_file,
+            r#"{"edition": "1.20", "main":"main.slint","fonts":["Font.ttf"]}"#,
+        )
+        .unwrap();
+        fs::write(test_root.join("main.slint"), "export component Test inherits Window {}")
+            .unwrap();
+        fs::write(&font, "").unwrap();
+
+        let dependencies =
+            compile_with_output_path(test_root, &output_file, CompilerConfiguration::new())
+                .unwrap();
+
+        let font = i_slint_compiler::source_path::clean_path(&font);
+        assert!(
+            dependencies
+                .iter()
+                .any(|dependency| i_slint_compiler::source_path::clean_path(dependency) == font),
+            "expected: {font:?}\ndeps: {dependencies:#?}"
         );
     });
 }

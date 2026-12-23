@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // A popup that overflows the window with only `resize` set must be shrunk to fit,
 // not just have its placement rectangle computed smaller.
@@ -49,14 +49,14 @@ instance.invoke_show_popup();
 slint_testing::mock_elapsed_time(100);
 
 assert_eq!(instance.get_popup_open(), true);
-let popups = inner.active_popups();
+let popups = inner.sub_windows();
 assert_eq!(popups.len(), 1, "We have one open popup");
 
 let popup = popups.first().unwrap();
 let geometry = i_slint_core::item_tree::ItemTreeRc::borrow_pin(&popup.component)
     .as_ref()
     .item_geometry(0);
-if let slint_testing::PopupWindowLocation::ChildWindow(loc) = &popup.location {
+if let Some(loc) = popup.embedded_position() {
     assert_eq!(loc.y, 250., "resize must not move the popup");
     assert_eq!(
         geometry.size.height,
@@ -64,7 +64,7 @@ if let slint_testing::PopupWindowLocation::ChildWindow(loc) = &popup.location {
         "The popup was shrunk because otherwise it would overflow the window"
     );
 } else {
-    assert!(false, "The popup is expected to be a ChildWindow");
+    assert!(false, "The popup is expected to be shown inside the window");
 };
 ```
 

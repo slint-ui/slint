@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore fsdm msdf msdfgen
 use crate::CompilerConfiguration;
@@ -45,20 +45,18 @@ pub type SharedFontCollection = std::sync::Arc<
     >,
 >;
 
-/// Reads every imported (`import "...ttf"`) font file, reporting load errors with
-/// their import span. The bytes feed [`shared_font_collection`].
+/// Reads every font file of [`TypeLoader::font_files`](crate::typeloader::TypeLoader::font_files),
+/// reporting load errors at their location. The bytes feed [`shared_font_collection`].
 #[cfg(feature = "renderer-software")]
-pub fn read_custom_fonts<'a>(
-    all_docs: impl Iterator<Item = &'a Document>,
+pub fn read_custom_fonts(
+    font_files: &[(SourcePath, crate::diagnostics::SourceLocation)],
     diag: &mut BuildDiagnostics,
 ) -> Vec<(SourcePath, Vec<u8>)> {
     let mut fonts = Vec::new();
-    for doc in all_docs {
-        for (font_path, import_token) in doc.custom_fonts.iter() {
-            match font_path.read() {
-                Err(e) => diag.push_error(format!("Error loading font: {e}"), import_token),
-                Ok(bytes) => fonts.push((font_path.clone(), bytes.into_owned())),
-            }
+    for (font_path, location) in font_files {
+        match font_path.read() {
+            Err(e) => diag.push_error(format!("Error loading font: {e}"), location),
+            Ok(bytes) => fonts.push((font_path.clone(), bytes.into_owned())),
         }
     }
     fonts
@@ -127,8 +125,8 @@ pub fn embed_glyphs(
             .chain('A'..='Z')
             .chain('0'..='9')
             .chain(" '!\"#$%&()*+,-./:;<=>?@\\[]{}^_|~".chars())
-            .chain(std::iter::once('●'))
-            .chain(std::iter::once('…')),
+            .chain("●…".chars())
+            .chain(i_slint_common::styled_text::LIST_BULLETS),
     );
 
     if let Ok(sizes_str) = std::env::var("SLINT_FONT_SIZES") {
@@ -206,7 +204,7 @@ pub fn embed_glyphs(
                     if let Some(family) = &family {
                         diag.push_warning(
                             format!(
-                                r#"no font found for family '{family}', embedding the default font instead; add the font with 'import "my-font.ttf";'"#
+                                r#"no font found for family '{family}', embedding the default font instead; add the font file to 'fonts' in slint-project.json"#
                             ),
                             &source_location,
                         );
@@ -217,7 +215,7 @@ pub fn embed_glyphs(
             match font {
                 None => {
                     diag.push_error(
-                        r#"no font found to embed: install a font, or add one with 'import "my-font.ttf";'"#
+                        r#"no font found to embed: install a font, or add a font file to 'fonts' in slint-project.json"#
                             .to_string(),
                         &generic_diag_location,
                     );
@@ -388,24 +386,27 @@ fn embed_font(
 ) -> BitmapFont {
     let coords_i16: Vec<i16> = normalized_coords.iter().map(|c| c.to_bits()).collect();
 
-    let character_map: Vec<char> = character_coverage
-        .filter(|code_point| {
-            core::iter::once(&font)
-                .chain(fallback_fonts.iter())
-                .any(|font| swash_font_ref(font).charmap().map(*code_point) != 0)
+    // Each character that a font has, with its glyph in the first such font.
+    let (character_map, mut glyph_sources): (Vec<char>, Vec<(&Font, u16)>) = character_coverage
+        .filter(|code_point| !code_point.is_control())
+        .filter_map(|code_point| {
+            core::iter::once(&font).chain(fallback_fonts.iter()).find_map(|font| {
+                let glyph_id = swash_font_ref(font).charmap().map(code_point);
+                (glyph_id != 0).then_some((code_point, (font, glyph_id)))
+            })
         })
-        .collect();
-    assert!(character_map.len() <= u16::MAX as usize, "more than 65535 glyphs are not supported");
+        .unzip();
+    assert!(character_map.len() < u16::MAX as usize, "more than 65534 glyphs are not supported");
+    glyph_sources.insert(0, (&font, 0));
 
     #[cfg(feature = "sdf-fonts")]
     let glyphs = if _compiler_config.use_sdf_fonts {
-        embed_sdf_glyphs(pixel_sizes, &character_map, &font, fallback_fonts, _variations)
+        embed_sdf_glyphs(pixel_sizes, &glyph_sources, _variations)
     } else {
-        embed_alpha_map_glyphs(pixel_sizes, &character_map, &font, fallback_fonts, &coords_i16)
+        embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, &coords_i16)
     };
     #[cfg(not(feature = "sdf-fonts"))]
-    let glyphs =
-        embed_alpha_map_glyphs(pixel_sizes, &character_map, &font, fallback_fonts, &coords_i16);
+    let glyphs = embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, &coords_i16);
 
     let font_ref = skrifa::FontRef::from_index(font.font.blob.data(), font.font.index).unwrap();
     let location = skrifa::instance::LocationRef::new(normalized_coords);
@@ -434,9 +435,7 @@ fn embed_font(
 #[cfg(not(target_arch = "wasm32"))]
 fn embed_alpha_map_glyphs(
     pixel_sizes: &[i16],
-    character_map: &[char],
-    font: &Font,
-    fallback_fonts: &[Font],
+    glyph_sources: &[(&Font, u16)],
     normalized_coords: &[i16],
 ) -> Vec<BitmapGlyphs> {
     use rayon::prelude::*;
@@ -450,16 +449,10 @@ fn embed_alpha_map_glyphs(
     pixel_sizes
         .par_iter()
         .map(|pixel_size| {
-            let glyph_data = character_map
+            let glyph_data = glyph_sources
                 .par_iter()
-                .map(|code_point| {
-                    let font_to_use = core::iter::once(font)
-                        .chain(fallback_fonts.iter())
-                        .find(|f| swash_font_ref(f).charmap().map(*code_point) != 0)
-                        .unwrap_or(font);
-
+                .map(|&(font_to_use, glyph_id)| {
                     let font_ref = swash_font_ref(font_to_use);
-                    let glyph_id = font_ref.charmap().map(*code_point);
                     let gm = font_ref.glyph_metrics(normalized_coords);
                     let fm = font_ref.metrics(normalized_coords);
                     let scale = *pixel_size as f32 / fm.units_per_em as f32;
@@ -514,9 +507,7 @@ fn embed_alpha_map_glyphs(
 #[cfg(all(not(target_arch = "wasm32"), feature = "sdf-fonts"))]
 fn embed_sdf_glyphs(
     pixel_sizes: &[i16],
-    character_map: &[char],
-    font: &Font,
-    fallback_fonts: &[Font],
+    glyph_sources: &[(&Font, u16)],
     variations: &[(skrifa::Tag, f32)],
 ) -> Vec<BitmapGlyphs> {
     use rayon::prelude::*;
@@ -529,25 +520,10 @@ fn embed_sdf_glyphs(
     let min_size = pixel_sizes.iter().min().expect("we have a 'max' so the vector is not empty");
     let target_pixel_size = (max_size * 2 / 3).max(16).min(RANGE as i16 * min_size);
 
-    let glyph_data = character_map
+    let glyph_data = glyph_sources
         .par_iter()
-        .map(|code_point| {
-            core::iter::once(font)
-                .chain(fallback_fonts.iter())
-                .find_map(|font| {
-                    (swash_font_ref(font).charmap().map(*code_point) != 0).then(|| {
-                        generate_sdf_for_glyph(
-                            font,
-                            *code_point,
-                            target_pixel_size,
-                            RANGE,
-                            variations,
-                        )
-                    })
-                })
-                .unwrap_or_else(|| {
-                    generate_sdf_for_glyph(font, *code_point, target_pixel_size, RANGE, variations)
-                })
+        .map(|&(font, glyph_id)| {
+            generate_sdf_for_glyph(font, glyph_id, target_pixel_size, RANGE, variations)
                 .unwrap_or_default()
         })
         .collect::<Vec<_>>();
@@ -558,7 +534,7 @@ fn embed_sdf_glyphs(
 #[cfg(all(not(target_arch = "wasm32"), feature = "sdf-fonts"))]
 fn generate_sdf_for_glyph(
     font: &Font,
-    code_point: char,
+    glyph_id: u16,
     target_pixel_size: i16,
     range: f64,
     variations: &[(skrifa::Tag, f32)],
@@ -574,7 +550,7 @@ fn generate_sdf_for_glyph(
             value,
         );
     }
-    let glyph_id = face.glyph_index(code_point).unwrap_or_default();
+    let glyph_id = fdsm_ttf_parser::ttf_parser::GlyphId(glyph_id);
 
     let font_ref = skrifa::FontRef::from_index(font.font.blob.data(), font.font.index).unwrap();
     let variation_settings: Vec<_> =

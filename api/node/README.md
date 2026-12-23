@@ -38,6 +38,7 @@ included for Linux (x86-64 and ARM64, glibc), macOS (ARM64), and Windows (x86-64
 
 On platforms without pre-built binaries, build Slint-node from a checkout of this repository by running
 `pnpm install && pnpm build` in `api/node`. You need to install the following components:
+
 - **[pnpm](https://www.pnpm.io/)**
 - **[Rust compiler](https://www.rust-lang.org/tools/install)**
 
@@ -251,6 +252,7 @@ component.model = component.model.concat(4);
 ```
 
 Another option is to set a model object. A model object has the following function:
+
 - `rowCount()`: returns the number of element in the model.
 - `rowData(index)`: return the row at the given index
 - `setRowData(index, data)`: called when the model need to be changed. `this.notify.rowDataChanged` must be called if successful.
@@ -392,7 +394,7 @@ Slint is open source and available under three licenses: you pick the one that f
   use the [Royalty-free License](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md).
   It's free of charge, and only asks you to credit Slint, with the `AboutSlint` widget or the Slint badge on your website.
 - If your app is closed source and runs on an embedded device,
-  buy a [commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-3.0.md).
+  buy a [commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-4.0.md).
   See the [pricing](https://slint.dev/pricing).
 
 Your own code can stay under a permissive license such as MIT or Apache-2.0.

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use lsp_types::{CodeActionOrCommand, Url};
 
@@ -14,6 +14,7 @@ pub struct CodeActionRequest {
     snippets: bool,
     experimental: bool,
     extra_files: Vec<(&'static str, String)>,
+    edited: Option<String>,
 }
 
 impl CodeActionRequest {
@@ -30,6 +31,7 @@ impl CodeActionRequest {
             snippets: false,
             experimental: false,
             extra_files: Vec::new(),
+            edited: None,
         }
     }
 
@@ -48,26 +50,65 @@ impl CodeActionRequest {
         self
     }
 
+    /// Request the code actions after the document changed to `source`,
+    /// with the diagnostics of the original source.
+    pub fn edited(mut self, source: &str) -> Self {
+        self.edited = Some(source.into());
+        self
+    }
+
     pub fn load(self) -> CodeActions {
         let mut document_cache = if self.experimental {
             empty_document_cache_with_experimental()
         } else {
             empty_document_cache()
         };
-        spin_on::spin_on(document_cache.preload_builtins());
+        i_slint_compiler::poll_ready(document_cache.preload_builtins());
         let mut diagnostics = i_slint_compiler::diagnostics::BuildDiagnostics::default();
         for (name, content) in self.extra_files {
             let url = editor_preview::test::test_file_name(name).to_url().unwrap();
-            spin_on::spin_on(document_cache.load_url(&url, Some(1), content, &mut diagnostics))
-                .unwrap();
+            i_slint_compiler::poll_ready(document_cache.load_url(
+                &url,
+                Some(1),
+                content,
+                &mut diagnostics,
+            ))
+            .unwrap();
         }
         let url = editor_preview::test::main_test_file_name().to_url().unwrap();
-        spin_on::spin_on(document_cache.load_url(&url, Some(42), self.source, &mut diagnostics))
-            .unwrap();
+        i_slint_compiler::poll_ready(document_cache.load_url(
+            &url,
+            Some(42),
+            self.source,
+            &mut diagnostics,
+        ))
+        .unwrap();
 
         let mut capabilities = lsp_types::ClientCapabilities::default();
         if self.snippets {
             capabilities.experimental = Some(serde_json::json!({"snippetTextEdit": true}));
+        }
+        // Clients send the diagnostics at the cursor.
+        let diagnostics = diagnostics
+            .iter()
+            .filter(|d| {
+                let span = i_slint_compiler::diagnostics::Spanned::span(*d);
+                i_slint_live_preview::protocol::diagnostic_url(d).as_ref() == Some(&url)
+                    && (span.offset..=span.offset + span.length).contains(&self.cursor)
+            })
+            .flat_map(|d| {
+                i_slint_live_preview::protocol::to_lsp_diagnostics(d, document_cache.format)
+            })
+            .collect::<Vec<_>>();
+        if let Some(edited) = self.edited {
+            let mut ignored = i_slint_compiler::diagnostics::BuildDiagnostics::default();
+            i_slint_compiler::poll_ready(document_cache.load_url(
+                &url,
+                Some(43),
+                edited,
+                &mut ignored,
+            ))
+            .unwrap();
         }
         let document = document_cache.get_document(&url).unwrap();
         let token = crate::language::token_at_offset(
@@ -75,8 +116,8 @@ impl CodeActionRequest {
             (self.cursor as u32).into(),
         )
         .unwrap();
-        let actions =
-            super::get_code_actions(&document_cache, token, &capabilities).unwrap_or_default();
+        let actions = super::get_code_actions(&document_cache, token, &capabilities, &diagnostics)
+            .unwrap_or_default();
         CodeActions { document_cache, url, cursor: self.cursor, actions }
     }
 }

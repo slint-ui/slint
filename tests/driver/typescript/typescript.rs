@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_compiler::{diagnostics::BuildDiagnostics, *};
 use std::error::Error;
@@ -18,7 +18,7 @@ fn generate_dts(path: &Path) -> Result<Vec<u8>, String> {
     compiler_config.debug_info = true;
     compiler_config.edition = Some(test_driver_lib::edition_or_current(&source).parse()?);
 
-    let (root_component, diag, loader) = spin_on::spin_on(compile_source(
+    let (root_component, diag, loader) = i_slint_compiler::poll_ready(compile_source(
         &i_slint_compiler::source_path::SourcePath::new(path),
         source,
         BuildDiagnostics::default(),

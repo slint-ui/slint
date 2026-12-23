@@ -43,8 +43,8 @@
           "y": 22.2656
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -88,8 +88,8 @@
           "y": 22.2656
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -148,8 +148,8 @@
           "y": 22.2656
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -200,14 +200,7 @@
         "resource_id": 1
       },
       "font_size": 24.0,
-      "glyph_transform": [
-        1.0,
-        0.0,
-        -0.2493,
-        1.0,
-        0.0,
-        0.0
-      ],
+      "glyph_transform": null,
       "glyphs": [
         {
           "id": 1,
@@ -215,17 +208,17 @@
           "y": 22.2656
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
       "transform": [
         1.0,
         0.0,
-        0.0,
+        -0.2493,
         1.0,
-        86.0,
+        91.5514,
         4.0
       ]
     }
@@ -275,8 +268,8 @@
           "y": 22.0781
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -320,8 +313,8 @@
           "y": 22.0781
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -380,8 +373,8 @@
           "y": 22.0781
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -432,14 +425,7 @@
         "resource_id": 2
       },
       "font_size": 24.0,
-      "glyph_transform": [
-        1.0,
-        0.0,
-        -0.2493,
-        1.0,
-        0.0,
-        0.0
-      ],
+      "glyph_transform": null,
       "glyphs": [
         {
           "id": 1,
@@ -447,17 +433,17 @@
           "y": 22.0781
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
       "transform": [
         1.0,
         0.0,
-        0.0,
+        -0.2493,
         1.0,
-        74.0,
+        79.5047,
         39.0
       ]
     }

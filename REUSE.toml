@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 version = 1
 SPDX-PackageName = "slint"
@@ -65,6 +65,7 @@ path = [
   "logo/README.md",
   "**/public/favicon.svg",
   "ai-plugins/icon.svg",
+  "ai-plugins/mcp/icon.svg",
   "logo/documentation-site-favicons/**",
   "**/public/slint-logo-small-light.svg",
   "**/public/slint-logo.woff",
@@ -81,30 +82,38 @@ SPDX-License-Identifier = "CC-BY-ND-4.0"
 
 [[annotations]]
 path = [
-  "tools/editor/ui/assets/cursors/default-32.png",
-  "tools/editor/ui/assets/cursors/default-64.png",
-  "tools/editor/ui/assets/cursors/rotate.svg",
-  "tools/editor/ui/assets/cursors/corner-radius.svg",
-  "tools/editor/ui/assets/cursors/corner-radius.png",
+  "tools/editor/ui/cursors/default-32.png",
+  "tools/editor/ui/cursors/default-64.png",
+  "tools/editor/ui/cursors/rotate.svg",
+  "tools/editor/ui/cursors/corner-radius.svg",
+  "tools/editor/ui/cursors/corner-radius.png",
 ]
 SPDX-FileCopyrightText = "Grida <https://github.com/gridaco/grida>"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["tools/editor/ui/assets/cursors/scrub-horizontal.svg"]
+path = ["tools/editor/ui/cursors/scrub-horizontal.svg"]
 SPDX-FileCopyrightText = "Grida <https://github.com/gridaco/grida>"
 SPDX-License-Identifier = "CC-PDDC"
 
 [[annotations]]
-path = ["tools/editor/ui/assets/cursors/resize.svg"]
+path = ["tools/editor/ui/cursors/resize.svg"]
 SPDX-FileCopyrightText = "Grida <https://github.com/gridaco/grida>"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = ["tools/editor/ui-tests/fixtures/editor-project/assets/checker.svg"]
+path = [
+  "tools/editor/ui-tests/fixtures/editor-project/assets/checker.svg",
+  "tools/editor/ui-tests/fixtures/editor-project/slint-project.json",
+]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
-SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
+
+[[annotations]]
+path = ["examples/smart-home/thermostat/icons/*.svg"]
+SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
+SPDX-License-Identifier = "MIT"
 
 [[annotations]]
 path = [
@@ -139,10 +148,11 @@ path = [
   "pnpm-lock.yaml",
   "rustfmt.toml",
   "*.md",
+  ".agents/skills/*/*.md",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
-SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 
 [[annotations]]
 path = [
@@ -151,6 +161,8 @@ path = [
   ".github/pull_request_template.md",
 
   "api/cpp/tests/redpixel.png",
+
+  "internal/renderers/software/tests/image_source_change/*.png",
 
   "demos/**.md",
   "demos/**.json",
@@ -241,9 +253,15 @@ path = [
 
   "ai-plugins/*.json",
   "ai-plugins/.claude-plugin/*.json",
-  "ai-plugins/.codex-plugin/*.json",
+  "ai-plugins/mcp/*.json",
+  "ai-plugins/mcp/.antigravity-plugin/*.json",
+  "ai-plugins/mcp/.codex-plugin/*.json",
+  "ai-plugins/mcp/.claude-plugin/*.json",
+  "ai-plugins/mcp/.plugin/*.json",
   "ai-plugins/.cursor-plugin/*.json",
   "ai-plugins/**/*.md",
+
+  "editors/grammar/*.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
@@ -273,6 +291,7 @@ path = [
 
   "docs/astro/src/content/docs/reference/elements/animation.gif",
   "docs/astro/src/content/docs/reference/language/images/logo.png",
+  "docs/astro/src/content/docs/**/snippet-data/*.json",
 
   "tests/screenshots/**/**.png",
   "tests/screenshots/references/anyrender/**.json",
@@ -301,19 +320,20 @@ path = [
   "tools/editor/packaging/tile-backdrop-wide.svg",
   "tools/editor/packaging/tile-backdrop.svg",
   "tools/editor/packaging/windows-appx/Package.appxmanifest.in",
-  "tools/editor/ui/assets/**.svg",
+  "tools/editor/ui/icons/**.svg",
+  "tools/editor/ui/images/**.svg",
   "tools/editor/ui/visual-editor/example/image.png",
   "tools/editor/ui/visual-editor/example/title-frame.png",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
-SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 
 [[annotations]]
 path = ["api/slint-sc/tests/references/**.png", "api/slint-sc/tests/cases/**.png"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
-SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Software-3.0"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Software-4.0"
 
 [[annotations]]
 path = ["demos/weather-demo/ui/assets/icons/**.svg", "examples/memory/icons/**.png", "examples/memory/icons/**.svg"]
@@ -714,7 +734,7 @@ SPDX-License-Identifier = "MIT"
 path = ["examples/**/android/**/gradle-wrapper.properties"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
-SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 
 [[annotations]]
 path = ["demos/**/android/**/gradle-wrapper.properties"]
@@ -723,30 +743,45 @@ SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = ["tools/editor/ui/assets/octicons/*.svg"]
+path = ["internal/compiler/tests/syntax/**.json", "tests/cases/**.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright © SixtyFPS GmbH <info@slint.dev>"
+SPDX-License-Identifier = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
+
+[[annotations]]
+path = ["tools/editor/ui/icons/codicons/*.svg"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Codicon Icons <https://github.com/microsoft/vscode-codicons/>"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["tools/editor/ui/icons/octicons/*.svg"]
 SPDX-FileCopyrightText = "Copyright © 2026 GitHub Inc."
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
-path = ["tools/editor/ui/assets/lucide/*.svg"]
+path = ["tools/editor/ui/icons/lucide/*.svg"]
 SPDX-FileCopyrightText = "Copyright (c) 2026 Lucide Icons and Contributors"
 SPDX-License-Identifier = "ISC"
 
 [[annotations]]
 path = [
-  "tools/editor/ui/assets/lucide/arrow-up.svg",
-  "tools/editor/ui/assets/lucide/moon.svg",
-  "tools/editor/ui/assets/lucide/check.svg",
-  "tools/editor/ui/assets/lucide/chevron-down.svg",
-  "tools/editor/ui/assets/lucide/monitor.svg",
-  "tools/editor/ui/assets/lucide/move.svg",
-  "tools/editor/ui/assets/lucide/plus.svg",
-  "tools/editor/ui/assets/lucide/smartphone.svg",
-  "tools/editor/ui/assets/lucide/square.svg",
-  "tools/editor/ui/assets/lucide/square-filled.svg",
-  "tools/editor/ui/assets/lucide/trash.svg",
-  "tools/editor/ui/assets/lucide/type.svg",
-  "tools/editor/ui/assets/lucide/x.svg",
+  "tools/editor/ui/icons/lucide/arrow-up.svg",
+  "tools/editor/ui/icons/lucide/moon.svg",
+  "tools/editor/ui/icons/lucide/check.svg",
+  "tools/editor/ui/icons/lucide/chevron-down.svg",
+  "tools/editor/ui/icons/lucide/circle-arrow-down.svg",
+  "tools/editor/ui/icons/lucide/monitor.svg",
+  "tools/editor/ui/icons/lucide/move.svg",
+  "tools/editor/ui/icons/lucide/plus.svg",
+  "tools/editor/ui/icons/lucide/smartphone.svg",
+  "tools/editor/ui/icons/lucide/smartphone-landscape.svg",
+  "tools/editor/ui/icons/lucide/square.svg",
+  "tools/editor/ui/icons/lucide/square-filled.svg",
+  "tools/editor/ui/icons/lucide/trash.svg",
+  "tools/editor/ui/icons/lucide/triangle-alert.svg",
+  "tools/editor/ui/icons/lucide/type.svg",
+  "tools/editor/ui/icons/lucide/x.svg",
 ]
 SPDX-FileCopyrightText = ["Copyright (c) 2026 Lucide Icons and Contributors", "Copyright (c) 2013-present Cole Bemis"]
 SPDX-License-Identifier = "ISC AND MIT"

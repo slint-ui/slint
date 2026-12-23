@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore automounted
 
@@ -47,6 +47,7 @@ impl PreviewFileAccess {
 mod tests {
     use super::*;
     use crate::test::empty_document_cache;
+    use std::assert_matches;
 
     fn access(document_cache: &DocumentCache) -> PreviewFileAccess {
         PreviewFileAccess::new(document_cache, &HashSet::new())
@@ -218,9 +219,9 @@ mod tests {
         session.send_files_to_preview(0, std::slice::from_ref(&url));
 
         let recorded = recorded.borrow();
-        assert!(
-            matches!(recorded.as_slice(), [LspToPreviewMessage::ForgetFile { url: refused }] if refused == &url),
-            "{recorded:?}"
+        assert_matches!(
+            recorded.as_slice(),
+            [LspToPreviewMessage::ForgetFile { url: refused }] if refused == &url,
         );
     }
 
@@ -243,17 +244,16 @@ mod tests {
             Some(PreviewComponent { url: url.clone(), component: None }),
             None,
         );
-        spin_on::spin_on(session.trigger_file_watcher(url.clone(), FileChangeKind::Changed))
-            .unwrap();
+        i_slint_compiler::poll_ready(
+            session.trigger_file_watcher(url.clone(), FileChangeKind::Changed),
+        )
+        .unwrap();
         assert!(!session.document_cache.all_paths_to_watch().contains(&main));
         recorded.borrow_mut().clear();
 
         session.send_files_to_preview(preview, &[url]);
 
         let recorded = recorded.borrow();
-        assert!(
-            matches!(recorded.as_slice(), [LspToPreviewMessage::SetContents { .. }]),
-            "{recorded:?}"
-        );
+        assert_matches!(recorded.as_slice(), [LspToPreviewMessage::SetContents { .. }]);
     }
 }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use crate::vulkan_handle;
 use skia_safe::gpu::vk;
@@ -255,7 +255,7 @@ pub unsafe fn make_vulkan_context(
         let instance_extensions = cstr_names(shared_instance.extensions());
         let device_extensions = cstr_names(vulkan_device.enabled_device_extensions());
 
-        // WGPU 29 is locked to vulkan 1.3 and skia assumes the highest vulkan API version of the
+        // WGPU 30 is locked to vulkan 1.3 and skia assumes the highest vulkan API version of the
         // physical device is chosen, causing it to ask for unsupported features/functions.
         let backend = vk::BackendContext::new_builder(
             vk_instance(&vulkan_device) as _,

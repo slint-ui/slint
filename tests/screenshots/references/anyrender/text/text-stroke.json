@@ -73,8 +73,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Stroke": {
           "dash_offset": 0.0,
@@ -156,8 +156,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -241,11 +241,11 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [
         16384,
         0
       ],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -314,11 +314,11 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [
         16384,
         0
       ],
+      "pixel_snap": "Baseline",
       "style": {
         "Stroke": {
           "dash_offset": 0.0,
@@ -420,8 +420,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Stroke": {
           "dash_offset": 0.0,
@@ -508,8 +508,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -588,8 +588,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Stroke": {
           "dash_offset": 0.0,
@@ -661,8 +661,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -713,14 +713,7 @@
         "resource_id": 1
       },
       "font_size": 20.0,
-      "glyph_transform": [
-        1.0,
-        0.0,
-        -0.2493,
-        1.0,
-        0.0,
-        0.0
-      ],
+      "glyph_transform": null,
       "glyphs": [
         {
           "id": 1,
@@ -738,8 +731,8 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Stroke": {
           "dash_offset": 0.0,
@@ -754,9 +747,9 @@
       "transform": [
         1.0,
         0.0,
-        0.0,
+        -0.2493,
         1.0,
-        2.0,
+        7.3306,
         114.0
       ]
     }
@@ -783,14 +776,7 @@
         "resource_id": 1
       },
       "font_size": 20.0,
-      "glyph_transform": [
-        1.0,
-        0.0,
-        -0.2493,
-        1.0,
-        0.0,
-        0.0
-      ],
+      "glyph_transform": null,
       "glyphs": [
         {
           "id": 1,
@@ -808,17 +794,17 @@
           "y": 21.38
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
       "transform": [
         1.0,
         0.0,
-        0.0,
+        -0.2493,
         1.0,
-        2.0,
+        7.3306,
         114.0
       ]
     }

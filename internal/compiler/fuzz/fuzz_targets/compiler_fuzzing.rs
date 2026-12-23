@@ -1,5 +1,5 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author David Faure <david.faure@kdab.com>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![no_main]
 
@@ -37,11 +37,9 @@ pub fn process_file_source(path: &std::path::Path, source: String) {
             // Otherwise we'd have lots of warnings about not inheriting Window
             ComponentSelection::LastExported
         };
-    let (doc, diagnostics, loader) = spin_on::spin_on(i_slint_compiler::compile_syntax_node(
-        syntax_node,
-        parse_diagnostics,
-        compiler_config,
-    ));
+    let (doc, diagnostics, loader) = i_slint_compiler::poll_ready(
+        i_slint_compiler::compile_syntax_node(syntax_node, parse_diagnostics, compiler_config),
+    );
 
     // On a clean compile, run the back-end generator too, so the whole compiler
     // pipeline is fuzzed: parsing, the middle-end passes (run by compile_syntax_node

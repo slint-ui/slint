@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #define CATCH_CONFIG_MAIN
 #include "catch2/catch_all.hpp"
@@ -308,6 +308,25 @@ SCENARIO("Component Compiler")
     {
         // Make sure this compiles.
         compiler.set_translation_domain("cpptests");
+    }
+
+    SECTION("configure edition")
+    {
+        // Edition 1.19 reports the inner binding loop as an error, 1.18 only warns.
+        auto source = R"(
+            export component Main inherits Window {
+                HorizontalLayout { Rectangle { VerticalLayout { Rectangle { width: parent.width; } } } }
+            }
+        )";
+        REQUIRE(compiler.build_from_source(source, "edition.slint").has_value());
+        compiler.set_edition(1, 19);
+        REQUIRE(!compiler.build_from_source(source, "edition.slint").has_value());
+        compiler.set_edition(999, 0);
+        REQUIRE(!compiler.build_from_source(source, "edition.slint").has_value());
+        auto diags = compiler.diagnostics();
+        REQUIRE(std::any_of(diags.begin(), diags.end(), [](const auto &d) {
+            return std::string_view(d.message).find("newer than Slint") != std::string_view::npos;
+        }));
     }
 
     SECTION("configure file loader")

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Datastructures used to represent layouts in the compiler
 
@@ -48,6 +48,27 @@ pub enum Layout {
     GridLayout(GridLayout),
     BoxLayout(BoxLayout),
     FlexboxLayout(FlexboxLayout),
+}
+
+/// The layout that a builtin layout element, such as `HorizontalLayout`, lays out its children with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutKind {
+    Grid,
+    Box(Orientation),
+    Flexbox,
+}
+
+impl LayoutKind {
+    /// Returns the kind of the builtin element `name`, or `None` if it isn't a layout.
+    pub fn from_builtin_name(name: &str) -> Option<Self> {
+        match name {
+            "GridLayout" => Some(Self::Grid),
+            "HorizontalLayout" => Some(Self::Box(Orientation::Horizontal)),
+            "VerticalLayout" => Some(Self::Box(Orientation::Vertical)),
+            "FlexboxLayout" => Some(Self::Flexbox),
+            _ => None,
+        }
+    }
 }
 
 impl Layout {
@@ -587,21 +608,22 @@ impl LayoutGeometry {
     }
 
     pub fn new(layout_element: &ElementRc) -> Self {
-        let spacing_ref = || binding_reference(layout_element, "spacing");
-        let alignment = binding_reference(layout_element, "alignment");
-        let padding_ref = || binding_reference(layout_element, "padding");
+        let spacing_ref = || set_property_reference(layout_element, "spacing");
+        let alignment = set_property_reference(layout_element, "alignment");
+        let padding_ref = || set_property_reference(layout_element, "padding");
 
         let padding = Padding {
-            left: binding_reference(layout_element, "padding-left").or_else(padding_ref),
-            right: binding_reference(layout_element, "padding-right").or_else(padding_ref),
-            top: binding_reference(layout_element, "padding-top").or_else(padding_ref),
-            bottom: binding_reference(layout_element, "padding-bottom").or_else(padding_ref),
+            left: set_property_reference(layout_element, "padding-left").or_else(padding_ref),
+            right: set_property_reference(layout_element, "padding-right").or_else(padding_ref),
+            top: set_property_reference(layout_element, "padding-top").or_else(padding_ref),
+            bottom: set_property_reference(layout_element, "padding-bottom").or_else(padding_ref),
         };
 
         let spacing = Spacing {
-            horizontal: binding_reference(layout_element, "spacing-horizontal")
+            horizontal: set_property_reference(layout_element, "spacing-horizontal")
                 .or_else(spacing_ref),
-            vertical: binding_reference(layout_element, "spacing-vertical").or_else(spacing_ref),
+            vertical: set_property_reference(layout_element, "spacing-vertical")
+                .or_else(spacing_ref),
         };
 
         // After building `padding` and `spacing`, so that the layout doesn't depend on the
@@ -648,6 +670,19 @@ pub fn binding_reference(element: &ElementRc, name: &'static str) -> Option<Name
     find_binding(element, name, |_, _, _| NamedReference::new(element, SmolStr::new_static(name)))
 }
 
+/// Return a named reference to a property if it is set by a binding, an assignment,
+/// or a two-way binding, from this component or from outside of it
+pub(crate) fn set_property_reference(
+    element: &ElementRc,
+    name: &'static str,
+) -> Option<NamedReference> {
+    let elem = element.borrow();
+    let set_externally =
+        elem.property_analysis.borrow().get(name).is_some_and(|a| a.is_set_externally);
+    (set_externally || elem.is_property_set(name))
+        .then(|| NamedReference::new(element, SmolStr::new_static(name)))
+}
+
 /// Whether `name`'s binding is set directly on `element` (depth 0) rather than
 /// inherited from a base component. Must be evaluated while the binding is still
 /// present (i.e. when building [`LayoutConstraints`]); later passes may move it.
@@ -691,6 +726,9 @@ pub struct GridLayout {
 
     /// Whether any of the row/column expressions use 'auto'
     pub uses_auto: bool,
+
+    /// The number of columns at which auto-placed cells wrap to the next row
+    pub column_count: Option<NamedReference>,
 }
 
 impl GridLayout {
@@ -703,6 +741,9 @@ impl GridLayout {
     }
 
     pub fn visit_rowcol_named_references(&mut self, visitor: &mut dyn FnMut(&mut NamedReference)) {
+        if let Some(column_count) = &mut self.column_count {
+            visitor(column_count);
+        }
         for elem in &mut self.elems {
             let mut cell = elem.cell.borrow_mut();
             if let RowColExpr::Named(ref mut e) = cell.col_expr {
@@ -1062,7 +1103,7 @@ pub fn fixed_cell_width<'a>(
     constraints: &'a LayoutConstraints,
 ) -> Option<&'a NamedReference> {
     fixed_size_property(constraints, Orientation::Horizontal)
-        .filter(|_| elem.borrow().edition() >= Some(crate::project_file::SlintEdition::V1_19))
+        .filter(|_| elem.borrow().edition_from(crate::project_file::SlintEdition::V1_19))
 }
 
 /// The stretch factor of elements based on text or image items, which never
@@ -1178,12 +1219,7 @@ pub fn is_layout(base_type: &ElementType) -> bool {
                 && root.debug.iter().any(|d| d.layout.is_some());
             is_lowered_layout || is_layout(&root.base_type)
         }
-        ElementType::Builtin(be) => {
-            matches!(
-                be.name.as_str(),
-                "GridLayout" | "HorizontalLayout" | "VerticalLayout" | "FlexboxLayout"
-            )
-        }
+        ElementType::Builtin(be) => LayoutKind::from_builtin_name(&be.name).is_some(),
         _ => false,
     }
 }

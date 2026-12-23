@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore EPOC htmlimage
 /*!
@@ -11,6 +11,7 @@ use crate::lengths::{LogicalSize, PhysicalPx, ScaleFactor};
 use crate::slice::Slice;
 #[allow(unused)]
 use crate::{SharedString, SharedVector};
+use by_address::ByAddress;
 
 #[cfg(feature = "owned-pre-rendered-resources")]
 use super::OwnedStorage;
@@ -20,10 +21,7 @@ use crate::items::{ImageFit, ImageHorizontalAlignment, ImageTiling, ImageVertica
 use num_traits::Float;
 
 mod animated;
-#[cfg(any(
-    feature = "image-decoders",
-    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
-))]
+#[cfg(feature = "std")]
 pub mod cache;
 pub use animated::AnimatedImage;
 #[cfg(all(
@@ -31,10 +29,16 @@ pub use animated::AnimatedImage;
     any(not(target_arch = "wasm32"), target_os = "emscripten")
 ))]
 pub(crate) use animated::{Frame, FrameDecoder};
+mod encoded;
+pub use encoded::{EncodedImage, EncodedImageKind};
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 mod htmlimage;
+#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+pub use htmlimage::HTMLImage;
 #[cfg(feature = "svg")]
 mod svg;
+#[cfg(feature = "svg")]
+pub use svg::ParsedSVG;
 
 #[allow(missing_docs)]
 #[cfg_attr(not(feature = "ffi"), i_slint_core_macros::remove_extern)]
@@ -45,33 +49,14 @@ pub struct OpaqueImageVTable {
     dealloc: extern "C" fn(&OpaqueImageVTable, ptr: *mut u8, layout: Layout),
     /// Returns the image size
     size: extern "C" fn(VRef<OpaqueImageVTable>) -> IntSize,
-    /// Returns a cache key
-    cache_key: extern "C" fn(VRef<OpaqueImageVTable>) -> ImageCacheKey,
-}
-
-#[cfg(feature = "svg")]
-OpaqueImageVTable_static! {
-    /// VTable for RC wrapped SVG helper struct.
-    pub static PARSED_SVG_VT for svg::ParsedSVG
-}
-
-#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-OpaqueImageVTable_static! {
-    /// VTable for RC wrapped HtmlImage helper struct.
-    pub static HTML_IMAGE_VT for htmlimage::HTMLImage
 }
 
 OpaqueImageVTable_static! {
-    /// VTable for RC wrapped SVG helper struct.
+    /// VTable for RC wrapped nine-slice images.
     pub static NINE_SLICE_VT for NineSliceImage
 }
 
-OpaqueImageVTable_static! {
-    /// VTable for RC wrapped animated images.
-    pub static ANIMATED_IMAGE_VT for AnimatedImage
-}
-
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+#[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
 OpaqueImageVTable_static! {
     /// VTable for RC wrapped WGPU textures.
     pub static WGPU_TEXTURE_VT for WGPUTexture
@@ -302,7 +287,7 @@ fn map_pixels<Source: Clone, Dest: Clone + From<Source>>(
 /// The SharedImageBuffer's variants represent the different common formats for encoding
 /// images in pixels.
 #[derive(Clone, Debug)]
-#[repr(C)]
+#[repr(C, u8)]
 #[non_exhaustive]
 pub enum SharedImageBuffer {
     /// This variant holds the data for an image where each pixel has three color channels (red, green,
@@ -385,6 +370,7 @@ impl PartialEq for SharedImageBuffer {
 }
 
 pub use i_slint_common::pre_rendered::{StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{premultiply, unpremultiply};
 
 /// cbindgen:ignore
 pub type StaticTextures<S = StaticStorage> = i_slint_common::pre_rendered::StaticTextures<S>;
@@ -419,6 +405,9 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                     let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
                     Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
                 }),
+                TexturePixelFormat::Bgra => {
+                    fill(slice, source, |&[b, g, r, a]: &[u8; 4]| premultiply([r, g, b, a]).into())
+                }
                 TexturePixelFormat::AlphaMap => {
                     let [a, r, g, b] = t.color.to_be_bytes().map(u32::from);
                     fill(slice, source, |p: &[u8; 1]| {
@@ -451,7 +440,7 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
 #[cfg(any(feature = "std", feature = "ffi"))]
 pub struct CachedPath {
     path: SharedString,
-    /// SystemTime since UNIX_EPOC as secs
+    /// The low 32 bits of the milliseconds since the Unix epoch
     last_modified: u32,
 }
 
@@ -463,59 +452,42 @@ impl CachedPath {
             .and_then(|md| md.modified())
             .unwrap_or(std::time::UNIX_EPOCH)
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|t| t.as_secs() as u32)
+            .map(|t| t.as_millis() as u32)
             .unwrap_or_default();
         Self { path: path_str, last_modified: timestamp }
     }
 }
 
-/// ImageCacheKey encapsulates the different ways of indexing images in the
-/// cache of decoded images.
-#[derive(PartialEq, Eq, Debug, Hash, Clone)]
+/// Where the encoded data of an image is.
+/// It identifies the image in the [image caches](cache).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ImageCacheKey {
-    /// This variant indicates that no image cache key can be created for the image.
-    /// For example this is the case for programmatically created images.
-    Invalid = 0,
+    /// A file, with its modification time.
     #[cfg(any(feature = "std", feature = "ffi"))]
-    /// The image is identified by its path on the file system and the last modification time stamp.
     Path(CachedPath) = 1,
-    /// The image is identified by a URL.
+    /// A URL that the browser loads.
     #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
     URL(SharedString) = 2,
-    /// The image is identified by the static address of its encoded data.
-    EmbeddedData(usize) = 3,
+    /// Data embedded in the binary, identified by its address.
+    EmbeddedData(ByAddress<Slice<'static, u8>>) = 3,
+    /// Data in memory, identified by its address.
+    Data(ByAddress<SharedVector<u8>>) = 4,
 }
 
 impl ImageCacheKey {
-    /// Returns a new cache key if decoded image data can be stored in image cache for
-    /// the given ImageInner.
+    /// Returns the key of what renderers make from `resource`, if it has one.
     pub fn new(resource: &ImageInner) -> Option<Self> {
-        let key = match resource {
-            ImageInner::None => return None,
-            ImageInner::EmbeddedImage { cache_key, .. } => cache_key.clone(),
+        match resource {
+            ImageInner::Encoded(encoded) => Some(encoded.source().clone()),
             ImageInner::StaticTextures(textures) => {
-                Self::from_embedded_image_data(textures.data.as_slice())
+                Some(Self::EmbeddedData(ByAddress(Slice::from_slice(textures.data.as_slice()))))
             }
-            #[cfg(feature = "svg")]
-            ImageInner::Svg(parsed_svg) => parsed_svg.cache_key().clone(),
+            ImageInner::NineSlice(nine) => Self::new(&nine.0),
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-            ImageInner::HTMLImage(htmlimage) => Self::URL(htmlimage.source().into()),
-            ImageInner::BackendStorage(x) => vtable::VRc::borrow(x).cache_key(),
-            ImageInner::BorrowedOpenGLTexture(..) => return None,
-            ImageInner::NineSlice(nine) => vtable::VRc::borrow(nine).cache_key(),
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
-            ImageInner::WGPUTexture(..) => return None,
-            ImageInner::AnimatedImage(animated) => vtable::VRc::borrow(animated).cache_key(),
-            #[cfg(feature = "owned-pre-rendered-resources")]
-            ImageInner::OwnedTextures(..) => return None,
-        };
-        if matches!(key, ImageCacheKey::Invalid) { None } else { Some(key) }
-    }
-
-    /// Returns a cache key for static embedded image data.
-    pub fn from_embedded_image_data(data: &'static [u8]) -> Self {
-        Self::EmbeddedData(data.as_ptr() as usize)
+            ImageInner::HTMLImage(image) => Some(Self::URL(image.source().into())),
+            _ => None,
+        }
     }
 }
 
@@ -533,47 +505,63 @@ impl OpaqueImage for NineSliceImage {
     fn size(&self) -> IntSize {
         self.0.size()
     }
-    fn cache_key(&self) -> ImageCacheKey {
-        ImageCacheKey::new(&self.0).unwrap_or(ImageCacheKey::Invalid)
-    }
 }
 
 /// Represents a `wgpu::Texture` for each version of WGPU we support.
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
-#[derive(Clone, Debug)]
+#[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
+#[derive(Clone, Debug, PartialEq)]
 pub enum WGPUTexture {
-    /// A texture for WGPU version 29.
-    #[cfg(feature = "unstable-wgpu-29")]
-    WGPU29Texture(wgpu_29::Texture),
     /// A texture for WGPU version 30.
     #[cfg(feature = "unstable-wgpu-30")]
     WGPU30Texture(wgpu_30::Texture),
+    /// A texture for WGPU version 31.
+    #[cfg(feature = "unstable-wgpu-31")]
+    WGPU31Texture(wgpu_31::Texture),
 }
 
-#[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+cfg_select! {
+    all(
+        any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"),
+        not(all(target_arch = "wasm32", not(target_os = "emscripten")))
+    ) => {
+        const _: () = {
+            const fn assert_send_sync<T: Send + Sync>() {}
+            #[cfg(feature = "unstable-wgpu-30")]
+            assert_send_sync::<wgpu_30::Texture>();
+            #[cfg(feature = "unstable-wgpu-31")]
+            assert_send_sync::<wgpu_31::Texture>();
+        };
+        // SAFETY: A `wgpu::Texture` is `Send` and `Sync` outside the web, as asserted above.
+        // Implementing them here keeps the compiler from proving it through wgpu's internals,
+        // which exceeds the default recursion limit in every crate that needs `Image: Send`.
+        #[allow(unsafe_code)]
+        unsafe impl Send for WGPUTexture {}
+        #[allow(unsafe_code)]
+        unsafe impl Sync for WGPUTexture {}
+    }
+    _ => {}
+}
+
+#[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
 impl OpaqueImage for WGPUTexture {
     fn size(&self) -> IntSize {
         match self {
-            #[cfg(feature = "unstable-wgpu-29")]
-            Self::WGPU29Texture(texture) => {
-                let size = texture.size();
-                (size.width, size.height).into()
-            }
             #[cfg(feature = "unstable-wgpu-30")]
             Self::WGPU30Texture(texture) => {
                 let size = texture.size();
                 (size.width, size.height).into()
             }
+            #[cfg(feature = "unstable-wgpu-31")]
+            Self::WGPU31Texture(texture) => {
+                let size = texture.size();
+                (size.width, size.height).into()
+            }
         }
-    }
-    fn cache_key(&self) -> ImageCacheKey {
-        ImageCacheKey::Invalid
     }
 }
 
-/// A resource is a reference to binary data, for example images. They can be accessible on the file
-/// system or embedded in the resulting binary. Or they might be URLs to a web server and a downloaded
-/// is necessary before they can be used.
+/// The data of an [`Image`]. Except on the web, it doesn't hold anything that's local to a
+/// thread: what's loaded or decoded from encoded data is in the [image caches](cache).
 /// cbindgen:prefix-with-name
 #[derive(Clone, Debug, Default)]
 #[repr(u8)]
@@ -582,57 +570,33 @@ pub enum ImageInner {
     /// A resource that does not represent any data.
     #[default]
     None = 0,
-    EmbeddedImage {
-        cache_key: ImageCacheKey,
-        buffer: SharedImageBuffer,
-    } = 1,
-    #[cfg(feature = "svg")]
-    Svg(vtable::VRc<OpaqueImageVTable, svg::ParsedSVG>) = 2,
+    EmbeddedImage(SharedImageBuffer) = 1,
+    /// An image that the browser loads. The renderer waits for the element to load.
     #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-    HTMLImage(vtable::VRc<OpaqueImageVTable, htmlimage::HTMLImage>) = 4,
-    BackendStorage(vtable::VRc<OpaqueImageVTable>) = 5,
+    HTMLImage(alloc::rc::Rc<HTMLImage>) = 4,
     BorrowedOpenGLTexture(BorrowedOpenGLTexture) = 6,
     NineSlice(vtable::VRc<OpaqueImageVTable, NineSliceImage>) = 7,
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
     WGPUTexture(vtable::VRc<OpaqueImageVTable, WGPUTexture>) = 8,
-    AnimatedImage(vtable::VRc<OpaqueImageVTable, AnimatedImage>) = 9,
     #[cfg(feature = "owned-pre-rendered-resources")]
-    OwnedTextures(alloc::rc::Rc<StaticTextures<OwnedStorage>>) = 10,
+    OwnedTextures(alloc::sync::Arc<StaticTextures<OwnedStorage>>) = 10,
     StaticTextures(&'static StaticTextures<StaticStorage>) = 11,
+    Encoded(EncodedImage) = 12,
 }
 
-#[cfg(any(
-    feature = "image-decoders",
-    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
-))]
-#[derive(Clone, Copy)]
-pub(crate) enum ImageData<'a> {
+/// Encoded image data, which an animation can keep without a copy.
+#[cfg(any(feature = "svg", feature = "image-decoders"))]
+#[derive(Clone, derive_more::Deref)]
+#[deref(forward)]
+pub(crate) enum EncodedData {
     Static(&'static [u8]),
-    Borrowed(&'a [u8]),
-    /// Data that an animation can keep without a copy.
-    #[cfg(all(
-        feature = "image-decoders",
-        any(not(target_arch = "wasm32"), target_os = "emscripten")
-    ))]
-    Shared(&'a SharedVector<u8>),
+    Shared(SharedVector<u8>),
 }
 
-#[cfg(any(
-    feature = "image-decoders",
-    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
-))]
-impl core::ops::Deref for ImageData<'_> {
-    type Target = [u8];
-    fn deref(&self) -> &[u8] {
-        match self {
-            Self::Static(data) => data,
-            Self::Borrowed(data) => data,
-            #[cfg(all(
-                feature = "image-decoders",
-                any(not(target_arch = "wasm32"), target_os = "emscripten")
-            ))]
-            Self::Shared(data) => data,
-        }
+#[cfg(any(feature = "svg", feature = "image-decoders"))]
+impl AsRef<[u8]> for EncodedData {
+    fn as_ref(&self) -> &[u8] {
+        self
     }
 }
 
@@ -650,11 +614,8 @@ impl ImageInner {
     #[cfg(feature = "std")]
     fn path(&self) -> Option<&SharedString> {
         match self {
-            ImageInner::EmbeddedImage { cache_key, .. } => cache_key.path(),
-            ImageInner::AnimatedImage(animated) => animated.source_cache_key().path(),
+            ImageInner::Encoded(encoded) => encoded.source().path(),
             ImageInner::NineSlice(nine) => nine.0.path(),
-            #[cfg(feature = "svg")]
-            ImageInner::Svg(svg) => svg.cache_key().path(),
             _ => None,
         }
     }
@@ -665,22 +626,19 @@ impl ImageInner {
     /// (when unspecified, will default to the intrinsic size of the image)
     ///
     /// Returns None if the image can't be rendered in a buffer or if the image is empty
+    ///
+    /// An encoded image is parsed or decoded on each call.
+    /// A renderer keeps what it draws in its [`cache::RendererImageCache`] instead.
     pub fn render_to_buffer(
         &self,
         _target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
     ) -> Option<SharedImageBuffer> {
         match self {
-            ImageInner::EmbeddedImage { buffer, .. } => Some(buffer.clone()),
-            #[cfg(feature = "svg")]
-            ImageInner::Svg(svg) => match svg.render(_target_size_for_scalable_source) {
-                Ok(b) => Some(b),
-                // Ignore error when rendering a 0x0 image, that's just an empty image
-                Err(resvg::usvg::Error::InvalidSize) => None,
-                Err(err) => {
-                    std::eprintln!("Error rendering SVG: {err}");
-                    None
-                }
-            },
+            ImageInner::EmbeddedImage(buffer) => Some(buffer.clone()),
+            #[cfg(feature = "std")]
+            ImageInner::Encoded(encoded) => {
+                encoded.render_to_buffer(_target_size_for_scalable_source)
+            }
             ImageInner::StaticTextures(ts) => {
                 Some(textures_to_buffer(ts.size, &ts.data, &ts.textures))
             }
@@ -689,18 +647,33 @@ impl ImageInner {
                 Some(textures_to_buffer(textures.size, &textures.data, &textures.textures))
             }
             ImageInner::NineSlice(nine) => nine.0.render_to_buffer(None),
-            ImageInner::AnimatedImage(animated) => Some(animated.first_frame_buffer().clone()),
             _ => None,
+        }
+    }
+
+    /// Like [`Self::render_to_buffer`], but a still image is decoded into premultiplied RGBA
+    /// pixels, which renderers can wrap without a copy.
+    pub fn render_to_premultiplied_buffer(
+        &self,
+        target_size_for_scalable_source: Option<euclid::Size2D<u32, PhysicalPx>>,
+    ) -> Option<SharedImageBuffer> {
+        match self {
+            #[cfg(feature = "image-decoders")]
+            ImageInner::Encoded(encoded)
+                if matches!(encoded.kind(), EncodedImageKind::Raster(_)) =>
+            {
+                encoded.decode_rgba_premultiplied().map(SharedImageBuffer::RGBA8Premultiplied)
+            }
+            _ => self.render_to_buffer(target_size_for_scalable_source),
         }
     }
 
     /// Returns true if the image is an SVG (either backed by resvg or HTML image wrapper).
     pub fn is_svg(&self) -> bool {
         match self {
-            #[cfg(feature = "svg")]
-            Self::Svg(_) => true,
+            ImageInner::Encoded(encoded) => encoded.kind() == EncodedImageKind::Svg,
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-            Self::HTMLImage(html_image) => html_image.is_svg(),
+            ImageInner::HTMLImage(image) => image.is_svg(),
             _ => false,
         }
     }
@@ -709,122 +682,23 @@ impl ImageInner {
     pub fn size(&self) -> IntSize {
         match self {
             ImageInner::None => Default::default(),
-            ImageInner::EmbeddedImage { buffer, .. } => buffer.size(),
+            ImageInner::EmbeddedImage(buffer) => buffer.size(),
+            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+            ImageInner::HTMLImage(image) => image.size().unwrap_or_default(),
             ImageInner::StaticTextures(StaticTextures { original_size, .. }) => *original_size,
             #[cfg(feature = "owned-pre-rendered-resources")]
             ImageInner::OwnedTextures(textures) => textures.original_size,
-            #[cfg(feature = "svg")]
-            ImageInner::Svg(svg) => svg.size(),
-            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-            ImageInner::HTMLImage(htmlimage) => htmlimage.size().unwrap_or_default(),
-            ImageInner::BackendStorage(x) => vtable::VRc::borrow(x).size(),
             ImageInner::BorrowedOpenGLTexture(BorrowedOpenGLTexture { size, .. }) => *size,
             ImageInner::NineSlice(nine) => nine.0.size(),
-            #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+            #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
             ImageInner::WGPUTexture(texture) => texture.size(),
-            ImageInner::AnimatedImage(animated) => animated.size(),
+            ImageInner::Encoded(encoded) => encoded.size(),
         }
-    }
-
-    /// Internal helper to abstract over either loading from a file or parsing internal data.
-    ///
-    /// This can create an `ImageInner` with a dangling cache key reference if used incorrectly,
-    /// which could lead to bad behavior. This constructor should be called from within
-    /// `ImageCache::lookup_image_in_cache_or_create`, or `ImageCacheKey::Invalid` should be
-    /// supplied.
-    #[cfg(any(
-        feature = "image-decoders",
-        all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
-    ))]
-    pub(crate) fn load_from_data_with_cache_key(
-        cache_key: ImageCacheKey,
-        data: ImageData<'_>,
-        format: Slice<'_, u8>,
-    ) -> Option<Self> {
-        // On the web, let the browser decode the image instead of shipping decoders in the binary.
-        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-        {
-            let _ = cache_key;
-            let mime_type = core::str::from_utf8(format.as_slice())
-                .ok()
-                .and_then(image_mime_type_from_extension)
-                .unwrap_or_else(|| {
-                    if data.starts_with(b"<?xml") || data.starts_with(b"<svg") {
-                        "image/svg+xml"
-                    } else {
-                        // An empty type makes the browser sniff the format from the data.
-                        ""
-                    }
-                });
-            if mime_type == "image/svg+xml" && data.starts_with(&[0x1f, 0x8b]) {
-                crate::debug_log!("Compressed SVG (.svgz) is not supported on the web");
-                return None;
-            }
-            htmlimage::HTMLImage::new_from_data(&data, mime_type)
-                .map(|html_image| ImageInner::HTMLImage(vtable::VRc::new(html_image)))
-        }
-
-        #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-        {
-            #[cfg(feature = "svg")]
-            if format.as_slice() == b"svg"
-                || format.as_slice() == b"svgz"
-                || (format.is_empty() && (data.starts_with(b"<?xml") || data.starts_with(b"<svg")))
-            {
-                return Some(ImageInner::Svg(vtable::VRc::new(
-                    svg::load_from_data(&data, cache_key).map_or_else(
-                        |svg_err| {
-                            crate::debug_log!("Error loading SVG: {}", svg_err);
-                            None
-                        },
-                        Some,
-                    )?,
-                )));
-            }
-
-            let format = std::str::from_utf8(format.as_slice())
-                .ok()
-                .and_then(image::ImageFormat::from_extension);
-            Self::decode_with_cache_key(cache_key, data, format)
-                .map_err(|err| crate::debug_log!("Error decoding embedded image: {err}"))
-                .ok()
-        }
-    }
-
-    #[cfg(all(
-        feature = "image-decoders",
-        any(not(target_arch = "wasm32"), target_os = "emscripten")
-    ))]
-    pub(crate) fn decode_with_cache_key(
-        cache_key: ImageCacheKey,
-        data: ImageData<'_>,
-        format: Option<image::ImageFormat>,
-    ) -> image::ImageResult<Self> {
-        let format = format.or_else(|| image::guess_format(&data).ok());
-        // Files that the animation decoders reject may still decode as a still image.
-        if let Some(image) = format.and_then(|format| {
-            animated::load(cache_key.clone(), data, format)
-                .map_err(|err| {
-                    crate::debug_log!("Error decoding animation, showing a still image: {err}")
-                })
-                .ok()
-                .flatten()
-        }) {
-            return Ok(image);
-        }
-        let image = match format {
-            Some(format) => image::load_from_memory_with_format(&data, format),
-            None => image::load_from_memory(&data),
-        }?;
-        Ok(ImageInner::EmbeddedImage {
-            cache_key,
-            buffer: dynamic_image_to_shared_image_buffer(image),
-        })
     }
 }
 
 /// Convert `image::DynamicImage` to `SharedImageBuffer`
-#[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
+#[cfg(feature = "image-decoders")]
 fn dynamic_image_to_shared_image_buffer(dynamic_image: image::DynamicImage) -> SharedImageBuffer {
     if dynamic_image.color().has_alpha() {
         // Prefer pre-multiplied alpha so that smooth-scaling won't bleed the alpha when blending
@@ -842,7 +716,7 @@ fn dynamic_image_to_shared_image_buffer(dynamic_image: image::DynamicImage) -> S
     }
 }
 
-#[cfg(all(feature = "image-decoders", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
+#[cfg(feature = "image-decoders")]
 fn rgba_image_to_premultiplied(image: image::RgbaImage) -> SharedPixelBuffer<Rgba8Pixel> {
     use rgb::AsPixels;
     SharedPixelBuffer {
@@ -851,7 +725,7 @@ fn rgba_image_to_premultiplied(image: image::RgbaImage) -> SharedPixelBuffer<Rgb
         data: image
             .as_pixels()
             .iter()
-            .map(|pixel| Image::rgba_to_premultiplied_rgba(*pixel))
+            .map(|&pixel: &Rgba8Pixel| premultiply(pixel.into()).into())
             .collect(),
     }
 }
@@ -860,21 +734,17 @@ impl PartialEq for ImageInner {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::None, Self::None) => true,
-            (
-                Self::EmbeddedImage { cache_key: l_cache_key, buffer: l_buffer },
-                Self::EmbeddedImage { cache_key: r_cache_key, buffer: r_buffer },
-            ) => l_cache_key == r_cache_key && l_buffer == r_buffer,
-            #[cfg(feature = "svg")]
-            (Self::Svg(l0), Self::Svg(r0)) => vtable::VRc::ptr_eq(l0, r0),
-            (Self::StaticTextures(l0), Self::StaticTextures(r0)) => core::ptr::eq(*l0, *r0),
-            #[cfg(feature = "owned-pre-rendered-resources")]
-            (Self::OwnedTextures(l0), Self::OwnedTextures(r0)) => alloc::rc::Rc::ptr_eq(l0, r0),
+            (Self::EmbeddedImage(l), Self::EmbeddedImage(r)) => l == r,
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-            (Self::HTMLImage(l0), Self::HTMLImage(r0)) => vtable::VRc::ptr_eq(l0, r0),
-            (Self::BackendStorage(l0), Self::BackendStorage(r0)) => vtable::VRc::ptr_eq(l0, r0),
-            (Self::BorrowedOpenGLTexture(l0), Self::BorrowedOpenGLTexture(r0)) => l0 == r0,
+            (Self::HTMLImage(l), Self::HTMLImage(r)) => alloc::rc::Rc::ptr_eq(l, r),
+            (Self::StaticTextures(l), Self::StaticTextures(r)) => core::ptr::eq(*l, *r),
+            #[cfg(feature = "owned-pre-rendered-resources")]
+            (Self::OwnedTextures(l), Self::OwnedTextures(r)) => alloc::sync::Arc::ptr_eq(l, r),
+            (Self::BorrowedOpenGLTexture(l), Self::BorrowedOpenGLTexture(r)) => l == r,
             (Self::NineSlice(l), Self::NineSlice(r)) => l.0 == r.0 && l.1 == r.1,
-            (Self::AnimatedImage(l), Self::AnimatedImage(r)) => **l == **r,
+            #[cfg(any(feature = "unstable-wgpu-30", feature = "unstable-wgpu-31"))]
+            (Self::WGPUTexture(l), Self::WGPUTexture(r)) => **l == **r,
+            (Self::Encoded(l), Self::Encoded(r)) => l == r,
             _ => false,
         }
     }
@@ -977,26 +847,6 @@ impl std::error::Error for LoadImageError {}
 ///
 /// let image = Image::from_rgba8_premultiplied(pixel_buffer);
 /// ```
-///
-/// ### Sending Image to a thread
-///
-/// `Image` is not [`Send`], because it uses internal cache that are local to the Slint thread.
-/// If you want to create image data in a thread and send that to slint, construct the
-/// [`SharedPixelBuffer`] in a thread, and send that to Slint's UI thread.
-///
-/// ```rust,no_run
-/// # use i_slint_core::graphics::{SharedPixelBuffer, Image, Rgba8Pixel};
-/// std::thread::spawn(move || {
-///     let mut pixel_buffer = SharedPixelBuffer::<Rgba8Pixel>::new(640, 480);
-///     // ... fill the pixel_buffer with data as shown in the previous example ...
-///     slint::invoke_from_event_loop(move || {
-///         // this will run in the Slint's UI thread
-///         let image = Image::from_rgba8_premultiplied(pixel_buffer);
-///         // ... use the image, eg:
-///         // my_ui_handle.upgrade().unwrap().set_image(image);
-///     });
-/// });
-/// ```
 #[repr(transparent)]
 #[derive(Default, Clone, Debug, PartialEq, derive_more::From)]
 pub struct Image(pub(crate) ImageInner);
@@ -1014,29 +864,22 @@ impl Image {
     /// by enabling the `image-default-formats` cargo feature.
     ///
     /// This function always fails on the web, where there is no file system.
+    ///
+    /// Returns an error if the file can't be read or isn't a supported image.
     pub fn load_from_path(path: &std::path::Path) -> Result<Self, LoadImageError> {
-        self::cache::IMAGE_CACHE.with(|global_cache| {
-            let path: SharedString = path.to_str().ok_or(LoadImageError(()))?.into();
-            global_cache.borrow_mut().load_image_from_path(&path).ok_or(LoadImageError(()))
-        })
+        load_image_from_path(path, None)
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel has three color
     /// channels (red, green and blue) encoded as u8.
     pub fn from_rgb8(buffer: SharedPixelBuffer<Rgb8Pixel>) -> Self {
-        Image(ImageInner::EmbeddedImage {
-            cache_key: ImageCacheKey::Invalid,
-            buffer: SharedImageBuffer::RGB8(buffer),
-        })
+        Image(ImageInner::EmbeddedImage(SharedImageBuffer::RGB8(buffer)))
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel has four color
     /// channels (red, green, blue and alpha) encoded as u8.
     pub fn from_rgba8(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
-        Image(ImageInner::EmbeddedImage {
-            cache_key: ImageCacheKey::Invalid,
-            buffer: SharedImageBuffer::RGBA8(buffer),
-        })
+        Image(ImageInner::EmbeddedImage(SharedImageBuffer::RGBA8(buffer)))
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel has four color
@@ -1045,10 +888,7 @@ impl Image {
     ///
     /// Only construct an Image with this function if you know that your pixels are encoded this way.
     pub fn from_rgba8_premultiplied(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
-        Image(ImageInner::EmbeddedImage {
-            cache_key: ImageCacheKey::Invalid,
-            buffer: SharedImageBuffer::RGBA8Premultiplied(buffer),
-        })
+        Image(ImageInner::EmbeddedImage(SharedImageBuffer::RGBA8Premultiplied(buffer)))
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel is 16 bits:
@@ -1060,10 +900,7 @@ impl Image {
     /// This function is only available with the `image-pixel-format-rgb565` feature.
     #[cfg(feature = "image-pixel-format-rgb565")]
     pub fn from_rgb565(buffer: SharedPixelBuffer<Rgb565Pixel>) -> Self {
-        Image(ImageInner::EmbeddedImage {
-            cache_key: ImageCacheKey::Invalid,
-            buffer: SharedImageBuffer::RGB565(buffer),
-        })
+        Image(ImageInner::EmbeddedImage(SharedImageBuffer::RGB565(buffer)))
     }
 
     /// Creates a new Image from the specified shared pixel buffer, where each pixel is a single
@@ -1072,10 +909,7 @@ impl Image {
     /// This function is only available with the `image-pixel-format-gray8` feature.
     #[cfg(feature = "image-pixel-format-gray8")]
     pub fn from_gray8(buffer: SharedPixelBuffer<Gray8Pixel>) -> Self {
-        Image(ImageInner::EmbeddedImage {
-            cache_key: ImageCacheKey::Invalid,
-            buffer: SharedImageBuffer::Gray8(buffer),
-        })
+        Image(ImageInner::EmbeddedImage(SharedImageBuffer::Gray8(buffer)))
     }
 
     /// Returns the pixel buffer for the Image if available in RGB format without alpha.
@@ -1115,7 +949,7 @@ impl Image {
             SharedImageBuffer::RGBA8Premultiplied(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::premultiplied_rgba_to_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| unpremultiply(p.into()).into()).collect(),
             },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
@@ -1138,7 +972,7 @@ impl Image {
             SharedImageBuffer::RGBA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::rgba_to_premultiplied_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| premultiply(p.into()).into()).collect(),
             },
             SharedImageBuffer::RGBA8Premultiplied(buffer) => buffer,
             #[cfg(feature = "image-pixel-format-rgb565")]
@@ -1146,54 +980,6 @@ impl Image {
             #[cfg(feature = "image-pixel-format-gray8")]
             SharedImageBuffer::Gray8(buffer) => map_pixels(buffer),
         })
-    }
-
-    /// Returns the pixel converted from premultiplied RGBA to RGBA.
-    fn premultiplied_rgba_to_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 0 {
-            Rgba8Pixel::new(0, 0, 0, 0)
-        } else {
-            let af = pixel.a as u32;
-            let round = (af / 2) as u32;
-            Rgba8Pixel {
-                r: ((pixel.r as u32 * 255 + round) / af).min(255) as u8,
-                g: ((pixel.g as u32 * 255 + round) / af).min(255) as u8,
-                b: ((pixel.b as u32 * 255 + round) / af).min(255) as u8,
-                a: pixel.a,
-            }
-        }
-    }
-
-    /// Returns the pixel converted from RGBA to premultiplied RGBA.
-    fn rgba_to_premultiplied_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 255 {
-            pixel
-        } else {
-            let af = pixel.a as u32;
-            Rgba8Pixel {
-                r: (((pixel.r as u32 * af + 128) * 257) >> 16) as u8,
-                g: (((pixel.g as u32 * af + 128) * 257) >> 16) as u8,
-                b: (((pixel.b as u32 * af + 128) * 257) >> 16) as u8,
-                a: pixel.a,
-            }
-        }
-    }
-
-    /// Returns the [WGPU](http://wgpu.rs) 29.x texture that this image wraps; returns None if the image does not
-    /// hold such a previously wrapped texture.
-    ///
-    /// *Note*: This function is behind a feature flag and may be removed or changed in future minor releases,
-    ///         as new major WGPU releases become available.
-    #[cfg(feature = "unstable-wgpu-29")]
-    pub fn to_wgpu_29_texture(&self) -> Option<wgpu_29::Texture> {
-        match &self.0 {
-            ImageInner::WGPUTexture(texture) => match &**texture {
-                WGPUTexture::WGPU29Texture(texture) => Some(texture.clone()),
-                #[allow(unreachable_patterns)]
-                _ => None,
-            },
-            _ => None,
-        }
     }
 
     /// Returns the [WGPU](http://wgpu.rs) 30.x texture that this image wraps; returns None if the image does not
@@ -1206,6 +992,23 @@ impl Image {
         match &self.0 {
             ImageInner::WGPUTexture(texture) => match &**texture {
                 WGPUTexture::WGPU30Texture(texture) => Some(texture.clone()),
+                #[allow(unreachable_patterns)]
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Returns the [WGPU](http://wgpu.rs) 31.x texture that this image wraps; returns None if the image does not
+    /// hold such a previously wrapped texture.
+    ///
+    /// *Note*: This function is behind a feature flag and may be removed or changed in future minor releases,
+    ///         as new major WGPU releases become available.
+    #[cfg(feature = "unstable-wgpu-31")]
+    pub fn to_wgpu_31_texture(&self) -> Option<wgpu_31::Texture> {
+        match &self.0 {
+            ImageInner::WGPUTexture(texture) => match &**texture {
+                WGPUTexture::WGPU31Texture(texture) => Some(texture.clone()),
                 #[allow(unreachable_patterns)]
                 _ => None,
             },
@@ -1245,22 +1048,26 @@ impl Image {
     /// Creates a new Image from the specified buffer, which contains SVG raw data.
     ///
     /// On the web, the browser renders the SVG, and compressed SVG data (svgz) is not supported.
-    #[cfg(any(feature = "svg", all(target_arch = "wasm32", not(target_os = "emscripten"))))]
+    #[cfg(any(
+        feature = "svg",
+        all(
+            target_arch = "wasm32",
+            not(target_os = "emscripten"),
+            not(feature = "image-decoders")
+        )
+    ))]
     pub fn load_from_svg_data(buffer: &[u8]) -> Result<Self, LoadImageError> {
-        // On the web, the browser decodes the SVG.
-        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-        {
-            htmlimage::HTMLImage::new_from_data(buffer, "image/svg+xml")
-                .map(|html_image| Image(ImageInner::HTMLImage(vtable::VRc::new(html_image))))
-                .ok_or(LoadImageError(()))
-        }
-        #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-        {
-            let cache_key = ImageCacheKey::Invalid;
-            Ok(Image(ImageInner::Svg(vtable::VRc::new(
-                svg::load_from_data(buffer, cache_key).map_err(|_| LoadImageError(()))?,
-            ))))
-        }
+        let image = cfg_select! {
+            all(
+                target_arch = "wasm32",
+                not(target_os = "emscripten"),
+                not(feature = "image-decoders")
+            ) => {
+                encoded::load_from_data(buffer, b"svg")
+            }
+            _ => encoded::load_svg_from_data(buffer),
+        };
+        image.map(Image).ok_or(LoadImageError(()))
     }
 
     /// Creates a new Image from a buffer in memory holding the content of an encoded image file,
@@ -1271,18 +1078,16 @@ impl Image {
     /// guess when the data begins with an `<?xml` or `<svg` tag, otherwise pass `Some("svg")`.
     ///
     /// The supported formats are the same as for [`Self::load_from_path`].
+    ///
+    /// Returns an error if the data isn't a supported image.
     #[cfg(any(
         feature = "image-decoders",
         all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
     ))]
     pub fn load_from_data(data: &[u8], format: Option<&str>) -> Result<Self, LoadImageError> {
-        ImageInner::load_from_data_with_cache_key(
-            ImageCacheKey::Invalid,
-            ImageData::Borrowed(data),
-            Slice::from_slice(format.unwrap_or_default().as_bytes()),
-        )
-        .map(Image)
-        .ok_or(LoadImageError(()))
+        encoded::load_from_data(data, format.unwrap_or_default().as_bytes())
+            .map(Image)
+            .ok_or(LoadImageError(()))
     }
 
     /// Sets the nine-slice edges of the image.
@@ -1349,29 +1154,7 @@ pub fn load_image_from_data_uri(
     bytes: &[u8],
     format: &str,
 ) -> Result<Image, LoadImageError> {
-    // The browser loads images asynchronously, so every evaluation of the same data URI
-    // must share one image and its loading state: cache under the URI.
-    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
-    {
-        self::cache::IMAGE_CACHE.with(|global_cache| {
-            global_cache
-                .borrow_mut()
-                .load_image_from_data_uri(uri, bytes, format)
-                .ok_or(LoadImageError(()))
-        })
-    }
-    // Native decoding is synchronous; don't fill the cache with one-shot images.
-    #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
-    {
-        let _ = uri;
-        ImageInner::load_from_data_with_cache_key(
-            ImageCacheKey::Invalid,
-            ImageData::Borrowed(bytes),
-            format.as_bytes().into(),
-        )
-        .map(Image)
-        .ok_or(Default::default())
-    }
+    encoded::load_from_data_uri(uri, bytes, format.as_bytes()).map(Image).ok_or(LoadImageError(()))
 }
 
 /// Returns the MIME type for an image file extension, or None if the extension is unknown.
@@ -1487,55 +1270,72 @@ impl BorrowedOpenGLTextureBuilder {
 /// This is called by the interpreter and the generated code.
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std"))]
 pub fn load_as_html_image(url: &str) -> Result<Image, LoadImageError> {
-    self::cache::IMAGE_CACHE.with(|global_cache| {
-        global_cache.borrow_mut().load_as_html_image(url).ok_or(LoadImageError(()))
-    })
+    encoded::load_as_html_image(url).map(Image).ok_or(LoadImageError(()))
+}
+
+/// What the compiler read from the header of an image file,
+/// so that the image loads without reading the file or the data.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(missing_docs)]
+pub struct ImageHeader {
+    pub width: u32,
+    pub height: u32,
+    /// Whether the image may have more than one frame.
+    pub animated: bool,
 }
 
 /// Load an image from an image embedded in the binary.
+/// With the `header` of a raster image, it loads without reading `data`.
 /// This is called by the generated code.
 #[cfg(any(
     feature = "image-decoders",
     all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
 ))]
-pub fn load_image_from_embedded_data(data: Slice<'static, u8>, format: Slice<'_, u8>) -> Image {
-    self::cache::IMAGE_CACHE.with(|global_cache| {
-        global_cache.borrow_mut().load_image_from_embedded_data(data, format).unwrap_or_default()
-    })
+pub fn load_image_from_embedded_data(
+    data: Slice<'static, u8>,
+    format: Slice<'_, u8>,
+    header: Option<ImageHeader>,
+) -> Image {
+    #[cfg(feature = "image-decoders")]
+    if let Some(header) = header {
+        let size = IntSize::new(header.width, header.height);
+        let image =
+            encoded::sized_from_embedded_data(data, format.as_slice(), size, header.animated);
+        return Image(image);
+    }
+    let _ = header;
+    encoded::load_from_static_data(data.as_slice(), format.as_slice())
+        .map(Image)
+        .unwrap_or_default()
 }
 
-/// Load an image from encoded data that only lives temporarily, such as the payload
-/// of a drag-and-drop operation. Unlike [`load_image_from_embedded_data`], the image
-/// is not added to the image cache.
-#[cfg(any(feature = "image-decoders", all(target_arch = "wasm32", feature = "std")))]
-pub fn load_image_from_dynamic_data(data: Slice<'_, u8>, format: Slice<'_, u8>) -> Option<Image> {
-    ImageInner::load_from_data_with_cache_key(
-        ImageCacheKey::Invalid,
-        ImageData::Borrowed(&data),
-        format,
-    )
-    .map(Image)
-}
-
-#[cfg(all(feature = "image-decoders", not(target_arch = "wasm32")))]
-#[test]
-fn test_load_image_from_dynamic_data() {
-    // A 1x1 red PNG
-    let png: &[u8] = &[
-        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2,
-        0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 0, 0,
-        3, 1, 1, 0, 201, 254, 146, 239, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
-    ];
-    let image = load_image_from_dynamic_data(png.into(), Slice::from_slice(b"png")).unwrap();
-    assert_eq!(image.size(), IntSize::new(1, 1));
-    assert_eq!(image.to_rgb8().unwrap().as_slice(), &[Rgb8Pixel::new(255, 0, 0)]);
-    // The format is sniffed from the data when no format hint is supplied.
-    let image = load_image_from_dynamic_data(png.into(), Slice::from_slice(b"")).unwrap();
-    assert_eq!(image.size(), IntSize::new(1, 1));
-    assert!(
-        load_image_from_dynamic_data(Slice::from_slice(b"not an image"), Slice::from_slice(b""))
-            .is_none()
-    );
+/// Like [`Image::load_from_path`].
+/// With the `header` of a raster image, it loads without reading the file, which must stay
+/// there to be drawn.
+/// This is called by the generated code.
+#[cfg(any(
+    feature = "image-decoders",
+    all(target_arch = "wasm32", not(target_os = "emscripten"), feature = "std")
+))]
+pub fn load_image_from_path(
+    path: &std::path::Path,
+    header: Option<ImageHeader>,
+) -> Result<Image, LoadImageError> {
+    cfg_select! {
+        all(target_arch = "wasm32", not(target_os = "emscripten")) => {
+            let _ = (path, header);
+            Err(LoadImageError(()))
+        }
+        _ => {
+            let path: SharedString = path.to_str().ok_or(LoadImageError(()))?.into();
+            if let Some(header) = header {
+                let size = IntSize::new(header.width, header.height);
+                return Ok(Image(encoded::sized_from_path(&path, size, header.animated)));
+            }
+            encoded::load_from_path(&path).map(Image).ok_or(LoadImageError(()))
+        }
+    }
 }
 
 #[test]
@@ -1866,6 +1666,32 @@ pub fn scalable_render_size(
     (!size.is_empty()).then_some(size)
 }
 
+/// The largest size with the aspect ratio of `source_size` that fits into `target`,
+/// which is the size a scalable image (an SVG) is rasterized at for a `target` render size.
+/// The renderer then stretches the result to `target` as `image-fit` requires.
+///
+/// The side that limits the scale is exactly that of `target`, the other one is rounded up,
+/// matching how `tiny_skia::IntSize::scale_to` scales.
+/// Returns `target` when `source_size` has no area.
+pub fn aspect_preserving_render_size(
+    source_size: IntSize,
+    target: euclid::Size2D<u32, PhysicalPx>,
+) -> euclid::Size2D<u32, PhysicalPx> {
+    if source_size.is_empty() {
+        return target;
+    }
+    let source = source_size.cast::<f32>();
+    let width_for_target_height =
+        (target.height as f32 * source.width / source.height).ceil() as u32;
+    if width_for_target_height < target.width {
+        euclid::size2(width_for_target_height, target.height)
+    } else {
+        let height_for_target_width =
+            (target.width as f32 * source.height / source.width).ceil() as u32;
+        euclid::size2(target.width, height_for_target_width)
+    }
+}
+
 /// The pixel size to rasterize a scalable image (an SVG) at when a transform, such as `transform-scale`, magnifies it by `transform_scale`.
 /// The other arguments are those of [`scalable_render_size`], which gives the size without that transform,
 /// except that `target_size` is the element's logical size.
@@ -2047,13 +1873,14 @@ pub(crate) mod ffi {
     // would guard the declaration, but the C++ API is native only and relies on it being there.
     #[cfg(all(feature = "std", feature = "image-decoders"))]
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn slint_image_load_from_path(path: &SharedString, image: *mut Image) {
-        unsafe {
-            core::ptr::write(
-                image,
-                Image::load_from_path(std::path::Path::new(path.as_str())).unwrap_or_default(),
-            )
-        }
+    pub unsafe extern "C" fn slint_image_load_from_path(
+        path: &SharedString,
+        header: Option<&ImageHeader>,
+        image: *mut Image,
+    ) {
+        let path = std::path::Path::new(path.as_str());
+        let loaded = super::load_image_from_path(path, header.copied()).unwrap_or_default();
+        unsafe { core::ptr::write(image, loaded) };
     }
 
     #[cfg(all(feature = "std", feature = "image-decoders"))]
@@ -2061,13 +1888,15 @@ pub(crate) mod ffi {
     pub unsafe extern "C" fn slint_image_load_from_embedded_data(
         data: Slice<'static, u8>,
         format: Slice<'static, u8>,
+        header: Option<&ImageHeader>,
         image: *mut Image,
     ) {
-        unsafe { core::ptr::write(image, super::load_image_from_embedded_data(data, format)) };
+        let loaded = super::load_image_from_embedded_data(data, format, header.copied());
+        unsafe { core::ptr::write(image, loaded) };
     }
 
-    /// Unlike `slint_image_load_from_embedded_data`, this does not go through the image cache,
-    /// so `data` does not have to be `'static`.
+    /// Unlike `slint_image_load_from_embedded_data`, this doesn't keep a reference to `data`,
+    /// so it doesn't have to be `'static`.
     #[cfg(all(feature = "std", feature = "image-decoders"))]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_image_load_from_data(
@@ -2257,48 +2086,6 @@ mod tests {
         assert_eq!(magnified_render_size(size(1000, 500), 4.), size(2048, 1024));
         // ...but never shrinks an image that's already larger.
         assert_eq!(magnified_render_size(size(3000, 100), 4.), size(3000, 100));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_zero_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 0);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_full_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 255);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 255));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 128);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 128));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_zero_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 0);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_full_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 255);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 255));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 128);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 128));
     }
 
     #[cfg(feature = "image-pixel-format-rgb565")]

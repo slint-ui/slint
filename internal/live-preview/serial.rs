@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore jtag
 
@@ -187,7 +187,7 @@ impl<T: DeserializeOwned> FrameDecoder<T> {
 
 fn decode_frame<T: DeserializeOwned>(encoded: &[u8], payload: &mut Vec<u8>) -> Option<T> {
     payload.resize(encoded.len(), 0);
-    let len = cobs::decode(encoded, payload).ok()?;
+    let len = cobs::decode(encoded, payload).ok()?.frame_size();
     let (body, crc) = payload[..len].split_at_checked(len.checked_sub(4)?)?;
     if crc32fast::hash(body).to_le_bytes() != crc {
         return None;
@@ -367,6 +367,7 @@ impl DeviceSession {
 mod tests {
     use super::*;
     use alloc::vec;
+    use std::assert_matches;
 
     fn decode_all<T: DeserializeOwned>(bytes: &[u8]) -> Vec<Received<T>> {
         let mut decoder = FrameDecoder::default();
@@ -503,7 +504,7 @@ mod tests {
         let mut events = Vec::new();
         session.push(&frames[0], |e| events.push(e));
         session.push(&frames[2], |e| events.push(e));
-        assert!(matches!(events.as_slice(), [DeviceEvent::Error(_)]));
+        assert_matches!(events.as_slice(), [DeviceEvent::Error(_)]);
         assert_eq!(session.blob(1), None);
     }
 
@@ -515,6 +516,6 @@ mod tests {
         for frame in store_frames(2, &unit, false) {
             session.push(&frame, |e| events.push(e));
         }
-        assert!(matches!(events.as_slice(), [DeviceEvent::Error(_)]));
+        assert_matches!(events.as_slice(), [DeviceEvent::Error(_)]);
     }
 }

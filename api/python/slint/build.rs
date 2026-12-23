@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -78,14 +78,14 @@ macro_rules! generate_builtin_structs_pyi {
         $(#[doc = $struct_doc:literal])*
         $(#[non_exhaustive])?
         $(#[derive(Copy, Eq)])?
-        $vis:vis struct $Name:ident {
-            $( $(#[doc = $field_doc:literal])* $field:ident : $field_type:ident $(= $field_default:expr)?, )*
+        $(#[since($since:literal)])? $vis:vis struct $Name:ident {
+            $( $(#[doc = $field_doc:literal])* $(#[since($field_since:literal)])? $field:ident : $field_type:ident $(= $field_default:expr)?, )*
         }
     )*) => {
         fn generate_pyi(writer: &mut impl Write) {
             // REUSE-IgnoreStart
             writeln!(writer, "# Copyright © SixtyFPS GmbH <info@slint.dev>").unwrap();
-            writeln!(writer, "# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0").unwrap();
+            writeln!(writer, "# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0").unwrap();
             // REUSE-IgnoreEnd
             writeln!(writer, "").unwrap();
             writeln!(writer, "from __future__ import annotations").unwrap();
@@ -164,8 +164,8 @@ macro_rules! generate_public_enums_pyi {
     ($(
         $(#[doc = $enum_doc:literal])*
         $(#[non_exhaustive])?
-        $vis:vis enum $Name:ident {
-            $( $(#[doc = $value_doc:literal])* $Value:ident, )*
+        $(#[since($since:literal)])? $vis:vis enum $Name:ident {
+            $( $(#[doc = $value_doc:literal])* $(#[since($value_since:literal)])? $Value:ident, )*
         }
     )*) => {
         fn generate_enums_pyi(writer: &mut impl Write) {

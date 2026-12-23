@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell:ignore Eisu Endcall Hankaku Headsethook Henkan luma Muhenkan Numpad Pictsymbols Sysrq teriary Thumbl Thumbr Zenkaku
 
 use super::*;
 use crate::javahelper::{JavaHelper, print_jni_error};
 use android_activity::input::{
-    ButtonState, InputEvent, KeyAction, KeyMapChar, Keycode, MotionAction, MotionEvent,
+    Axis, ButtonState, InputEvent, KeyAction, KeyMapChar, Keycode, MotionAction, MotionEvent,
 };
 use android_activity::{InputStatus, MainEvent, PollEvent};
 use i_slint_core::SharedString;
@@ -38,6 +38,7 @@ pub struct AndroidWindowAdapter {
     requested_graphics_api: RefCell<Option<i_slint_core::graphics::RequestedGraphicsAPI>>,
     pub(crate) event_queue: EventQueue,
     pub(crate) pending_redraw: Cell<bool>,
+    stopped: Cell<bool>,
     pub(super) java_helper: JavaHelper,
     pub(crate) fullscreen: Cell<bool>,
     light_system_bars: Cell<Option<bool>>,
@@ -128,6 +129,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
                         self.window.scale_factor(),
                         self.show_cursor_handles.get(),
                         new_client,
+                        true,
                     )
                     .unwrap_or_else(|e| print_jni_error(&self.app, e));
                 self.java_helper
@@ -229,12 +231,16 @@ impl AndroidWindowAdapter {
                     self.window.scale_factor(),
                     self.show_cursor_handles.get(),
                     false,
+                    false,
                 )
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
         }
     }
 
     pub fn new(app: AndroidApp) -> Rc<Self> {
+        // GameActivity only reports the axes that are enabled, which by default are X and Y.
+        app.enable_motion_axis(Axis::Vscroll);
+        app.enable_motion_axis(Axis::Hscroll);
         let java_helper = JavaHelper::new(&app).unwrap_or_else(|e| print_jni_error(&app, e));
         Rc::<Self>::new_cyclic(|w| Self {
             app,
@@ -243,6 +249,7 @@ impl AndroidWindowAdapter {
             requested_graphics_api: RefCell::new(None),
             event_queue: Default::default(),
             pending_redraw: Default::default(),
+            stopped: Default::default(),
             java_helper,
             fullscreen: Cell::new(false),
             light_system_bars: Cell::new(None),
@@ -299,6 +306,12 @@ impl AndroidWindowAdapter {
                         .show_or_hide_soft_input(false)
                         .unwrap_or_else(|e| print_jni_error(&self.app, e));
                 }
+            }
+            PollEvent::Main(MainEvent::Stop) => self.stopped.set(true),
+            PollEvent::Main(MainEvent::Start) => {
+                self.stopped.set(false);
+                // The draws that were skipped while stopped.
+                self.request_redraw();
             }
             PollEvent::Main(MainEvent::LowMemory) => self.renderer.free_gpu_resources(),
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
@@ -587,7 +600,27 @@ impl AndroidWindowAdapter {
                             }
                             InputStatus::Handled
                         }
-                        MotionAction::Scroll => todo!(),
+                        MotionAction::Scroll => {
+                            let scroll_factors = self
+                                .java_helper
+                                .scroll_factors()
+                                .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                            let (delta_x, delta_y) =
+                                scroll_delta_for_event(motion_event, scroll_factors, scale);
+                            if delta_x == 0. && delta_y == 0. {
+                                InputStatus::Unhandled
+                            } else {
+                                result = self
+                                    .window
+                                    .dispatch_event_with_result(WindowEvent::PointerScrolled {
+                                        position: position_for_event(motion_event, offset, scale),
+                                        delta_x,
+                                        delta_y,
+                                    })
+                                    .map(|_| ());
+                                InputStatus::Handled
+                            }
+                        }
                         MotionAction::HoverEnter | MotionAction::HoverExit => {
                             InputStatus::Unhandled
                         }
@@ -661,6 +694,11 @@ impl AndroidWindowAdapter {
     }
 
     pub fn do_render(&self) -> Result<(), PlatformError> {
+        // Android 9 takes the window of a stopped activity away without sending `TerminateWindow`,
+        // and drawing on it fails.
+        if self.stopped.get() {
+            return Ok(());
+        }
         if let Some(win) = self.app.native_window() {
             let o = self.offset.get();
             let _ = self.renderer.render_transformed(
@@ -771,6 +809,23 @@ fn pointer_logical_position(
     PhysicalPosition::new(x as i32 - offset.x, y as i32 - offset.y).to_logical(scale_factor)
 }
 
+/// Convert the scroll axes of a mouse wheel event to the content displacement in logical pixels.
+/// `scroll_factors` are the horizontal and vertical distance per wheel notch, in physical pixels.
+fn scroll_delta_for_event(
+    motion_event: &MotionEvent,
+    (factor_x, factor_y): (f32, f32),
+    scale: f32,
+) -> (f32, f32) {
+    // Android reports a wheel that turns up or tilts right as positive.
+    // Its views then move their content down or to the left.
+    motion_event.pointers().next().map_or((0., 0.), |p| {
+        (
+            -p.axis_value(Axis::Hscroll) * factor_x / scale,
+            p.axis_value(Axis::Vscroll) * factor_y / scale,
+        )
+    })
+}
+
 fn position_for_event(
     motion_event: &MotionEvent,
     offset: PhysicalPosition,
@@ -845,14 +900,32 @@ impl AndroidWindowAdapter {
             LayoutKey::Consumed => return None,
             LayoutKey::Fallback => map_key_code(key_event.key_code())?,
         };
-        let repeat = key_event.repeat_count() > 0;
-        match key_event.action() {
-            KeyAction::Down if repeat => Some(WindowEvent::KeyPressRepeated { text }),
-            KeyAction::Down => Some(WindowEvent::KeyPressed { text }),
-            KeyAction::Up => Some(WindowEvent::KeyReleased { text }),
-            KeyAction::Multiple if repeat => Some(WindowEvent::KeyPressRepeated { text }),
-            KeyAction::Multiple => Some(WindowEvent::KeyPressed { text }),
-            _ => None,
+        key_window_event(text, key_event.action(), key_event.repeat_count() > 0)
+    }
+
+    /// Dispatches a key that the input method sent through `InputConnection.sendKeyEvent()`.
+    /// `unicode_char` is `KeyEvent.getUnicodeChar()`, which already honors the meta state
+    /// (so Shift+A gives "A"), or 0 if the key produces no character.
+    pub(crate) fn dispatch_input_method_key(
+        &self,
+        key_code: u32,
+        unicode_char: u32,
+        action: u32,
+        repeat: bool,
+    ) {
+        let text = char::from_u32(unicode_char)
+            .filter(|c| *c != '\0' && (!c.is_control() || matches!(c, '\t' | '\n' | '\r')))
+            .map(SharedString::from)
+            .or_else(|| map_key_code(Keycode::from(key_code)));
+        let Some(event) =
+            text.and_then(|text| key_window_event(text, KeyAction::from(action), repeat))
+        else {
+            return;
+        };
+        if let Ok(WindowEventDispatchResult::Accepted) =
+            self.window.dispatch_event_with_result(event)
+        {
+            self.show_cursor_handles.set(false);
         }
     }
 
@@ -914,6 +987,17 @@ enum LayoutKey {
     Consumed,
     /// The layout has no Unicode for this key; use [`map_key_code`] instead.
     Fallback,
+}
+
+fn key_window_event(text: SharedString, action: KeyAction, repeat: bool) -> Option<WindowEvent> {
+    match action {
+        KeyAction::Down if repeat => Some(WindowEvent::KeyPressRepeated { text }),
+        KeyAction::Down => Some(WindowEvent::KeyPressed { text }),
+        KeyAction::Up => Some(WindowEvent::KeyReleased { text }),
+        KeyAction::Multiple if repeat => Some(WindowEvent::KeyPressRepeated { text }),
+        KeyAction::Multiple => Some(WindowEvent::KeyPressed { text }),
+        _ => None,
+    }
 }
 
 fn map_key_code(code: android_activity::input::Keycode) -> Option<SharedString> {

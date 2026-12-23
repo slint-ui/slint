@@ -28,14 +28,14 @@ The Winit backend supports different renderers. They can be explicitly selected 
 If no renderer is explicitly set, the backend will first try to use the Skia renderer, if it was enabled at compile time.
 If that fails, it will fall back to the FemtoVG renderer, and if that also fails, it will use the software renderer.
 
-
 ## Configuration Options
 
 The Winit backend reads and interprets the following environment variables:
 
-| Name               | Accepted Values | Description                                                        |
-| ------------------ | --------------- | ------------------------------------------------------------------ |
-| `SLINT_FULLSCREEN` | any value       | If this variable is set, every window is shown in fullscreen mode. |
+| Name               | Accepted Values | Description                                                                                |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------ |
+| `SLINT_FULLSCREEN` | any value       | If this variable is set, every window is shown in fullscreen mode.                         |
+| `SLINT_NO_MUDA`    | any value       | If this variable is set, every `MenuBar` and `Menu` is drawn by Slint instead of natively. |
 
 ## Linux Dependencies
 

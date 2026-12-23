@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 name: Build and Test (Reusable)
 
@@ -53,6 +53,11 @@ on:
                 required: false
                 type: boolean
                 default: true
+            require_wgpu:
+                description: 'Fail the FemtoVG screenshot tests instead of skipping them without a WGPU adapter'
+                required: false
+                type: boolean
+                default: true
             test_rust_driver:
                 description: 'Run the rust test driver in the integration tests'
                 required: false
@@ -86,7 +91,7 @@ jobs:
         timeout-minutes: ${{ inputs.timeout_minutes }}
         env:
             MACOSX_DEPLOYMENT_TARGET: "11.0"
-            DYLD_FRAMEWORK_PATH: /Users/runner/work/slint/Qt/6.2.2/macos/lib
+            DYLD_FRAMEWORK_PATH: ${{ github.workspace }}/../Qt/6.2.2/macos/lib
             QT_QPA_PLATFORM: offscreen
             RUSTFLAGS: -D warnings
             CARGO_PROFILE_DEV_DEBUG: 0
@@ -134,6 +139,7 @@ jobs:
                   version: "6.2.2"
                   setup-python: false
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             - name: Setup headless display
               if: runner.os != 'macOS'
               uses: pyvista/setup-headless-display-action@v5
@@ -175,10 +181,11 @@ jobs:
             # ci.yaml; they need a toolchain this job doesn't install.
             - name: Run integration tests
               if: inputs.test_integration
-              run: "cargo test --locked --verbose --all-features --workspace --timings --manifest-path tests/Cargo.toml ${{ inputs.extra_args }} ${{ !inputs.test_rust_driver && '--exclude test-driver-rust' || '' }} --exclude doctests --exclude test-driver-nodejs --exclude test-driver-cpp --exclude test-driver-python --exclude test-driver-typescript -- --skip=qt"
+              run: |
+                  if ${{ inputs.require_wgpu }}; then export SLINT_TEST_REQUIRE_WGPU=1; fi
+                  cargo test --locked --verbose --all-features --workspace --timings --manifest-path tests/Cargo.toml ${{ inputs.extra_args }} ${{ !inputs.test_rust_driver && '--exclude test-driver-rust' || '' }} --exclude doctests --exclude test-driver-nodejs --exclude test-driver-cpp --exclude test-driver-python --exclude test-driver-typescript -- --skip=qt
               env:
                   SLINT_CREATE_SCREENSHOTS: 1
-                  SLINT_TEST_REQUIRE_WGPU: 1
               shell: bash
             - name: Run integration tests (qt)
               if: runner.os != 'Windows' && inputs.run_qt && inputs.test_integration
@@ -204,7 +211,7 @@ jobs:
               if: runner.os == 'Windows' && inputs.test_integration
               env:
                 SLINT_LIVE_PREVIEW: 1
-              run: cargo test --locked --verbose --all-features --manifest-path tests/Cargo.toml --features slint/live-preview -p test-driver-rust -- --skip=_qt::t
+              run: cargo test --locked --verbose --all-features --manifest-path tests/Cargo.toml --features slint/live-preview -p test-driver-rust -p bapp -- '--skip=_qt::'
               shell: bash
             # The linked Skia libraries are plain files in out/skia; the
             # subdirectories are ninja intermediates from a source build and
@@ -241,6 +248,16 @@ jobs:
                   name: screenshots-${{ inputs.os }}
                   path: |
                       tests/screenshots/references
+            # A test that crashes with a signal prints no backtrace,
+            # but macOS writes a crash report with the stack of every thread.
+            - name: Print crash reports
+              if: ${{ failure() && runner.os == 'macOS' }}
+              run: |
+                  find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*.ips' 2>/dev/null | while read -r report; do
+                      echo "::group::$report"
+                      cat "$report"
+                      echo "::endgroup::"
+                  done
             - name: Print Disk Usage
               if: always()
               run: df -h

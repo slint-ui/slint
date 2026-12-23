@@ -1,13 +1,15 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The public API of the software renderer, which `slint::platform::software_renderer`
 //! re-exports. The other public items of this crate are for the crates of this repository.
 
-pub use crate::draw_functions::{
-    PremultipliedRgbaColor, Rgb565BigEndianPixel, Rgb565Pixel, TargetPixel,
-};
+#[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+pub use crate::RecordedRasterCommands;
 pub use crate::minimal_software_window::MinimalSoftwareWindow;
+pub use crate::target_pixel::{
+    Argb8888Pixel, PremultipliedRgbaColor, Rgb565BigEndianPixel, Rgb565Pixel, TargetPixel,
+};
 #[cfg(feature = "experimental")]
 pub use crate::target_pixel_buffer::{
     DrawRectangleArgs, DrawTextureArgs, TargetPixelBuffer, TexturePixelFormat,
@@ -203,6 +205,10 @@ pub struct SoftwareRenderer {
     pub(crate) rendering_metrics_collector: Option<Rc<RenderingMetricsCollector>>,
     #[cfg(feature = "systemfonts")]
     pub(crate) text_layout_cache: sharedparley::TextLayoutCache,
+    #[cfg(feature = "std")]
+    pub(crate) item_image_cache: crate::ItemImageCache,
+    #[cfg(feature = "std")]
+    pub(crate) image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
 }
 
 impl Default for SoftwareRenderer {
@@ -217,6 +223,10 @@ impl Default for SoftwareRenderer {
             repaint_buffer_type: Default::default(),
             #[cfg(feature = "systemfonts")]
             text_layout_cache: Default::default(),
+            #[cfg(feature = "std")]
+            item_image_cache: Default::default(),
+            #[cfg(feature = "std")]
+            image_cache_last_drawing: Default::default(),
         }
     }
 }
@@ -323,6 +333,25 @@ impl SoftwareRenderer {
     #[cfg(feature = "experimental")]
     pub fn render_into_buffer(&self, buffer: &mut impl TargetPixelBuffer) -> PhysicalRegion {
         self.render_buffer_impl(buffer)
+    }
+
+    /// Records the window's next frame, like [`Self::render`] renders it,
+    /// to rasterize later with [`RecordedRasterCommands::rasterize`],
+    /// into a buffer of `num_lines` lines of `pixels_per_line` pixels.
+    ///
+    /// Rasterize every recording: recording marks the changed areas as clean,
+    /// so a recording dropped without rasterizing loses that frame's changes.
+    ///
+    /// Only available on targets with atomic pointers.
+    #[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+    pub fn record_frame(&self, pixels_per_line: usize, num_lines: usize) -> RecordedRasterCommands {
+        let recorder = |scale_factor| RecordedRasterCommands {
+            scale_factor,
+            pixels_per_line,
+            num_lines,
+            ..Default::default()
+        };
+        self.render_frame(pixels_per_line, num_lines, recorder).map(|(_, r)| r).unwrap_or_default()
     }
 
     /// Render the window, line by line, into the line buffer provided by the [`LineBufferProvider`].

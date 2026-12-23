@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore ngettext npgettext pgettext unraisable
 use std::cell::{Cell, RefCell};
@@ -23,6 +23,7 @@ mod models;
 mod styled_text;
 mod timer;
 mod value;
+mod window;
 use i_slint_core::translations::Translator;
 
 fn handle_unraisable(py: Python<'_>, context: String, err: PyErr) {
@@ -215,6 +216,7 @@ fn register_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ComponentInstance>()?;
     m.add_class::<ComponentDefinition>()?;
     m.add_class::<image::PyImage>()?;
+    m.add_class::<window::PyWindow>()?;
     m.add_class::<PyValueType>()?;
     m.add_class::<PyDiagnosticLevel>()?;
     m.add_class::<PyDiagnostic>()?;

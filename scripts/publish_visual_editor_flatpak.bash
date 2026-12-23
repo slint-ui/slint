@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cspell:ignore appcast awscli flatpakref gnupghome GNUPGHOME gpgconf gpgkey keyid ostree untarring
 
@@ -17,8 +17,8 @@ APP_TITLE="Slint Visual Editor"
 # OSTree branch so `flatpak info` says which channel an install came from.
 CHANNEL="${SLINT_EDITOR_CHANNEL:-nightly}"
 case "$CHANNEL" in
-    nightly | stable) ;;
-    *) die "unknown channel: $CHANNEL, expected nightly or stable" ;;
+    nightly | beta | stable) ;;
+    *) die "unknown channel: $CHANNEL, expected nightly, beta or stable" ;;
 esac
 
 BASE_URL="${SLINT_FLATPAK_BASE_URL:-https://visual-editor.slint.dev/$CHANNEL}"
@@ -227,7 +227,10 @@ write_flatpakref() {
     mkdir -p "$DIST_DIR"
 
     local title="$APP_TITLE"
-    [ "$CHANNEL" = nightly ] && title="$APP_TITLE (Nightly)"
+    case "$CHANNEL" in
+        nightly) title="$APP_TITLE (Nightly)" ;;
+        beta) title="$APP_TITLE (Beta)" ;;
+    esac
 
     # Omitting GPGKey is what tells the client the remote is unsigned; there is
     # no separate opt-out to set.

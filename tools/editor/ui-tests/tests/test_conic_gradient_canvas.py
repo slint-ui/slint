@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 import re
@@ -35,8 +35,8 @@ from ui_driver import (
 
 
 @pytest.fixture
-def conic_scene(tmp_path):
-    path = tmp_path / "ConicGradientScene.slint"
+def conic_scene(canvas_scene_directory):
+    path = canvas_scene_directory / "ConicGradientScene.slint"
     path.write_text("""export component ConicGradientScene inherits Window {
     width: 400px;
     height: 400px;

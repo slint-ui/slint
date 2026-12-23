@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![warn(missing_docs)]
 /*!
@@ -65,6 +65,7 @@ pub struct EventLoopState {
     /// Set while `pump_events` runs.
     pump: Option<PumpState>,
     /// Set from the first `pump_events` of a run until it returns `PumpStatus::Exit`.
+    #[cfg(all(not(target_arch = "wasm32"), not(ios_and_friends)))]
     pump_run_active: bool,
 
     custom_application_handler: Option<Box<dyn crate::CustomApplicationHandler>>,
@@ -79,6 +80,7 @@ impl EventLoopState {
             shared_backend_data,
             loop_error: Default::default(),
             pump: None,
+            #[cfg(all(not(target_arch = "wasm32"), not(ios_and_friends)))]
             pump_run_active: false,
             custom_application_handler,
         }
@@ -350,17 +352,30 @@ impl EventLoopState {
         let mut winit_loop = not_running_loop_instance;
 
         core::cfg_select! {
-            any(target_arch = "wasm32", ios_and_friends) => {
-                let shared_backend_data = self.shared_backend_data.clone();
+            target_arch = "wasm32" => {
                 winit_loop
-                    .run_app(self)
+                    .run_app(Box::new(self))
                     .map_err(|e| format!("Error running winit event loop: {e}"))?;
-                // On wasm, run_app registers the app and returns immediately.
-                // On iOS, run_app blocks until the app exits.
+                // winit's run_app returns once the app is registered with the browser.
+                // Throw like winit 0.30 did, so that `run()` doesn't hide the window and
+                // the caller doesn't drop the component. Web pages filter this message.
+                wasm_bindgen::throw_str(
+                    "Using exceptions for control flow, don't mind me. This isn't actually an error!",
+                )
+            }
+            ios_and_friends => {
+                let shared_backend_data = self.shared_backend_data.clone();
+                // run_app blocks until the app exits.
+                winit_loop
+                    .run_app(Box::new(self))
+                    .map_err(|e| format!("Error running winit event loop: {e}"))?;
                 Ok(Self::new(shared_backend_data, None))
             }
             _ => {
-                winit::event_loop::run_on_demand::EventLoopExtRunOnDemand::run_app_on_demand(&mut winit_loop, &mut self)
+                winit_loop
+                    .run_on_demand_ext()
+                    .ok_or_else(|| PlatformError::from("The winit event loop can't run on demand"))?
+                    .run_app_on_demand(&mut self)
                     .map_err(|e| format!("Error running winit event loop: {e}"))?;
 
                 // Keep the EventLoop instance alive and re-use it in future invocations of run_event_loop().
@@ -383,8 +398,6 @@ impl EventLoopState {
         timeout: Option<std::time::Duration>,
     ) -> Result<(Self, winit::event_loop::pump_events::PumpStatus), corelib::platform::PlatformError>
     {
-        use winit::event_loop::pump_events::EventLoopExtPumpEvents as _;
-
         let not_running_loop_instance = self
             .shared_backend_data
             .not_running_event_loop
@@ -405,7 +418,10 @@ impl EventLoopState {
             exit_requested: false,
         });
 
-        let mut result = winit_loop.pump_app_events(timeout, &mut self);
+        let mut result = winit_loop
+            .pump_events_ext()
+            .ok_or_else(|| PlatformError::from("The winit event loop can't pump events"))?
+            .pump_app_events(timeout, &mut self);
 
         if self.pump.take().is_some_and(|pump| pump.exit_requested) {
             result = winit::event_loop::pump_events::PumpStatus::Exit(0);
@@ -433,7 +449,7 @@ impl EventLoopState {
             .ok_or_else(|| PlatformError::from("Nested event loops are not supported"))?;
 
         not_running_loop_instance
-            .run_app(self)
+            .run_app(Box::new(self))
             .map_err(|e| format!("Error running winit event loop: {e}"))?;
 
         Ok(())

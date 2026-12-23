@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This pass collects the code from init callbacks from elements and moves it into the component's init_code.
 
@@ -25,7 +25,7 @@ pub fn collect_init_code(component: &Rc<Component>) {
                 .push(InitCodeEntry { owner: Rc::downgrade(elem), code: init_callback.expression });
         }
     });
-    for popup in component.popup_windows.borrow().iter() {
-        collect_init_code(&popup.component);
+    for sub_window in component.sub_windows.borrow().iter() {
+        collect_init_code(&sub_window.component);
     }
 }

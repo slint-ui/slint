@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Install property bindings and callback handlers on a component without
 //! monomorphizing the machinery per component type.
@@ -43,7 +43,6 @@ fn set_property_binding_impl<T: Clone + Default + 'static, VT: VTableMetaDropInP
 }
 
 /// Like [`set_property_binding_erased`], for an animated binding.
-/// The component must outlive the binding.
 #[inline]
 pub fn set_animated_property_binding_erased<
     T: Clone + super::InterpolatedPropertyValue + 'static,
@@ -80,12 +79,8 @@ fn set_animated_property_binding_impl<
     >,
 ) {
     property.set_animated_binding(
-        move || binding.upgrade_and_call(&()).expect("binding evaluated on dropped component"),
-        move || {
-            compute_animation_details
-                .upgrade_and_call(&())
-                .expect("binding evaluated on dropped component")
-        },
+        move || binding.upgrade_and_call(&()).unwrap_or_default(),
+        move || compute_animation_details.upgrade_and_call(&()).unwrap_or_default(),
     )
 }
 
@@ -110,8 +105,8 @@ fn set_property_state_binding_impl<VT: VTableMetaDropInPlace + 'static>(
 }
 
 /// Initialize `change_tracker` to evaluate `eval` on the component `self_rc`
-/// and call `notify` when the result changes. The component must outlive the
-/// change tracker.
+/// and call `notify` from `queue` when the result changes.
+/// The component must outlive the change tracker.
 #[inline]
 pub fn change_tracker_init_erased<
     T: Default + PartialEq + 'static,
@@ -119,12 +114,14 @@ pub fn change_tracker_init_erased<
     X,
 >(
     change_tracker: &super::ChangeTracker,
+    queue: &super::ChangeHandlerQueue,
     self_rc: &VRcMapped<VT, X>,
     eval: fn(Pin<&X>, &()) -> T,
     notify: fn(Pin<&X>, &T),
 ) {
     change_tracker_init_impl(
         change_tracker,
+        queue,
         VRcMapped::downgrade_erased_fn(self_rc, eval),
         VRcMapped::downgrade_erased_fn(self_rc, notify),
     )
@@ -135,10 +132,12 @@ fn change_tracker_init_impl<
     VT: VTableMetaDropInPlace + 'static,
 >(
     change_tracker: &super::ChangeTracker,
+    queue: &super::ChangeHandlerQueue,
     eval: ErasedWeakFn<VT, T>,
     notify: ErasedWeakFn<VT, (), T>,
 ) {
     change_tracker.init(
+        queue,
         (eval, notify),
         |(eval, _)| eval.upgrade_and_call(&()).expect("change tracker on dropped component"),
         |(_, notify), value| {

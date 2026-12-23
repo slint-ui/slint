@@ -1,0 +1,163 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { AppState } from "../../app-state.slint";
+import { EditorCursors } from "../../cursors/index.slint";
+import { CanvasView, PreviewMetrics } from "../../canvas-view.slint";
+import { Style, ArtboardStyle, CanvasSurfaceStyle } from "../../style.slint";
+import { Api, ElementKind, Hover } from "../../api.slint";
+import { Diagnostics, PreviewAvailability } from "../../diagnostics.slint";
+import { EditorGrid } from "../../components/index.slint";
+import { CanvasInteractionLayer } from "components/canvas-interaction-layer.slint";
+import { PreviewDiagnostics } from "components/preview-diagnostics.slint";
+
+component CanvasChrome inherits Rectangle {
+    in property <ArtboardStyle> style: Style.artboard;
+    background: root.style.background;
+
+    Rectangle {
+        accessible-role: AccessibleRole.region;
+        accessible-label: @tr("Artboard");
+
+        @children
+    }
+}
+
+export component EditorCanvas inherits TouchArea {
+    in property <CanvasSurfaceStyle> style: Style.canvas-surface;
+    in property <bool> shift-pressed;
+    private property <Size> viewport-size: { width: root.width, height: root.height };
+    private property <Point> canvas-origin: CanvasView.canvas-origin(root.viewport-size);
+    private property <Size> preview-size: {
+        width: PreviewMetrics.canvas-width * CanvasView.zoom,
+        height: PreviewMetrics.canvas-height * CanvasView.zoom,
+    };
+    init => { CanvasView.viewport-size = root.viewport-size; }
+    changed viewport-size => { CanvasView.viewport-size = root.viewport-size; }
+    // The interaction layer can lose hover during a reload while the pointer stays inside.
+    changed has-hover => {
+        if !self.has-hover { CanvasView.pointer-inside = false; }
+    }
+    private property <bool> preview-usable: Diagnostics.preview-usable;
+    changed preview-usable => {
+        if !self.preview-usable { Hover.element = {}; }
+    }
+
+    accessible-role: AccessibleRole.main;
+    accessible-label: @tr("Editor canvas");
+    accessible-value: "\{(CanvasView.zoom * 100).round()}%";
+
+    callback real-element-selected();
+
+    scroll-event(event) => {
+        return CanvasView.scroll(event, { x: self.mouse-x, y: self.mouse-y });
+    }
+    Rectangle { background: root.style.background; }
+
+    EditorGrid { style: root.style.grid; }
+
+    TouchArea {
+        mouse-cursor: EditorCursors.canvas-default;
+
+        clicked => {
+            Api.unselect();
+        }
+    }
+
+    canvas-chrome := Rectangle {
+        visible: Diagnostics.preview-current || Diagnostics.preview-availability == PreviewAvailability.Stale;
+        transform-origin: { x: 0px, y: 0px };
+        transform-scale: CanvasView.zoom;
+        x: root.canvas-origin.x;
+        y: root.canvas-origin.y;
+        width: PreviewMetrics.canvas-width;
+        height: PreviewMetrics.canvas-height;
+
+        TouchArea {
+            mouse-cursor: EditorCursors.canvas-default;
+            clicked => {
+                Api.unselect();
+            }
+        }
+
+        CanvasChrome {
+            ComponentContainer {
+                width: 100%;
+                height: 100%;
+                component-factory: Api.preview-area;
+                skip-tab-navigation: true;
+            }
+
+        }
+    }
+
+    Rectangle {
+        x: root.canvas-origin.x;
+        y: root.canvas-origin.y;
+        width: root.preview-size.width;
+        height: root.preview-size.height;
+        DropArea {
+            changed has-drag => {
+                if !self.has-drag {
+                    Api.drop-image = {};
+                }
+            }
+            can-drop(event) => {
+                if !Diagnostics.preview-editable || AppState.palette-drag-cancelled {
+                    return DragAction.none;
+                }
+                if AppState.palette-drag-kind != ElementKind.none {
+                    AppState.update-palette-drag(
+                        AppState.palette-drag-kind,
+                        {
+                            x: self.absolute-position.x + event.position.x,
+                            y: self.absolute-position.y + event.position.y,
+                        },
+                    );
+                }
+                let preview = CanvasView.to-preview(event.position);
+                return Api.can-drop(event.data, preview.x, preview.y, true)
+                    ? DragAction.copy : DragAction.none;
+            }
+            dropped(event) => {
+                if !Diagnostics.preview-editable { return DragAction.none; }
+                let preview = CanvasView.to-preview(event.position);
+                if AppState.palette-drag-kind != ElementKind.none {
+                    let size = AppState.palette-drag-size;
+                    Api.drop-with-geometry(
+                        event.data,
+                        preview,
+                        {
+                            x: preview.x - size.width / 2,
+                            y: preview.y - size.height / 2,
+                        },
+                        size,
+                    );
+                } else {
+                    Api.drop(event.data, preview.x, preview.y);
+                }
+                return event.proposed-action;
+            }
+        }
+
+        if Api.drop-image.width > 0: Image {
+            x: Api.drop-image.x * CanvasView.zoom;
+            y: Api.drop-image.y * CanvasView.zoom;
+            width: Api.drop-image.width * CanvasView.zoom;
+            height: Api.drop-image.height * CanvasView.zoom;
+            source: Api.drop-image.image;
+            opacity: 0.6;
+            accessible-role: AccessibleRole.image;
+            accessible-label: @tr("Image drop preview");
+        }
+    }
+
+    if !Diagnostics.preview-status-visible: CanvasInteractionLayer {
+        enabled: Diagnostics.preview-editable;
+        shift-pressed: root.shift-pressed;
+        content-origin: root.canvas-origin;
+        content-size: root.preview-size;
+        real-element-selected => { root.real-element-selected(); }
+    }
+    PreviewDiagnostics { }
+}

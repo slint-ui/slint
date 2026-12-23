@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_core::cursor::MouseCursorInner;
 use i_slint_core::input::{FocusEventResult, InternalKeyEvent, KeyEventType, key_codes};
@@ -173,7 +173,7 @@ impl Item for NativeCheckBox {
         }
     }
 
-    fn_render! { this dpr size painter widget initial_state =>
+    fn_render! { this size painter widget initial_state =>
         let checked: bool = this.checked();
         let enabled = this.enabled();
         let has_focus = this.has_focus();
@@ -189,14 +189,13 @@ impl Item for NativeCheckBox {
             checked as "bool",
             has_focus as "bool",
             has_hover as "bool",
-            dpr as "float",
             initial_state as "int"
         ] {
             QStyleOptionButton option;
             option.styleObject = widget;
             option.state |= QStyle::State(initial_state);
             option.text = std::move(text);
-            option.rect = QRect(QPoint(), size / dpr);
+            option.rect = QRect(QPoint(), size);
             option.state |= checked ? QStyle::State_On : QStyle::State_Off;
             if (enabled) {
                 option.state |= QStyle::State_Enabled;

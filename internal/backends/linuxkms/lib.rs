@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore dmabuf drmoutput fullscreenwindowadapter
 #![doc = include_str!("README.md")]
@@ -81,7 +81,7 @@ mod renderer {
     pub mod femtovg_dmabuf;
     #[cfg(feature = "renderer-femtovg-wgpu")]
     pub mod femtovg_wgpu;
-    #[cfg(skia_wgpu_30)]
+    #[cfg(skia_wgpu_31)]
     pub mod skia_dmabuf;
 
     #[cfg(feature = "renderer-software")]

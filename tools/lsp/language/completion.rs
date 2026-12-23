@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore rfind barbar funi
 
@@ -1542,6 +1542,7 @@ fn macro_completions(token: SyntaxToken, snippet_support: bool) -> Option<Vec<Co
                 ("keys(..)", "keys($1)"),
                 ("markdown(..)", "markdown(\"$1\")"),
                 ("image-url(..)", "image-url(\"$1\")"),
+                ("from-json(..)", "from-json(\"$1\")"),
                 ("linear-gradient(..)", "linear-gradient($1)"),
                 ("radial-gradient(..)", "radial-gradient(${1|circle,ellipse|}, $2)"),
                 ("conic-gradient(..)", "conic-gradient($1)"),
@@ -2943,12 +2944,12 @@ mod tests {
         let main_content = main_file_with_cursor.replace(CURSOR_EMOJI, "");
         let cursor_offset = (main_file_with_cursor.find(CURSOR_EMOJI).unwrap() as u32).into();
 
-        spin_on::spin_on(dc.preload_builtins());
+        i_slint_compiler::poll_ready(dc.preload_builtins());
         let mut diagnostics = BuildDiagnostics::default();
 
         let types_url =
             crate::editor_preview::test::test_file_name(types_file_name).to_url().unwrap();
-        let _ = spin_on::spin_on(dc.load_url(
+        let _ = i_slint_compiler::poll_ready(dc.load_url(
             &types_url,
             Some(1),
             types_content.to_string(),
@@ -2957,7 +2958,7 @@ mod tests {
 
         let main_url =
             crate::editor_preview::test::test_file_name(main_file_name).to_url().unwrap();
-        let _ = spin_on::spin_on(dc.load_url(
+        let _ = i_slint_compiler::poll_ready(dc.load_url(
             &main_url,
             Some(2),
             main_content.clone(),
@@ -3002,8 +3003,12 @@ mod tests {
                 editor_preview::DummyLspToPreview::default(),
             )],
         );
-        spin_on::spin_on(session.open_document(source.into(), document_url.clone(), Some(1)))
-            .unwrap();
+        i_slint_compiler::poll_ready(session.open_document(
+            source.into(),
+            document_url.clone(),
+            Some(1),
+        ))
+        .unwrap();
         let document = session.document_cache.get_document(&document_url).unwrap();
         let token =
             crate::language::token_at_offset(document.node.as_ref().unwrap(), cursor_offset.into())

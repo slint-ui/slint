@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore sdkmanager
 
@@ -22,7 +22,9 @@ runs:
               echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/$ndk" >> $GITHUB_ENV
         - name: Install the Skia build dependencies
           shell: bash
-          run: sudo apt-get install -y ninja-build
+          run: |
+              bash "$GITHUB_ACTION_PATH/../apt-get-retry.sh" update
+              bash "$GITHUB_ACTION_PATH/../apt-get-retry.sh" install -y ninja-build
         - uses: actions/setup-java@v5
           with:
               distribution: temurin

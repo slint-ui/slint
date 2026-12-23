@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Bug } from "../../typeloader/incpath/bug_3674_alias_from_invalid_import.slint";
 
@@ -15,9 +15,17 @@ export component Test {
 //                        > <error{Element 'Bug' does not have a property 'xxx'}
 //  >                        <^error{Could not infer type of property 't4'}
     out property t5 <=> b.xyz;
-//                        > <error{Element 'Bug' does not have a property 'xyz'. Did you mean 'wyz'?}
-//  >                        <^error{Could not infer type of property 't5'}
+//                        > <error{Element 'Bug' does not have a property 'xyz'}
+//                        help{Did you mean 'wyz'?}
+//                        > <suggestion{wyz}
+//  >                        <^^^error{Could not infer type of property 't5'}
     out property<int> t6 <=> b.foo;
 //                             > <error{Element 'Bug' does not have a property 'foo'}
     b := Bug {}
+}
+
+export component Derived inherits Bug {
+    out property <int> baz;
+    bar <=> baz;
+//  > <error{Cannot assign to 'out' property 'bar'}
 }

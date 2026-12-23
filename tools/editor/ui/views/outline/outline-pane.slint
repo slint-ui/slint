@@ -1,0 +1,130 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Diagnostics } from "../../diagnostics.slint";
+import { AppState } from "../../app-state.slint";
+import { Style, Metrics, Colors, Typography, TreeStyle } from "../../style.slint";
+import { Api, Hover, EditorSurfaceMode, ElementKind, OutlineTreeNode } from "../../api.slint";
+import { SectionTitle } from "../../components/index.slint";
+import { DragPreview } from "../shell/index.slint";
+import { EditorTreeView } from "components/editor-tree-view.slint";
+
+export component OutlinePane inherits Rectangle {
+    in property <TreeStyle> style: Style.tree;
+    property <[OutlineTreeNode]> outline-data <=> Api.outline;
+    property <bool> image-mode: Api.editor-surface-mode == EditorSurfaceMode.image;
+    private property <Point> palette-pointer: AppState.palette-drag-pointer-position;
+    out property <bool> palette-drag-in-outline: !root.image-mode && root.outline-data.length > 0
+        && AppState.palette-drag-kind != ElementKind.none
+        && root.palette-pointer.x >= root.absolute-position.x
+        && root.palette-pointer.x < root.absolute-position.x + root.width
+        && root.palette-pointer.y >= root.absolute-position.y
+        && root.palette-pointer.y < root.absolute-position.y + root.height;
+    callback drag-started();
+
+    VerticalLayout {
+        padding-right: Style.sidebar-spacing.list-inset;
+        padding-top: Style.sidebar-spacing.padding;
+        padding-bottom: Style.sidebar-spacing.padding;
+        spacing: Metrics.space-small;
+
+        HorizontalLayout {
+            alignment: start;
+            cross-axis-alignment: center;
+            padding-left: Style.sidebar-spacing.padding;
+
+            SectionTitle {
+                label: @tr("OUTLINE");
+            }
+        }
+
+        if root.image-mode || root.outline-data.length == 0: Rectangle {
+            vertical-stretch: 1;
+
+            Text {
+                x: Metrics.space-large;
+                width: parent.width - 2 * Metrics.space-large;
+                text: root.image-mode ? @tr("Nothing to Outline") : @tr("No outline available");
+                color: Colors.muted;
+                font-size: Typography.control.size;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if !root.image-mode && root.outline-data.length > 0: Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+
+            tree-drag-tracker := DropArea {
+                can-drop(event) => {
+                    if AppState.drag-cancelled() {
+                        return DragAction.none;
+                    }
+                    AppState.update-outline-drag-position({
+                        x: self.absolute-position.x + event.position.x,
+                        y: self.absolute-position.y + event.position.y,
+                    });
+                    return DragAction.none;
+                }
+                dropped(event) => {
+                    AppState.finish-outline-drag();
+                    return DragAction.none;
+                }
+            }
+
+            tree-hover-touch := TouchArea {
+                outline-tree := EditorTreeView {
+                    accessible-name: @tr("Current file outline");
+                    rows: root.outline-data;
+                    current-source-uri: Api.current-element.source-uri;
+                    current-offset: Api.current-element.offset;
+                    content-has-hover: tree-hover-touch.has-hover;
+                    pointer-position: {
+                        x: tree-hover-touch.absolute-position.x + tree-hover-touch.mouse-x,
+                        y: tree-hover-touch.absolute-position.y + tree-hover-touch.mouse-y,
+                    };
+                    hovered-source-uri: Hover.element.valid ? Hover.element.source-uri : "";
+                    hovered-offset: Hover.element.element-offset;
+                    row-hovered(uri, offset, type-name) => {
+                        Hover.tree-source-uri = uri;
+                        Hover.tree-offset = offset;
+                        Hover.tree-type-name = type-name;
+                    }
+                    row-current-requested(uri, offset) => {
+                        Api.outline-select-element(uri, offset, true);
+                    }
+                    row-parent(row-index) => { return Api.outline-parent-row(row-index); }
+                    row-expanded-changed(row-index, expanded) => {
+                        Api.outline-set-expanded(row-index, expanded);
+                    }
+                    row-element-id-changed(uri, offset, new-id) => {
+                        Api.set-element-id(uri, -1, offset, new-id);
+                    }
+                    row-component-renamed(old-name, uri, new-name) => {
+                        Api.rename-component(old-name, uri, new-name);
+                    }
+                    drag-started => {
+                        Hover.tree-source-uri = "";
+                        root.drag-started();
+                    }
+                }
+                // Block edits inside the hover area so the row under the pointer stays highlighted.
+                if !Diagnostics.preview-editable: TouchArea { }
+            }
+        }
+    }
+
+    Rectangle {
+        clip: true;
+
+        DragPreview {
+            parent-origin: parent.absolute-position;
+            palette-outline-preview: true;
+            visible: root.palette-drag-in-outline;
+            width: min(AppState.outline-drag-preview-size.width, parent.width - 2 * Metrics.space-medium);
+            x: min(max(Metrics.space-medium, root.palette-pointer.x - root.absolute-position.x + Metrics.radius-medium), parent.width - self.width - Metrics.space-medium);
+            y: min(max(0px, root.palette-pointer.y - root.absolute-position.y + Metrics.radius-medium), parent.height - self.height);
+        }
+    }
+}

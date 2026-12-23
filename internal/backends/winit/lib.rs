@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore binfmt dlsym GETNONCLIENTMETRICS LOGPIXELSY NONCLIENTMETRICSW RTLD testui
 #![doc = include_str!("README.md")]
@@ -183,7 +183,6 @@ fn try_create_window_with_fallback_renderer(
     shared_backend_data: &Rc<SharedBackendData>,
     attrs: winit::window::WindowAttributes,
     #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
-    parent: Weak<WinitWindowAdapter>,
 ) -> Option<Rc<WinitWindowAdapter>> {
     type RendererFactory =
         fn(&Rc<SharedBackendData>) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError>;
@@ -215,7 +214,6 @@ fn try_create_window_with_fallback_renderer(
             attrs.clone(),
             #[cfg(all(muda, target_os = "macos"))]
             muda_enable_default_menu_bar,
-            parent.clone(),
         ))
     })
 }
@@ -454,14 +452,6 @@ impl BackendBuilder {
     }
 }
 
-fn dispatch_mouse_move(window: &Weak<WinitWindowAdapter>, position: LogicalPoint) {
-    if let Some(window) = window.upgrade() {
-        window.window().dispatch_event(i_slint_core::platform::WindowEvent::internal(
-            i_slint_core::input::BackendMouseEvent::Moved { position, touch_finger_id: 0 },
-        ));
-    }
-}
-
 pub(crate) struct SharedBackendData {
     context: OnceCell<i_slint_core::SlintContextWeak>,
     /// Allow fallback if the desired renderer is not found
@@ -476,8 +466,10 @@ pub(crate) struct SharedBackendData {
     inactive_windows: RefCell<Vec<Weak<WinitWindowAdapter>>>,
     /// Buffered mouse move event pending dispatch. Consecutive `CursorMoved` events are coalesced,
     /// as winit sends them so frequently that it can cause performance issues (see #9038 and #10912).
-    /// At most one window buffers a move at a time.
-    pending_mouse_move: Cell<Option<(Weak<WinitWindowAdapter>, LogicalPoint)>>,
+    /// The move is for `mouse_move_target`.
+    pending_mouse_move: Cell<Option<LogicalPoint>>,
+    /// The window that received the last mouse move.
+    mouse_move_target: RefCell<Weak<WinitWindowAdapter>>,
     /// Hidden windows, checked by [`SharedBackendData::warn_about_windows_kept_alive`].
     hidden_winit_windows: RefCell<Vec<std::sync::Weak<dyn winit::window::Window>>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -599,6 +591,7 @@ impl SharedBackendData {
             active_windows,
             inactive_windows: Default::default(),
             pending_mouse_move: Default::default(),
+            mouse_move_target: Default::default(),
             hidden_winit_windows: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             clipboard: RefCell::new(clipboard),
@@ -618,42 +611,42 @@ impl SharedBackendData {
         })
     }
 
-    // Disable automatic keyboard shortcut localization on macOS by injecting
-    // applicationShouldAutomaticallyLocalizeKeyEquivalents: into winit's delegate class.
-    //
-    // This is necessary to make the keyboard shortcuts declared in Slint work as intended on macOS, instead of being automatically localized by the system.
-    //
-    // This is done at runtime because winit 0.30 doesn't allow replacing its delegate.
-    // TODO: Replace with a proper delegate class when upgrading to the next winit version.
+    /// Installs an application delegate that keeps macOS from localizing the keyboard shortcuts
+    /// declared in Slint.
     #[cfg(target_os = "macos")]
     fn disable_macos_automatic_shortcut_localization() {
-        use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-        use objc2::sel;
+        use objc2::rc::Retained;
+        use objc2::runtime::{NSObject, ProtocolObject};
+        use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
+        use objc2_app_kit::{NSApplication, NSApplicationDelegate};
+        use objc2_foundation::NSObjectProtocol;
 
-        unsafe extern "C-unwind" fn should_not_localize(
-            _this: *mut AnyObject,
-            _cmd: Sel,
-            _app: *mut AnyObject,
-        ) -> Bool {
-            Bool::NO
-        }
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[thread_kind = MainThreadOnly]
+            #[name = "SlintApplicationDelegate"]
+            struct ApplicationDelegate;
 
-        let sel = sel!(applicationShouldAutomaticallyLocalizeKeyEquivalents:);
-        if let Some(cls) = AnyClass::get(c"WinitApplicationDelegate")
-            && cls.instance_method(sel).is_none()
-        {
-            unsafe {
-                objc2::ffi::class_addMethod(
-                    (cls as *const AnyClass).cast_mut(),
-                    sel,
-                    core::mem::transmute::<
-                        unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool,
-                        Imp,
-                    >(should_not_localize),
-                    c"B@:@".as_ptr(),
-                );
+            unsafe impl NSObjectProtocol for ApplicationDelegate {}
+
+            unsafe impl NSApplicationDelegate for ApplicationDelegate {
+                #[unsafe(method(applicationShouldAutomaticallyLocalizeKeyEquivalents:))]
+                fn should_localize_key_equivalents(&self, _application: &NSApplication) -> bool {
+                    false
+                }
             }
+        );
+
+        let Some(mtm) = MainThreadMarker::new() else { return };
+        let application = NSApplication::sharedApplication(mtm);
+        if application.delegate().is_some() {
+            return;
         }
+        let delegate: Retained<ApplicationDelegate> =
+            unsafe { msg_send![ApplicationDelegate::alloc(mtm), init] };
+        application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        // `NSApplication` doesn't retain its delegate.
+        std::mem::forget(delegate);
     }
 
     pub fn register_window(&self, id: winit::window::WindowId, window: Rc<WinitWindowAdapter>) {
@@ -713,23 +706,38 @@ impl SharedBackendData {
 
     /// Buffer a mouse move event for the given window, coalescing it with the previously buffered
     /// one. A move buffered for another window is dispatched first, to keep the events in order.
+    /// The window that received the previous move gets an exit event, unless it's a parent of
+    /// `window`.
     pub(crate) fn buffer_mouse_move(
         &self,
-        window: &Weak<WinitWindowAdapter>,
+        window: &Rc<WinitWindowAdapter>,
         position: LogicalPoint,
     ) {
-        if let Some((pending_window, pending_position)) =
-            self.pending_mouse_move.replace(Some((window.clone(), position)))
-            && !Weak::ptr_eq(&pending_window, window)
-        {
-            dispatch_mouse_move(&pending_window, pending_position);
+        if !core::ptr::eq(self.mouse_move_target.borrow().as_ptr(), Rc::as_ptr(window)) {
+            self.flush_pending_mouse_move();
+            let previous = self.mouse_move_target.replace(Rc::downgrade(window));
+            if let Some(previous) = previous.upgrade()
+                && !previous.is_ancestor_of(window)
+            {
+                // While a popup grabs the pointer, the platform sends no `PointerLeft`
+                // to the window the pointer moves away from.
+                // A move into a child popup keeps the hover, so that the menu entry
+                // of an open submenu stays highlighted.
+                previous.dispatch_internal_event(i_slint_core::input::BackendMouseEvent::Exit);
+            }
         }
+        self.pending_mouse_move.set(Some(position));
     }
 
     /// Dispatch the buffered mouse move event, if any.
     pub(crate) fn flush_pending_mouse_move(&self) {
-        if let Some((window, position)) = self.pending_mouse_move.take() {
-            dispatch_mouse_move(&window, position);
+        let Some(position) = self.pending_mouse_move.take() else { return };
+        let window = self.mouse_move_target.borrow().upgrade();
+        if let Some(window) = window {
+            window.dispatch_internal_event(i_slint_core::input::BackendMouseEvent::Moved {
+                position,
+                touch_finger_id: 0,
+            });
         }
     }
 
@@ -977,7 +985,6 @@ impl i_slint_core::platform::Platform for Backend {
                     attrs.clone(),
                     #[cfg(all(muda, target_os = "macos"))]
                     self.muda_enable_default_menu_bar_bar,
-                    Weak::default(),
                 )
                 .ok_or_else(|| format!("Winit backend failed to find a suitable renderer: {e}"))
             },
@@ -988,7 +995,6 @@ impl i_slint_core::platform::Platform for Backend {
                     attrs.clone(),
                     #[cfg(all(muda, target_os = "macos"))]
                     self.muda_enable_default_menu_bar_bar,
-                    Weak::new(),
                 ))
             },
         )?;
@@ -1381,10 +1387,10 @@ fn create_renderer(
                     | RequestedGraphicsAPI::Vulkan
                     | RequestedGraphicsAPI::Direct3D,
                 ) => {}
-                #[cfg(feature = "unstable-wgpu-30")]
-                Some(RequestedGraphicsAPI::WGPU30(..)) => {}
+                #[cfg(feature = "unstable-wgpu-31")]
+                Some(RequestedGraphicsAPI::WGPU31(..)) => {}
                 Some(_) => {
-                    return Err("The FemtoVG WGPU renderer supports only the Metal, Vulkan, Direct3D, or WGPU30 graphics API selection".into());
+                    return Err("The FemtoVG WGPU renderer supports only the Metal, Vulkan, Direct3D, or WGPU31 graphics API selection".into());
                 }
             }
             renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
@@ -1402,20 +1408,16 @@ fn create_renderer(
         #[cfg(enable_skia_wgpu)]
         (Some("skia-wgpu"), maybe_graphics_api) => match maybe_graphics_api {
             None => core::cfg_select! {
-                skia_wgpu_30 => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
-                }
-                _ => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
-                }
+                skia_wgpu_31 => renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data),
+                _ => renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data),
             },
             #[cfg(feature = "unstable-wgpu-30")]
             Some(RequestedGraphicsAPI::WGPU30(..)) => {
                 renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
             }
-            #[cfg(feature = "unstable-wgpu-29")]
-            Some(RequestedGraphicsAPI::WGPU29(..)) => {
-                renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
+            #[cfg(feature = "unstable-wgpu-31")]
+            Some(RequestedGraphicsAPI::WGPU31(..)) => {
+                renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
             }
             Some(_) => {
                 Err("Skia with WGPU doesn't support non-WGPU graphics API".to_string().into())
@@ -1453,31 +1455,31 @@ fn create_renderer(
                 Err(PlatformError::NoPlatform)
             }
         }
-        #[cfg(feature = "unstable-wgpu-29")]
-        (None, Some(RequestedGraphicsAPI::WGPU29(..))) => {
-            core::cfg_select! {
-                enable_skia_wgpu => {
-                    renderer::skia::WinitSkiaRenderer::new_wgpu_29_suspended(shared_data)
-                }
-                _ => {
-                    Err("unstable-wgpu-29 was enabled but no renderer was selected. Please select renderer-skia*".into())
-                }
-            }
-        }
         #[cfg(feature = "unstable-wgpu-30")]
         (None, Some(RequestedGraphicsAPI::WGPU30(..))) => {
             core::cfg_select! {
                 enable_skia_wgpu => {
                     renderer::skia::WinitSkiaRenderer::new_wgpu_30_suspended(shared_data)
                 }
-                all(enable_femtovg_renderer, feature = "renderer-femtovg-wgpu") => {
-                    renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
-                }
                 feature = "renderer-vello" => {
                     renderer::vello::WinitVelloRenderer::new_suspended(shared_data)
                 }
                 _ => {
-                    Err("unstable-wgpu-30 was enabled but no renderer was selected. Please select renderer-skia*, renderer-femtovg-wgpu, or renderer-vello".into())
+                    Err("unstable-wgpu-30 was enabled but no renderer supports it. Please select renderer-skia* or renderer-vello".into())
+                }
+            }
+        }
+        #[cfg(feature = "unstable-wgpu-31")]
+        (None, Some(RequestedGraphicsAPI::WGPU31(..))) => {
+            core::cfg_select! {
+                skia_wgpu_31 => {
+                    renderer::skia::WinitSkiaRenderer::new_wgpu_31_suspended(shared_data)
+                }
+                all(enable_femtovg_renderer, feature = "renderer-femtovg-wgpu") => {
+                    renderer::femtovg::WGPUFemtoVGRenderer::new_suspended(shared_data)
+                }
+                _ => {
+                    Err("unstable-wgpu-31 was enabled but no renderer supports it. Please select renderer-skia* or renderer-femtovg-wgpu".into())
                 }
             }
         }

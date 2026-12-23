@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # Build various demo binaries, c++ packages and documentation and publish them on the website
 name: Nightly snapshot
@@ -295,7 +295,7 @@ jobs:
                   path: editors/vscode/bin
             - name: Fix permissions
               run: chmod 755 editors/vscode/bin/* editors/vscode/bin/*.app/Contents/MacOS/*
-            - name: "Prepare meta-data files for nightly package"
+            - name: Prepare extension metadata
               env:
                   RELEASE_INPUT: ${{ github.event.inputs.mode == 'release' }}
               working-directory: editors/vscode
@@ -306,7 +306,9 @@ jobs:
                     echo "Missing strip marker in VS Code Extension README. Either add or fix this script."
                     exit 1
                   fi
-                  if [ "$RELEASE_INPUT" != "true" ]; then
+                  if [ "$RELEASE_INPUT" = "true" ]; then
+                    echo '{ "channel": "release" }' > ../../ai-plugins/mcp/slint-preview/channel.json
+                  else
                     ../../scripts/prepare_vscode_nightly.sh
                   fi
               shell: bash
@@ -408,10 +410,15 @@ jobs:
                 path: website
                 token: ${{ steps.app-token-website.outputs.token }}
                 persist-credentials: false
+            - uses: pnpm/action-setup@v6.1.1
+              with:
+                package_json_file: website/scripts/highlight/package.json
+            - name: Install the website's syntax highlighting dependencies
+              run: pnpm install --frozen-lockfile --dir website/scripts/highlight
             - name: Generate release-docs.html and 404.html
               run: |
                 mkdir -p website/output
-                cd website && go run generator/generator.go -skip-agreements
+                cd website && go run generator/generator.go -skip-legal
             - name: Copy release-docs.html and 404.html
               run: |
                 cp website/output/release-docs.html docs/index.html
@@ -605,6 +612,14 @@ jobs:
                 git commit --message "Update $NAME from $GITHUB_REPOSITORY" --message "Pull web demos and C++/Rust reference docs from commit $GITHUB_SHA ($GITHUB_REF)"
                 git push
 
+    publish_ai_plugins:
+        if: github.event.inputs.mode == 'full-nightly' || github.event.inputs.mode == 'release'
+        needs: [publish_artifacts]
+        uses: ./.github/workflows/publish_ai_plugins.yaml
+        with:
+            repository: ${{ github.event.inputs.mode == 'release' && 'ai-plugins' || 'ai-plugins-nightly' }}
+        secrets: inherit
+
     prepare_release:
         if: github.event.inputs.mode == 'full-nightly' || github.event.inputs.mode == 'release'
         needs: [cpp_package, slint-viewer-binary, slint-lsp-binary, build-figma-plugin, android]
@@ -749,6 +764,8 @@ jobs:
 
     verify_crates_io:
         runs-on: ubuntu-22.04
+        # We need to disable the cargo publish dry-run as long as we have git dependencies https://github.com/slint-ui/slint/issues/15471
+        if: false
         env:
             CARGO_PROFILE_DEV_DEBUG: 0
         steps:
@@ -759,6 +776,7 @@ jobs:
               with:
                   version: 6.5.1
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             - uses: ./.github/actions/setup-rust
             - name: Package and verify all crates (dry run)
               run: ./scripts/publish.sh --dry-run

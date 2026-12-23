@@ -1,10 +1,27 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import time
 from dataclasses import dataclass
 from difflib import unified_diff
 from pathlib import Path
+
+GOLDENS = Path(__file__).resolve().parents[1] / "goldens"
+FOLLOWING_ELEMENT = {
+    "Rectangle": b"root-text",
+    "Text": b"root-image",
+    "Image": b"NestedCard",
+}
+
+
+def deletion_golden(element_type: str) -> bytes:
+    expected = (GOLDENS / f"Main.delete-{element_type.lower()}.slint").read_bytes()
+    following = FOLLOWING_ELEMENT[element_type]
+    return expected.replace(
+        b"\n\n    " + following,
+        b"\n    \n\n    " + following,
+        1,
+    )
 
 
 def replace_once(source: bytes, old: bytes, new: bytes) -> bytes:

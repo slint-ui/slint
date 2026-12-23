@@ -1,12 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore CBDT frameless glyf qbrush qdrag qimage qpointf qreal qvariant qwidgetsize sbix svgz Nesw qsize qstring
+// cSpell: ignore CBDT frameless glyf qbrush qdrag qimage qpointf qvariant qwidgetsize sbix svgz Nesw qsize qstring
 
 use cpp::*;
 use i_slint_common::sharedfontique::HashedBlob;
 use i_slint_core::DataTransfer;
 use i_slint_core::cursor::{MouseCursorHandling, MouseCursorInner, scaled_hotspot};
+use i_slint_core::graphics::cache::{ImageCaches, LastDrawing, RendererImageCache};
 use i_slint_core::graphics::rendering_metrics_collector::{
     RenderingMetrics, RenderingMetricsCollector,
 };
@@ -479,7 +480,7 @@ cpp! {{
             case Qt::ImCurrentSelection: return ime_text.mid(qMin(ime_cursor, ime_anchor), qAbs(ime_cursor - ime_anchor));
             case Qt::ImAnchorPosition: return ime_anchor;
             case Qt::ImTextBeforeCursor: return ime_text.left(ime_cursor);
-            case Qt::ImTextAfterCursor: return ime_text.right(ime_cursor);
+            case Qt::ImTextAfterCursor: return ime_text.mid(ime_cursor);
             default: break;
             }
             return QWidget::inputMethodQuery(query);
@@ -490,13 +491,13 @@ cpp! {{
                 return;
             QString commit_string = event->commitString();
             QString preedit_string = event->preeditString();
-            int replacement_start = event->replacementStart();
             QStringView ime_text(this->ime_text);
-            replacement_start = replacement_start < 0 ?
-                -ime_text.mid(ime_cursor,-replacement_start).toUtf8().size() :
-                ime_text.mid(ime_cursor,replacement_start).toUtf8().size();
-            int replacement_length = qMax(0, event->replacementLength());
-            ime_text.mid(ime_cursor + replacement_start, replacement_length).toUtf8().size();
+            int utf16_start = qBound(0, ime_cursor + event->replacementStart(), int(ime_text.size()));
+            int utf16_length = qBound(0, event->replacementLength(), int(ime_text.size()) - utf16_start);
+            int replacement_start = utf16_start < ime_cursor ?
+                -ime_text.mid(utf16_start, ime_cursor - utf16_start).toUtf8().size() :
+                ime_text.mid(ime_cursor, utf16_start - ime_cursor).toUtf8().size();
+            int replacement_length = ime_text.mid(utf16_start, utf16_length).toUtf8().size();
             int preedit_cursor = -1;
             for (const QInputMethodEvent::Attribute &attribute: event->attributes()) {
                 if (attribute.type == QInputMethodEvent::Cursor) {
@@ -875,7 +876,7 @@ macro_rules! check_geometry {
 
 struct QtItemRenderer<'a> {
     painter: QPainterPtr,
-    cache: &'a ItemCache<qttypes::QPixmap>,
+    cache: &'a ItemCache<ItemPixmap>,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     window: &'a i_slint_core::api::Window,
     metrics: RenderingMetrics,
@@ -1073,7 +1074,7 @@ impl ItemRenderer for QtItemRenderer<'_> {
         item_rc: &ItemRc,
         _size: LogicalSize,
     ) {
-        let pixmap : qttypes::QPixmap = self.cache.get_or_update_cache_entry( item_rc, || {
+        let pixmap = self.cache.get_or_update_cache_entry( item_rc, || ItemPixmap::from({
                 let shadow_rect = check_geometry!(item_rc.geometry().size);
 
                 let source_size = qttypes::QSize {
@@ -1144,7 +1145,8 @@ impl ItemRenderer for QtItemRenderer<'_> {
                         return QPixmap::fromImage(*img);
                     }}
                 }
-            });
+            }));
+        let pixmap = qttypes::QPixmap::clone(&pixmap);
 
         let blur_radius = box_shadow.blur();
 
@@ -1409,6 +1411,7 @@ impl GlyphRenderer for QtItemRenderer<'_> {
         synthesis: &fontique::Synthesis,
         brush: Self::PlatformBrush,
         y_offset: sharedparley::PhysicalLength,
+        _baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = sharedparley::parley::layout::Glyph>,
     ) {
         let stroke = matches!(brush, GlyphBrush::Stroke(_));
@@ -1744,17 +1747,13 @@ impl FontCache {
         pixel_size: f32,
         synthesis: &fontique::Synthesis,
     ) -> Option<QRawFont> {
-        let variation_settings = synthesis.variation_settings();
-        if variation_settings.is_empty() {
+        let mut variation_settings = synthesis.variation_settings().peekable();
+        if variation_settings.peek().is_none() {
             return self.default_instance(font, pixel_size);
         }
         let family = self.ensure_registered(font)?;
         let (tags, values): (Vec<u32>, Vec<f32>) = variation_settings
-            .iter()
-            .map(|&(tag, value)| {
-                let bytes = tag.to_be_bytes();
-                (u32::from_be_bytes(bytes), value)
-            })
+            .map(|(tag, value)| (u32::from_be_bytes(tag.to_bytes()), value))
             .unzip();
         let raw_font = raw_font_with_variations(&family, pixel_size, &tags, &values);
         if raw_font.is_valid() { Some(raw_font) } else { self.font(font) }
@@ -1900,11 +1899,38 @@ fn shared_image_buffer_to_pixmap(buffer: &SharedImageBuffer) -> Option<qttypes::
     Some(pixmap)
 }
 
+/// What an item draws.
+type ItemPixmap = Rc<qttypes::QPixmap>;
+
+/// Returns the pixmap of `image`, rendered at `source_size` if it's an SVG,
+/// for what isn't drawn as an item of a window. It's shared through the thread's context.
 pub(crate) fn image_to_pixmap(
     image: &ImageInner,
     source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
 ) -> Option<qttypes::QPixmap> {
-    shared_image_buffer_to_pixmap(&image.render_to_buffer(source_size)?)
+    image_to_item_pixmap(image, source_size, ImageCaches::current())
+        .map(|item| qttypes::QPixmap::clone(&item))
+}
+
+/// Returns the pixmap of `image`, rendered at `source_size` if it's an SVG.
+/// The pixmap of an image with a cache key, other than an SVG, is shared through `caches`.
+fn image_to_item_pixmap(
+    image: &ImageInner,
+    source_size: Option<euclid::Size2D<u32, PhysicalPx>>,
+    caches: Rc<ImageCaches>,
+) -> Option<ItemPixmap> {
+    let cache = RendererImageCache::<ImageCacheKey, qttypes::QPixmap>::new(caches);
+    let svg_cache = cache.svg_cache();
+    let Some(key) = ImageCacheKey::new(image).filter(|_| !image.is_svg()) else {
+        let buffer = svg_cache.render_to_buffer(image, source_size)?;
+        return shared_image_buffer_to_pixmap(&buffer).map(Into::into);
+    };
+    cache.image(Some(key), || {
+        let buffer = svg_cache.render_to_premultiplied_buffer(image, None)?;
+        let pixmap = shared_image_buffer_to_pixmap(&buffer)?;
+        let size = pixmap.size();
+        Some((pixmap, size.width as usize * size.height as usize * 4))
+    })
 }
 
 /// Converts a Qt image to a Slint `SharedPixelBuffer<Rgba8Pixel>`, repacking each
@@ -1981,7 +2007,7 @@ impl QtItemRenderer<'_> {
             (1., 1.)
         };
 
-        let pixmap: qttypes::QPixmap = self.cache.get_or_update_cache_entry_unless(
+        let pixmap = self.cache.get_or_update_cache_entry_unless(
             item_rc,
             || {
                 let source = image.source();
@@ -2004,31 +2030,36 @@ impl QtItemRenderer<'_> {
                     None
                 };
 
-                image_to_pixmap(source, source_size).map_or_else(
-                    Default::default,
-                    |mut pixmap: qttypes::QPixmap| {
-                        let colorize = image.colorize();
-                        if !colorize.is_transparent() {
-                            let pixmap_size = pixmap.size();
-                            let brush: qttypes::QBrush = into_qbrush(
-                                colorize,
-                                pixmap_size.width.into(),
-                                pixmap_size.height.into(),
-                            );
-                            cpp!(unsafe [mut pixmap as "QPixmap", brush as "QBrush"] {
-                                QPainter p(&pixmap);
-                                p.setCompositionMode(QPainter::CompositionMode_SourceIn);
-                                p.fillRect(QRect(QPoint(), pixmap.size()), brush);
-                            });
-                        }
-                        pixmap
-                    },
+                image_to_item_pixmap(
+                    source,
+                    source_size,
+                    ImageCaches::of_window(WindowInner::from_pub(self.window)),
                 )
+                .map_or_else(Default::default, |item| {
+                    let colorize = image.colorize();
+                    if colorize.is_transparent() {
+                        item
+                    } else {
+                        let mut pixmap = qttypes::QPixmap::clone(&item);
+                        let pixmap_size = pixmap.size();
+                        let brush: qttypes::QBrush = into_qbrush(
+                            colorize,
+                            pixmap_size.width.into(),
+                            pixmap_size.height.into(),
+                        );
+                        cpp!(unsafe [mut pixmap as "QPixmap", brush as "QBrush"] {
+                            QPainter p(&pixmap);
+                            p.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                            p.fillRect(QRect(QPoint(), pixmap.size()), brush);
+                        });
+                        pixmap.into()
+                    }
+                })
             },
             // An SVG magnified more than when it was cached is rasterized again (#10903).
             // The pixmap holds `qt_ratio` pixels per rendered pixel.
-            |pixmap| {
-                let size = pixmap.size();
+            |item| {
+                let size = item.size();
                 is_svg
                     && i_slint_core::graphics::svg_needs_rasterizing_again(
                         IntSize::new(
@@ -2045,6 +2076,7 @@ impl QtItemRenderer<'_> {
             },
         );
 
+        let pixmap = qttypes::QPixmap::clone(&pixmap);
         let image_size = pixmap.size();
         let source_rect = source_rect
             .unwrap_or_else(|| euclid::rect(0, 0, image_size.width as _, image_size.height as _));
@@ -2197,7 +2229,7 @@ impl QtItemRenderer<'_> {
         item_rc: &ItemRc,
         layer_size_fn: &dyn Fn() -> LogicalSize,
     ) -> qttypes::QPixmap {
-        self.cache.get_or_update_cache_entry(item_rc,  || {
+        let layer = self.cache.get_or_update_cache_entry(item_rc,  || {
             let painter: &mut QPainterPtr = &mut self.painter;
             let dpr = cpp! { unsafe [painter as "QPainterPtr*"] -> f32 as "float" {
                 return (*painter)->paintEngine()->paintDevice()->devicePixelRatioF();
@@ -2212,7 +2244,7 @@ impl QtItemRenderer<'_> {
             // Skip rendering if the size is zero since QPainter fails to draw
             // on an empty QImage (and also to avoid wasting CPU cycles).
             if layer_size.width == 0 || layer_size.height == 0 {
-                return qttypes::QPixmap::default();
+                return Default::default();
             }
 
             let mut layer_image = qttypes::QImage::new(layer_size, qttypes::ImageFormat::ARGB32_Premultiplied);
@@ -2242,8 +2274,9 @@ impl QtItemRenderer<'_> {
             std::mem::swap(&mut self.painter, &mut layer_painter);
             drop(layer_painter);
 
-            qttypes::QPixmap::from(layer_image)
-        })
+            qttypes::QPixmap::from(layer_image).into()
+        });
+        qttypes::QPixmap::clone(&layer)
     }
 
     fn render_and_blend_layer(&mut self, alpha_tint: f32, item_rc: &ItemRc) -> RenderingResult {
@@ -2331,15 +2364,14 @@ pub struct QtWindow {
 
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
 
-    cache: ItemCache<qttypes::QPixmap>,
+    cache: ItemCache<ItemPixmap>,
+    image_cache_last_drawing: LastDrawing,
     text_layout_cache: sharedparley::TextLayoutCache,
 
     tree_structure_changed: RefCell<bool>,
 
     // Last icon image set on the window
     window_icon_cache_key: RefCell<Option<ImageCacheKey>>,
-
-    parent: Weak<QtWindow>,
 
     /// For a popup: the origin of the anchor rectangle, relative to the parent window,
     /// as last passed to `set_position`.
@@ -2362,7 +2394,7 @@ impl Drop for QtWindow {
 }
 
 impl QtWindow {
-    pub fn new(parent: Weak<QtWindow>) -> Rc<Self> {
+    pub fn new() -> Rc<Self> {
         let rc = Rc::new_cyclic(|self_weak| {
             let window_ptr = self_weak.clone().into_raw();
             let widget_ptr = cpp! {unsafe [window_ptr as "void*"] -> QWidgetPtr as "std::unique_ptr<QWidget, QWidgetDeleteLater>" {
@@ -2381,10 +2413,10 @@ impl QtWindow {
                 self_weak: self_weak.clone(),
                 rendering_metrics_collector: Default::default(),
                 cache: Default::default(),
+                image_cache_last_drawing: Default::default(),
                 text_layout_cache: Default::default(),
                 tree_structure_changed: RefCell::new(false),
                 window_icon_cache_key: Default::default(),
-                parent,
                 popup_anchor_position: Default::default(),
                 popup_anchor: Default::default(),
                 popup_requested_size: Default::default(),
@@ -2463,6 +2495,8 @@ impl QtWindow {
                 collector.measure_frame_rendered(&mut renderer, metrics);
             }
         });
+        ImageCaches::of_window(WindowInner::from_pub(&self.window))
+            .trim_after_drawing(self.window.size(), &self.image_cache_last_drawing);
 
         if self.window.has_active_animations() {
             self.request_redraw();
@@ -2774,6 +2808,13 @@ impl WindowAdapter for QtWindow {
                 bool wasVisible = widget_ptr->isVisible();
 
                 widget_ptr->hide();
+                // Hiding ends the relationship with the parent set by show_with_options().
+                // Clear it before counting the windows that are left, which counts transient windows.
+                if (widget_ptr->isWindow()) {
+                    if (auto window = widget_ptr->windowHandle()) {
+                        window->setTransientParent(nullptr);
+                    }
+                }
                 if (wasVisible) {
                     // Since we don't call close(), try to compute whether this was the last window and that
                     // we must end the application
@@ -2801,7 +2842,7 @@ impl WindowAdapter for QtWindow {
     }
 
     fn set_position(&self, position: i_slint_core::api::WindowPosition) {
-        if self.parent.upgrade().is_some() {
+        if WindowInner::from_pub(&self.window).is_popup() {
             let logical_position = match position {
                 i_slint_core::api::WindowPosition::Logical(logical) => logical,
                 i_slint_core::api::WindowPosition::Physical(physical) => {
@@ -2840,7 +2881,7 @@ impl WindowAdapter for QtWindow {
 
         self.resize_event(sz);
 
-        if self.parent.upgrade().is_some() {
+        if WindowInner::from_pub(&self.window).is_popup() {
             self.popup_requested_size
                 .set(Some(LogicalSize::new(logical_size.width as _, logical_size.height as _)));
             self.place_anchored_popup();
@@ -2939,8 +2980,13 @@ impl WindowAdapter for QtWindow {
                 widget_ptr->resize(size.expandedTo({1, 1}));
             }
 
+            // Changing the flags of a window hides it.
+            bool wasVisible = widget_ptr->isVisible();
             widget_ptr->setWindowFlag(Qt::FramelessWindowHint, no_frame);
             widget_ptr->setWindowFlag(Qt::WindowStaysOnTopHint, always_on_top);
+            if (wasVisible && !widget_ptr->isVisible()) {
+                widget_ptr->show();
+            }
 
                         {
                 // Depending on the request, we either set or clear the bits.
@@ -3061,10 +3107,6 @@ fn constraint_adjustment_to_xdg(
 }
 
 impl WindowAdapterInternal for QtWindow {
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        self.parent.clone().upgrade().map(|rc| rc as _)
-    }
-
     fn start_drag(&self, request: &DragRequest) -> bool {
         let widget_ptr = self.widget_ptr();
 
@@ -3190,7 +3232,7 @@ impl WindowAdapterInternal for QtWindow {
         &self,
         window_kind: WindowKind,
     ) -> Option<Rc<dyn WindowAdapter>> {
-        let child_window = QtWindow::new(self.self_weak.clone());
+        let child_window = QtWindow::new();
         let child_ptr = child_window.widget_ptr();
         let parent_ptr = self.widget_ptr();
 
@@ -3282,6 +3324,7 @@ impl WindowAdapterInternal for QtWindow {
         let props = match request {
             i_slint_core::window::InputMethodRequest::Enable(props) => {
                 cpp! {unsafe [widget_ptr as "QWidget*"] {
+                    QGuiApplication::inputMethod()->reset();
                     widget_ptr->setAttribute(Qt::WA_InputMethodEnabled, true);
                 }};
                 props
@@ -3344,6 +3387,27 @@ impl WindowAdapterInternal for QtWindow {
         }};
         Ok(())
     }
+
+    fn show_with_options(
+        &self,
+        options: &i_slint_core::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        let widget_ptr = self.widget_ptr();
+        if let Some(parent) = options.parent() {
+            let parent_widget_ptr = crate::QtWidgetAccessor::qt_widget_ptr(parent.window())
+                .ok_or(PlatformError::Unsupported)?;
+            // A transient parent keeps the widget a top-level window, with its own window flags
+            // and screen coordinates, unlike QWidget::setParent().
+            cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {
+                // winId() creates the native windows, and with them the QWindows.
+                widget_ptr->winId();
+                QWidget *parent = parent_widget_ptr->window();
+                parent->winId();
+                widget_ptr->windowHandle()->setTransientParent(parent->windowHandle());
+            });
+        }
+        self.set_visible(true)
+    }
 }
 
 impl i_slint_core::renderer::RendererSealed for QtWindow {
@@ -3355,11 +3419,10 @@ impl i_slint_core::renderer::RendererSealed for QtWindow {
         &self,
         component: ItemTreeRef,
         _items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
-    ) -> Result<(), i_slint_core::platform::PlatformError> {
+    ) {
         // Invalidate caches:
         self.cache.component_destroyed(component);
         self.text_layout_cache.component_destroyed(component);
-        Ok(())
     }
 
     fn set_window_adapter(&self, _window_adapter: &Rc<dyn WindowAdapter>) {

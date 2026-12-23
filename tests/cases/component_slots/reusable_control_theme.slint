@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import {
     BasicPalette, BasicPalettes, BasicTheme, BasicThemeProvider,
-    Button, ButtonStyles, CheckBox, Switch, Slider, ComboBox, LineEdit,
-} from "../../../tools/editor/controls/src/basic.slint";
+    Button, ButtonStyles, Switch, Slider, ComboBox, LineEdit,
+} from "../../../tools/headless/basic.slint";
 export { BasicPalettes, BasicTheme }
 
 global AppTheme {
@@ -50,7 +50,6 @@ export component TestCase inherits Window {
         && BasicTheme.danger == AppTheme.palette.danger
         && ((root.enabled && primary.background-color == AppTheme.palette.accent)
             || (!root.enabled && primary.background-color == AppTheme.palette.disabled-background))
-        && checkbox.style.checked.rest.indicator-color == AppTheme.palette.accent
         && switch.style.checked.rest.track-color == AppTheme.palette.accent
         && slider.style.rest.handle-color == AppTheme.palette.accent
         && combo.style.popup.highlighted.background-color == AppTheme.palette.accent
@@ -63,7 +62,6 @@ export component TestCase inherits Window {
 
     VerticalLayout {
         primary := Button { text: "Primary"; style: ButtonStyles.primary; enabled: root.enabled; }
-        checkbox := CheckBox { text: "Checkbox"; checked: true; }
         switch := Switch { text: "Switch"; checked: true; }
         slider := Slider { value: 50; }
         combo := ComboBox { accessible-label: "Notebook"; model: ["One", "Two"]; }
@@ -131,8 +129,8 @@ let combo = slint_testing::ElementHandle::find_by_accessible_label(&instance, "N
 combo.invoke_accessible_expand_action();
 let popup = {
     let window = WindowInner::from_pub(instance.window());
-    assert_eq!(window.active_popups().len(), 1);
-    let popup = window.active_popups()[0].component.clone();
+    assert_eq!(window.sub_windows().len(), 1);
+    let popup = window.sub_windows()[0].component.clone();
     popup
 };
 let popup_root = ItemRc::new_root(popup);

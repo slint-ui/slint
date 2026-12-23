@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell:ignore punct
 
@@ -514,7 +514,7 @@ fn expand(
 
     //println!("{syntax_node:#?}");
     let (root_component, mut diag, loader) =
-        spin_on::spin_on(compile_syntax_node(syntax_node, diag, compiler_config));
+        i_slint_compiler::poll_ready(compile_syntax_node(syntax_node, diag, compiler_config));
     diag.remove_infos();
     //println!("{tree:#?}");
     if diag.has_errors() {

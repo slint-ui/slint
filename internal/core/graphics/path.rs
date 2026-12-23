@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*!
 This module contains path related types and functions for the run-time library.
@@ -119,7 +119,7 @@ pub struct PathQuadraticTo {
     pub control_y: f32,
 }
 
-#[repr(C)]
+#[repr(C, u8)]
 #[derive(Clone, Debug, PartialEq, derive_more::From)]
 /// PathElement describes a single element on a path, such as move-to, line-to, etc.
 pub enum PathElement {
@@ -342,7 +342,7 @@ impl FittedPath {
     }
 }
 
-#[repr(C)]
+#[repr(C, u8)]
 #[derive(Clone, Debug, PartialEq)]
 /// PathData represents a path described by either high-level elements or low-level
 /// events and coordinates.

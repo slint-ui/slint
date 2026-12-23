@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Integration tests for the classification and search portions of the
 // cross-language rename pipeline:
@@ -90,7 +90,7 @@ fn setup(
         ..Default::default()
     };
     let mut cache = editor_preview::DocumentCache::new(config);
-    spin_on::spin_on(cache.preload_builtins());
+    i_slint_compiler::poll_ready(cache.preload_builtins());
 
     // Write each slint file and load it into the cache.
     let mut main_url: Option<Url> = None;
@@ -102,7 +102,13 @@ fn setup(
         std::fs::write(&full, contents).unwrap();
         let url = Url::from_file_path(&full).unwrap();
         let mut diag = BuildDiagnostics::default();
-        spin_on::spin_on(cache.load_url(&url, Some(1), contents.to_string(), &mut diag)).unwrap();
+        i_slint_compiler::poll_ready(cache.load_url(
+            &url,
+            Some(1),
+            contents.to_string(),
+            &mut diag,
+        ))
+        .unwrap();
         assert!(
             !diag.has_errors(),
             "slint diagnostics in {rel_path}: {:?}",

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore tmax tmin
 //! The implementation details behind the Flickable
@@ -135,6 +135,7 @@ pub struct Flickable {
 impl Item for Flickable {
     fn init(self: Pin<&Self>, self_rc: &ItemRc) {
         self.data.in_bound_change_handler.init_delayed(
+            self_rc.slint_context().change_handler_queue(),
             self_rc.downgrade(),
             // Binding that returns if the Flickable is out of bounds:
             |self_weak| {
@@ -687,6 +688,7 @@ impl FlickableDataInner {
         mut delta: LogicalVector,
         position: LogicalPoint,
         phase: TouchPhase,
+        event_time: Instant,
         flick_rc: &ItemRc,
     ) -> InputEventResult {
         let content_x = (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick);
@@ -738,7 +740,7 @@ impl FlickableDataInner {
         let mut flicked = false;
         match phase {
             TouchPhase::Cancelled => {
-                self.track_delta(crate::animations::current_tick(), delta);
+                self.track_delta(event_time, delta);
                 flicked =
                     self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
             }
@@ -757,7 +759,7 @@ impl FlickableDataInner {
                         delta.y = Self::subtract_distance_threshold(delta.y);
                     }
 
-                    self.track_delta(crate::animations::current_tick(), delta);
+                    self.track_delta(event_time, delta);
                     // Touchpad case with different phases
                     flicked =
                         self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
@@ -805,7 +807,7 @@ impl FlickableDataInner {
                 let moved =
                     self.capture_events.is_some_and(|capture| capture == CaptureEvents::WheelMove);
                 if moved {
-                    self.animate(flick, flick_rc, crate::animations::current_tick());
+                    self.animate(flick, flick_rc, event_time);
                 }
                 self.capture_events = None;
                 if !moved {
@@ -1025,7 +1027,19 @@ impl FlickableDataInner {
         )
     }
 
+    /// Moves the content on one axis to the nearest edge at once.
+    fn put_back_in_bounds(flick: Pin<&Flickable>, dimension: Dimension, geo: &LogicalRect) {
+        let current = LogicalPoint::from_lengths(flick.content_x(), flick.content_y());
+        let in_bounds = ensure_in_bound(flick, current, geo, false, false);
+        flick.content(dimension).set(match dimension {
+            Dimension::X => in_bounds.x_length(),
+            Dimension::Y => in_bounds.y_length(),
+        });
+    }
+
     /// Springs the content back on one axis and adds the simulation to the running ones.
+    /// With reduced motion the spring animation will be skipped and the content x/y properties
+    /// are set to be within the bounds
     fn start_spring_back(
         &mut self,
         flick: Pin<&Flickable>,
@@ -1034,12 +1048,7 @@ impl FlickableDataInner {
         geo: &LogicalRect,
     ) {
         if Flickable::reduced_motion(flick_rc) {
-            let current = LogicalPoint::from_lengths(flick.content_x(), flick.content_y());
-            let in_bounds = ensure_in_bound(flick, current, geo, false, false);
-            flick.content(dimension).set(match dimension {
-                Dimension::X => in_bounds.x_length(),
-                Dimension::Y => in_bounds.y_length(),
-            });
+            Self::put_back_in_bounds(flick, dimension, geo);
             return;
         }
         let simulation = Self::spring_back(flick, flick_rc, dimension, geo, 0.);
@@ -1057,17 +1066,14 @@ impl FlickableDataInner {
 
     /// `release_time` is when the pointer was released, on the clock of the tracked samples.
     fn animate(&mut self, flick: Pin<&Flickable>, flick_rc: &ItemRc, release_time: Instant) {
-        if self.capture_events.is_some() && Flickable::reduced_motion(flick_rc) {
-            let released_at = LogicalPoint::from_lengths(flick.content_x(), flick.content_y());
-            let target = self.scroll_to(flick, flick_rc, -released_at, ScrollBehavior::Instant);
-            self.pending_flicked |= target != released_at.to_vector();
-        } else if self.capture_events.is_some() {
+        if self.capture_events.is_some() {
             let geo = Flickable::geometry_without_virtual_keyboard(flick_rc);
             let (inside_bounds_x, inside_bounds_y) = inside_bounds(
                 flick,
                 LogicalPoint::new(flick.content_x().get(), flick.content_y().get()),
                 &geo,
             );
+            let reduced_motion = Flickable::reduced_motion(flick_rc);
             let estimated_velocity =
                 self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity);
 
@@ -1076,6 +1082,10 @@ impl FlickableDataInner {
                                       velocity: Option<f32>,
                                       inside_bounds: bool| {
                 if !inside_bounds {
+                    if reduced_motion {
+                        Self::put_back_in_bounds(flick, dimension, &geo);
+                        return None;
+                    }
                     return Some(Self::spring_back(
                         flick,
                         flick_rc,
@@ -1124,7 +1134,10 @@ impl FlickableDataInner {
             let y_simulation =
                 release_simulation(Dimension::Y, estimated_velocity.map(|v| v.y), inside_bounds_y);
 
-            if x_simulation.is_some() || y_simulation.is_some() {
+            if x_simulation.is_some()
+                || y_simulation.is_some()
+                || (reduced_motion && !(inside_bounds_x && inside_bounds_y))
+            {
                 self.pending_flicked = true;
             }
 
@@ -1304,7 +1317,7 @@ impl FlickableData {
                     InputEventFilterResult::ForwardEvent
                 }
             }
-            MouseEvent::Wheel { position, delta_x, delta_y, phase } => {
+            MouseEvent::Wheel { position, delta_x, delta_y, phase, .. } => {
                 match phase {
                     TouchPhase::Cancelled => {
                         // Qt sends the Cancelled Phase
@@ -1345,13 +1358,17 @@ impl FlickableData {
                             }
                         }
                     }
-                    TouchPhase::Ended => {
-                        if inner.capture_events.is_some() {
-                            InputEventFilterResult::Intercept
-                        } else {
+                    TouchPhase::Ended => match inner.capture_events {
+                        // A gesture that never moved, such as fingers resting on a trackpad,
+                        // must reach the Flickables inside so that they release their capture too.
+                        Some(CaptureEvents::WheelStart) => {
+                            inner.capture_events = None;
+                            inner.move_within_limits_if_outside(flick, flick_rc);
                             InputEventFilterResult::ForwardEvent
                         }
-                    }
+                        Some(_) => InputEventFilterResult::Intercept,
+                        None => InputEventFilterResult::ForwardEvent,
+                    },
                 }
             }
             // Not the left button
@@ -1503,9 +1520,10 @@ impl FlickableData {
                     InputEventResult::EventIgnored
                 }
             }
-            MouseEvent::Wheel { delta_x, delta_y, position, phase } => {
+            MouseEvent::Wheel { delta_x, delta_y, position, phase, event_time } => {
                 let delta = Self::scroll_delta(window_adapter, *delta_x, *delta_y);
-                inner.process_wheel_event(flick, delta, *position, *phase, flick_rc)
+                let event_time = event_time.unwrap_or_else(crate::animations::current_tick);
+                inner.process_wheel_event(flick, delta, *position, *phase, event_time, flick_rc)
             }
             MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. } => {
                 InputEventResult::EventIgnored

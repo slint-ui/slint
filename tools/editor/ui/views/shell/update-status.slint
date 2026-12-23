@@ -1,0 +1,192 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Style, Colors, Metrics, Typography } from "../../style.slint";
+import { Api, UpdateState } from "../../api.slint";
+import { Icons } from "../../icons/index.slint";
+import { EditorTooltip } from "../../components/index.slint";
+
+export global UpdateStatus {
+    public pure function has-news() -> bool {
+        return Api.update-state == UpdateState.Available
+            || Api.update-state == UpdateState.Downloading
+            || Api.update-state == UpdateState.ReadyToInstall
+            || Api.update-state == UpdateState.Installing
+            || Api.update-state == UpdateState.RestartRequired
+            || Api.update-state == UpdateState.Error;
+    }
+
+    public pure function clickable() -> bool {
+        return root.has-news();
+    }
+
+    public pure function label() -> string {
+        if Api.update-state == UpdateState.Available {
+            return @tr("Install update");
+        }
+        if Api.update-state == UpdateState.Downloading {
+            return @tr("Downloading");
+        }
+        if Api.update-state == UpdateState.ReadyToInstall {
+            return @tr("Update ready");
+        }
+        if Api.update-state == UpdateState.Installing {
+            return @tr("Installing");
+        }
+        if Api.update-state == UpdateState.RestartRequired {
+            return @tr("Restart to update");
+        }
+        if Api.update-state == UpdateState.Error {
+            return @tr("Update failed");
+        }
+        return "";
+    }
+
+    public pure function percent(progress: float) -> string {
+        return @tr("{}%", Math.round(progress * 100));
+    }
+
+    public pure function shows-progress() -> bool {
+        return Api.update-state == UpdateState.Downloading && Api.update-progress-reported;
+    }
+
+    public pure function tone() -> color {
+        return Api.update-state == UpdateState.Error ? Colors.danger : Colors.accent;
+    }
+
+    public pure function icon() -> image {
+        if Api.update-state == UpdateState.RestartRequired {
+            return Icons.rotate-cw;
+        }
+        if Api.update-state == UpdateState.Error {
+            return Icons.triangle-alert;
+        }
+        return Icons.circle-arrow-down;
+    }
+}
+
+component ProgressRing inherits Rectangle {
+    in property <float> progress;
+    in property <color> tone;
+    private property <float> clamped: clamp(root.progress, 0.001, 0.999);
+    private property <angle> sweep: root.clamped * 360deg;
+
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tone.with-alpha(0.3);
+        stroke-width: 2.5px;
+        commands: "M 12 2 A 10 10 0 1 1 11.99 2";
+    }
+
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.tone;
+        stroke-width: 2.5px;
+        commands: "M 12 2 A 10 10 0 \{root.clamped > 0.5 ? 1 : 0} 1 \{12 + 10 * sin(root.sweep)} \{12 - 10 * cos(root.sweep)}";
+    }
+}
+
+component UpdateStatusPill inherits Rectangle {
+    private property <length> inset: Metrics.space-regular;
+    private property <length> gap: Metrics.space-small;
+
+    width: row.preferred-width;
+    height: Style.shell.status-pill-height;
+    border-radius: self.height / 2;
+    background: UpdateStatus.tone().with-alpha(touch.has-hover ? 0.24 : 0.14);
+    accessible-role: button;
+    accessible-label: UpdateStatus.label();
+    accessible-value: UpdateStatus.shows-progress() ? UpdateStatus.percent(Api.update-download-progress) : "";
+    accessible-description: Api.update-state == UpdateState.Error ? Api.update-error : "";
+    accessible-enabled: touch.enabled;
+    accessible-action-default => {
+        if touch.enabled {
+            touch.clicked();
+        }
+    }
+
+    percent-slot := Text {
+        visible: false;
+        text: UpdateStatus.percent(1.0);
+        font-size: Typography.caption.size;
+        font-weight: FontWeight.medium;
+    }
+
+    row := HorizontalLayout {
+        padding-left: root.inset;
+        padding-right: root.inset;
+        spacing: root.gap;
+        alignment: center;
+        cross-axis-alignment: center;
+
+        if UpdateStatus.shows-progress(): ProgressRing {
+            width: Metrics.icon-small;
+            height: Metrics.icon-small;
+            progress: Api.update-download-progress;
+            tone: UpdateStatus.tone();
+        }
+
+        if !UpdateStatus.shows-progress(): Image {
+            width: Metrics.icon-small;
+            height: Metrics.icon-small;
+            source: UpdateStatus.icon();
+            colorize: UpdateStatus.tone();
+        }
+
+        Text {
+            text: UpdateStatus.label();
+            color: UpdateStatus.tone();
+            font-size: Typography.caption.size;
+            font-weight: FontWeight.medium;
+            vertical-alignment: center;
+        }
+
+        if UpdateStatus.shows-progress(): Text {
+            width: percent-slot.preferred-width;
+            text: UpdateStatus.percent(Api.update-download-progress);
+            color: UpdateStatus.tone();
+            font-size: Typography.caption.size;
+            font-weight: FontWeight.medium;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        EditorTooltip {
+            hovered: touch.has-hover && Api.update-state == UpdateState.Error && Api.update-error != "";
+            text: UpdateStatus.label();
+            detail: Api.update-error;
+        }
+        enabled: UpdateStatus.clickable();
+        mouse-cursor: pointer;
+        clicked => {
+            Api.check-for-update();
+        }
+    }
+}
+
+export component UpdateStatusBar inherits Rectangle {
+    height: Style.shell.status-bar-height;
+    background: Colors.surface;
+
+    Rectangle {
+        y: 0px;
+        height: Metrics.border-width;
+        background: Colors.border;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        cross-axis-alignment: center;
+        padding-right: Metrics.space-medium;
+
+        // Only the pill is the button. The bar runs the width of the window,
+        // so a TouchArea filling it would make the whole bottom edge mean
+        // "install an update" - and the portal remembers its consent, so after
+        // the first yes there is no dialog left to catch a stray click.
+        UpdateStatusPill { }
+    }
+}

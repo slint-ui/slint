@@ -1,0 +1,538 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { ListView } from "std-widgets.slint";
+import { Style, Colors, Metrics, Typography, TreeStyle } from "../../../style.slint";
+import { FileTreeIcons, Icons, DiagnosticBadge } from "../../../icons/index.slint";
+import { Api, FileTreeFolderRole, FileTreeNode, FileTreeNodeKind } from "../../../api.slint";
+import { Project } from "../../../project.slint";
+import { Diagnostics, FileDiagnosticSummary } from "../../../diagnostics.slint";
+import { EditorInput, EditorTooltip, ErrorNotice, EditorScrollIndicators, MutedLabel } from "../../../components/index.slint";
+
+component FileTreeRow inherits Rectangle {
+    in property <TreeStyle> style: Style.tree;
+    in property <FileTreeNode> node;
+    in property <int> max-gutter-columns: 8;
+    in property <bool> tree-has-hover: false;
+    in property <int> row-index;
+    in property <bool> keyboard-focused;
+    in property <bool> editing: false;
+    in property <length> rename-right-extension;
+    in-out property <string> rename-name;
+    in property <string> rename-error;
+
+    property <bool> folder: node.kind == FileTreeNodeKind.folder;
+    property <bool> asset: node.kind == FileTreeNodeKind.image || node.kind == FileTreeNodeKind.font;
+    property <length> row-height: root.asset ? root.style.asset-row-height : root.style.row.height;
+    property <length> icon-size: root.asset ? root.style.thumbnail-size : root.style.row.icon-size;
+    pure function icon() -> image {
+        if root.node.folder-role == FileTreeFolderRole.components {
+            return root.node.is-expanded ? FileTreeIcons.components-directory-open : FileTreeIcons.components-directory;
+        }
+        if root.node.folder-role == FileTreeFolderRole.views {
+            return root.node.is-expanded ? FileTreeIcons.views-directory-open : FileTreeIcons.views-directory;
+        }
+        if root.folder {
+            return root.node.is-expanded ? FileTreeIcons.directory-open : FileTreeIcons.directory;
+        }
+        return FileTreeIcons.file-code;
+    }
+
+    pure function icon-color() -> color {
+        if root.node.folder-role == FileTreeFolderRole.components {
+            return root.style.row.components-directory-icon;
+        }
+        if root.node.folder-role == FileTreeFolderRole.views {
+            return root.style.row.views-directory-icon;
+        }
+        return root.folder ? root.style.row.directory-icon : root.style.row.muted;
+    }
+
+    property <int> level-safe: max(1, node.indent-level + 1);
+    property <int> gutter-segments: max(0, level-safe - 1);
+    property <bool> row-has-hover: touch.has-hover;
+    property <int> selected-guide-index: node.show-selected-guide ? root.level-safe - 2 : -1;
+    property <color> selected-guide-color: root.style.selected-guide;
+    property <color> guide-color: root.style.file-guide;
+    private property <length> rename-inset: root.style.row.padding-inline
+        + root.gutter-segments * root.style.row.toggle-width
+        + root.style.row.hit-size
+        + root.icon-size
+        + root.style.row.gap;
+    private property <FileDiagnosticSummary> diagnostic-summary: Diagnostics.file-diagnostics(node.path);
+    private property <string> diagnostic-description: diagnostic-summary.error-count == 0 && diagnostic-summary.warning-count == 0 ? "" : "\{diagnostic-summary.error-count} errors, \{diagnostic-summary.warning-count} warnings in the active preview";
+
+    callback row-hover-changed(string, bool);
+    callback row-focus-requested(string);
+    callback row-activated(FileTreeNode);
+    callback rename-started(FileTreeNode);
+    callback rename-finished();
+    callback rename-submitted();
+
+    height: root.row-height + (rename-error == "" ? 0px : rename-notice.height + 2 * Metrics.space-compact);
+    horizontal-stretch: 1;
+    border-radius: root.style.row.radius;
+    background: node.is-selected
+        ? root.style.row.selected-background : touch.has-hover ? root.style.row.hover-background : transparent;
+    border-width: root.keyboard-focused ? Metrics.focus-width : 0px;
+    border-color: Colors.focus;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.node.path;
+    accessible-item-index: root.row-index;
+    accessible-description: root.diagnostic-description;
+    accessible-item-selectable: !root.folder;
+    accessible-item-selected: root.node.is-selected;
+    accessible-expanded: root.folder && root.node.is-expanded;
+    accessible-action-default => { root.row-activated(root.node); }
+    accessible-action-expand => {
+        if root.folder {
+            Api.file-tree-toggle(root.node.path);
+        }
+    }
+
+    changed row-has-hover => {
+        root.row-hover-changed(root.node.path, root.row-has-hover);
+    }
+
+    function open-in-file-manager-name() -> string {
+        if (Platform.os == OperatingSystemType.macos) {
+            return @tr("Reveal in Finder");
+        }
+        if (Platform.os == OperatingSystemType.windows) {
+            return @tr("Reveal in File Explorer");
+        }
+        return @tr("Open Containing Folder");
+    }
+
+    Rectangle {
+        y: 0px;
+        height: root.row-height;
+
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            padding-left: root.style.row.padding-inline;
+            padding-right: root.style.row.padding-inline;
+
+            if root.gutter-segments > 0: HorizontalLayout {
+                horizontal-stretch: 0;
+                alignment: start;
+
+                for slot[index] in root.max-gutter-columns: Rectangle {
+                    width: index < root.gutter-segments ? root.style.row.toggle-width : 0px;
+                    height: root.row-height;
+
+                    if index < root.gutter-segments && (root.tree-has-hover || index == root.selected-guide-index): Rectangle {
+                        property <bool> active-folder-guide: index == root.selected-guide-index;
+                        x: (parent.width - root.style.guide-width) / 2;
+                        width: root.style.guide-width;
+                        height: root.row-height;
+                        background: active-folder-guide ? root.selected-guide-color : root.guide-color;
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 0;
+                width: root.style.row.hit-size;
+                height: root.row-height;
+
+                Image {
+                    visible: root.folder;
+                    width: Metrics.icon-small;
+                    height: Metrics.icon-small;
+                    x: 0px;
+                    y: (parent.height - self.height) / 2;
+                    source: root.node.is-expanded ? Icons.chevron-down : Icons.chevron-right;
+                    colorize: root.style.row.muted;
+                }
+            }
+
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: root.style.row.gap;
+                cross-axis-alignment: center;
+                padding-right: root.style.row.padding-inline;
+                min-height: root.row-height;
+
+                Rectangle {
+                    horizontal-stretch: 0;
+                    width: root.icon-size;
+                    height: root.icon-size;
+                    if !root.asset: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.icon();
+                        colorize: root.icon-color();
+                    }
+                    if root.asset: Rectangle {
+                        border-radius: Metrics.radius-small;
+                        border-width: Metrics.border-width;
+                        border-color: root.style.thumbnail-border;
+                        background: root.style.thumbnail-background;
+                        clip: true;
+
+                        if root.node.kind == FileTreeNodeKind.image: Image {
+                            x: Metrics.space-tight;
+                            y: Metrics.space-tight;
+                            width: parent.width - 2 * self.x;
+                            height: parent.height - 2 * self.y;
+                            source: root.node.thumbnail.width > 0 ? root.node.thumbnail : Icons.image;
+                            colorize: root.node.thumbnail.width > 0 ? transparent : root.style.row.muted;
+                            image-fit: contain;
+                        }
+                        if root.node.kind == FileTreeNodeKind.font: Text {
+                            text: "Aa";
+                            color: root.style.row.foreground;
+                            font-size: Typography.action.size;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.diagnostic-summary.error-count > 0 || root.diagnostic-summary.warning-count > 0: DiagnosticBadge {
+                        x: parent.width - self.width + 2px;
+                        y: parent.height - self.height + 2px;
+                        width: 11px;
+                        height: 11px;
+                        background: root.style.row.selected-background;
+                        foreground: root.diagnostic-summary.error-count > 0 ? Colors.danger : Colors.warning;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: root.row-height;
+
+                    Text {
+                        visible: !root.editing;
+                        width: parent.width;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        text: root.node.label;
+                        color: root.style.row.foreground;
+                        font-size: root.style.row.font-size;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        if root.editing: input := EditorInput {
+            x: root.rename-inset;
+            y: (root.row-height - Style.field.height) / 2;
+            width: root.width + root.rename-right-extension - self.x;
+            value: root.rename-name;
+            select-all-on-focus: false;
+            accessible-name: @tr("Rename {}", root.node.label);
+            init => {
+                self.focus-input();
+                self.select-range(0, root.node.rename-selection-end);
+            }
+            edit-input(value) => { root.rename-name = value; }
+            accepted(value) => { self.edit-input(value); return true; }
+            focus-lost => { if root.editing { root.rename-submitted(); } }
+            keyboard(event) => {
+                if event.text == Key.Return {
+                    root.rename-submitted();
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    root.rename-finished();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+
+    rename-notice := ErrorNotice {
+        visible: root.rename-error != "";
+        x: root.rename-inset;
+        y: root.row-height + Metrics.space-compact;
+        width: max(0px, root.width + root.rename-right-extension - self.x);
+        text: root.rename-error;
+    }
+
+    context-menu := ContextMenuArea {
+        enabled: false;
+
+        Menu {
+            MenuItem {
+                title: @tr("Rename");
+                enabled: !root.folder;
+                activated => {
+                    root.row-focus-requested(root.node.path);
+                    root.rename-started(root.node);
+                }
+            }
+            MenuItem {
+                title: @tr("Delete…");
+                activated => { Project.delete-target = root.node; }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("Copy Path");
+                activated => { Api.copy-file-path(root.node.path); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: @tr("Open in VS Code");
+                enabled: root.node.kind == FileTreeNodeKind.file;
+                activated => { Api.open-file(root.node.path); }
+            }
+            MenuItem {
+                title: open-in-file-manager-name();
+                activated => { Api.open-file-manager(root.node.path); }
+            }
+        }
+
+        touch := TouchArea {
+            enabled: !root.editing;
+            clicked => { root.row-activated(root.node); }
+            pointer-event(event) => {
+                if !root.folder && event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                    root.row-focus-requested(root.node.path);
+                    context-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                }
+            }
+        }
+    }
+    EditorTooltip {
+        hovered: touch.has-hover;
+        text: root.diagnostic-description;
+    }
+}
+
+export component FileTreeView inherits FocusScope {
+    in property <TreeStyle> style: Style.tree;
+    in property <length> rename-right-extension;
+    in property <[FileTreeNode]> rows;
+    in property <string> empty-text;
+    private property <string> hovered-row-key: "";
+    private property <string> focused-row-key: "";
+    private property <string> selected-project-file: Project.selected-project-file;
+    private property <int> selected-row-index: root.rows.find-index((row) => row.is-selected);
+    private property <int> focused-row-index: {
+        if root.rows.length == 0 { return -1; }
+        let index = root.focused-row-key == "" ? -1 : root.rows.find-index((row) => row.path == root.focused-row-key);
+        return index >= 0 ? index : max(0, root.selected-row-index);
+    }
+    private property <bool> has-focused-row: root.has-focus && root.focused-row-index >= 0;
+    private property <bool> keyboard-focus;
+    private property <string> editing-row-key: "";
+    private property <string> rename-name: "";
+    private property <string> rename-error: "";
+    private property <bool> tree-has-hover: hovered-row-key != "";
+    horizontal-stretch: 1;
+    focus-on-click: false;
+    accessible-role: AccessibleRole.tree;
+    accessible-delegate-focus: root.focused-row-index;
+    accessible-item-count: root.rows.length;
+
+    changed selected-project-file => {
+        root.focused-row-key = "";
+        if root.has-focus && root.keyboard-focus && root.focused-row-index >= 0 {
+            tree.ensure-row-visible(root.focused-row-index, ScrollBehavior.instant);
+        }
+    }
+
+    focus-changed-event(reason) => {
+        root.keyboard-focus = root.has-focus && reason == FocusReason.tab-navigation;
+        if root.keyboard-focus && root.focused-row-index >= 0 {
+            tree.ensure-row-visible(root.focused-row-index, ScrollBehavior.instant);
+        }
+    }
+
+    for binding in [
+        { shortcut: @keys(Shift? + UpArrow), delta: -1 },
+        { shortcut: @keys(Shift? + DownArrow), delta: 1 },
+    ]: KeyBinding {
+        keys: binding.shortcut;
+        enabled: root.has-focused-row;
+        activated => root.move-focus(root.focused-row-index + binding.delta);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Home);
+        enabled: root.has-focused-row;
+        activated => root.move-focus(0);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + End);
+        enabled: root.has-focused-row;
+        activated => root.move-focus(root.rows.length - 1);
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + RightArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-right();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + LeftArrow);
+        enabled: root.has-focused-row;
+        activated => root.navigate-left();
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + F2);
+        enabled: root.has-focused-row && Platform.os != OperatingSystemType.macos
+            && root.rows[root.focused-row-index].kind != FileTreeNodeKind.folder;
+        activated => {
+            root.begin-rename(root.rows[root.focused-row-index]);
+            root.keyboard-focus = true;
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Return);
+        enabled: root.has-focused-row;
+        activated => {
+            let node = root.rows[root.focused-row-index];
+            if Platform.os == OperatingSystemType.macos && node.kind != FileTreeNodeKind.folder {
+                root.begin-rename(node);
+            } else {
+                root.activate(node);
+            }
+            root.keyboard-focus = true;
+        }
+    }
+
+    KeyBinding {
+        keys: @keys(Shift? + Space);
+        enabled: root.has-focused-row;
+        activated => {
+            root.activate(root.rows[root.focused-row-index]);
+            root.keyboard-focus = true;
+        }
+    }
+
+    tree := ListView {
+        width: parent.width;
+        height: parent.height;
+        accessible-role: AccessibleRole.none;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        for row[i] in root.rows: FileTreeRow {
+            style: root.style;
+            width: tree.visible-width - root.rename-right-extension;
+            node: row;
+            tree-has-hover: root.tree-has-hover;
+            row-index: i;
+            keyboard-focused: root.has-focus && root.keyboard-focus && i == root.focused-row-index;
+            editing: row.path == root.editing-row-key;
+            rename-right-extension: root.rename-right-extension;
+            rename-name <=> root.rename-name;
+            rename-error: row.path == root.editing-row-key ? root.rename-error : "";
+            row-hover-changed(path, has-hover) => { root.update-hovered-row(path, has-hover); }
+            row-focus-requested(path) => { root.focus-file(path); }
+            row-activated(node) => {
+                root.focus-file(node.path);
+                root.activate(node);
+            }
+            rename-started(node) => { root.begin-rename(node); }
+            rename-finished => {
+                root.rename-error = "";
+                root.editing-row-key = "";
+                root.focus();
+            }
+            rename-submitted => { root.submit-rename(); }
+        }
+    }
+
+    if root.rows.length == 0: MutedLabel {
+        x: root.style.row.padding-inline;
+        y: Metrics.space-medium;
+        width: parent.width - 2 * self.x;
+        text: root.empty-text;
+        wrap: word-wrap;
+    }
+
+    scroll-indicators := EditorScrollIndicators {
+        content-width: tree.content-width;
+        content-height: tree.content-height;
+        visible-width: tree.visible-width;
+        visible-height: tree.visible-height;
+        content-x <=> tree.content-x;
+        content-y <=> tree.content-y;
+        scrolled => { tree.scrolled(); }
+    }
+
+    function move-focus(index: int) {
+        let target = clamp(index, 0, root.rows.length - 1);
+        root.focused-row-key = root.rows[target].path;
+        tree.ensure-row-visible(target, ScrollBehavior.instant);
+        root.keyboard-focus = true;
+    }
+
+    function navigate-right() {
+        let index = root.focused-row-index;
+        let node = root.rows[index];
+        root.keyboard-focus = true;
+        if node.kind == FileTreeNodeKind.folder {
+            if !node.is-expanded {
+                Api.file-tree-toggle(node.path);
+            } else if index + 1 < root.rows.length && root.rows[index + 1].parent-index == index {
+                root.move-focus(index + 1);
+            }
+        }
+    }
+
+    function navigate-left() {
+        let node = root.rows[root.focused-row-index];
+        root.keyboard-focus = true;
+        if node.kind == FileTreeNodeKind.folder && node.is-expanded {
+            Api.file-tree-toggle(node.path);
+        } else if node.indent-level > 0 {
+            root.move-focus(node.parent-index);
+        }
+    }
+
+    function focus-file(path: string) {
+        if root.editing-row-key != "" && root.editing-row-key != path {
+            root.submit-rename();
+        }
+        root.focused-row-key = path;
+        root.keyboard-focus = false;
+        root.focus();
+    }
+
+    function activate(node: FileTreeNode) {
+        if node.kind == FileTreeNodeKind.folder {
+            Api.file-tree-toggle(node.path);
+        } else {
+            Api.file-tree-select(node.path);
+        }
+    }
+
+    function begin-rename(node: FileTreeNode) {
+        if node.kind == FileTreeNodeKind.folder { return; }
+        root.rename-name = node.label;
+        root.rename-error = "";
+        root.editing-row-key = node.path;
+    }
+
+    function submit-rename() {
+        if root.editing-row-key == "" {
+            return;
+        }
+        root.rename-error = Api.file-tree-rename(root.editing-row-key, root.rename-name);
+        if root.rename-error == "" {
+            root.editing-row-key = "";
+        } else {
+            let index = root.rows.find-index((row) => row.path == root.editing-row-key);
+            if index >= 0 { tree.ensure-row-visible(index, ScrollBehavior.instant); }
+        }
+    }
+
+    function update-hovered-row(path: string, has-hover: bool) {
+        if has-hover {
+            root.hovered-row-key = path;
+        } else if root.hovered-row-key == path {
+            root.hovered-row-key = "";
+        }
+    }
+}

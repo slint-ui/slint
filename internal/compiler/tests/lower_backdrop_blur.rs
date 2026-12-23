@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+use core::assert_matches;
 use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::expression_tree::Expression;
 use i_slint_compiler::generator::OutputFormat;
@@ -13,8 +14,11 @@ fn compile(source: &str) -> ElementRc {
     let mut diagnostics = BuildDiagnostics::default();
     let syntax_node = parse(source.into(), None, None, &mut diagnostics);
     let compiler_config = CompilerConfiguration::new(OutputFormat::Interpreter);
-    let (doc, diagnostics, _) =
-        spin_on::spin_on(compile_syntax_node(syntax_node, diagnostics, compiler_config));
+    let (doc, diagnostics, _) = i_slint_compiler::poll_ready(compile_syntax_node(
+        syntax_node,
+        diagnostics,
+        compiler_config,
+    ));
     assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
     doc.last_exported_component().unwrap().root_element.clone()
 }
@@ -66,7 +70,7 @@ export component TestCase inherits Window {
     }
     let blur_ref = blur.borrow();
     let radius = blur_ref.binding("border-top-left-radius").unwrap();
-    assert!(matches!(radius.expression.ignore_debug_hooks(), Expression::PropertyReference(_)));
+    assert_matches!(radius.expression.ignore_debug_hooks(), Expression::PropertyReference(_));
 }
 
 #[test]
