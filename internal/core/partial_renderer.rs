@@ -308,8 +308,10 @@ impl Drop for FrameGuard {
 /// The window id is the key of its [`TrackedWindow`] in [`WINDOWS`].
 #[cfg(target_pointer_width = "64")]
 type CacheKey = SplitPrecisionNumberPair<7>;
-#[cfg(not(target_pointer_width = "64"))]
+#[cfg(target_pointer_width = "32")]
 type CacheKey = SplitPrecisionNumberPair<3>;
+#[cfg(not(any(target_pointer_width = "32", target_pointer_width = "64")))]
+compile_error!("the partial renderer's tracker key needs a 32-bit or 64-bit target");
 
 /// Puts the item of a cache entry on the changed list when its tracker goes dirty.
 /// The largest entry index of a window stands for all entries that don't fit,
