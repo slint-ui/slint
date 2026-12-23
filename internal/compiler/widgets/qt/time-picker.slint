@@ -35,6 +35,8 @@ export component TimePickerPopup inherits PopupWindow {
     }
 
     dialog := DialogLayout {
+        width: self.preferred-width;
+        height: self.preferred-height;
         padding: 8px;
 
         base := TimePickerBase {

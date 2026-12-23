@@ -1263,7 +1263,7 @@ pub enum MergedFixedSize {
 /// here, at the point of use, rather than in a later pass over the whole tree:
 /// `flickable.rs` runs *before* `default_geometry` visits this same
 /// element's own root and gives it a default-fill `height`/`width` binding
-/// (every lowered layout but `DialogLayout` has `default_fill_parent = (true, true)`) — computed
+/// (every lowered layout has `default_fill_parent = (true, true)`) — computed
 /// any later, that synthesized binding would look like an explicit `height`
 /// conflicting with the user's `min-height`, a false positive.
 ///

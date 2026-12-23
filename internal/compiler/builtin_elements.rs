@@ -548,11 +548,6 @@ fn build(l: &mut Loader) {
         @deprecated in property <brush> color <=> background;
     } }
 
-    element! {
-        @is_internal @constant_layout_info(1.)
-        BackgroundRectangle: Rectangle
-    }
-
     item! { BasicBorderRectangle: Rectangle {
         /// ```slint imageAlt="rectangle border-color" width="200" height="200"
         /// Rectangle {
@@ -2798,7 +2793,6 @@ fn build(l: &mut Loader) {
         /// in the order of the target platform, like the content of a <Link type="Dialog"/>.
         ///
         /// Use it to lay out dialog content in place, for example within a <Link type="PopupWindow"/>.
-        /// Unlike the other layouts, a `DialogLayout` doesn't fill its parent; it takes its preferred size.
         ///
         /// ```slint
         /// import { StandardButton } from "std-widgets.slint";

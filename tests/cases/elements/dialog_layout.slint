@@ -23,15 +23,6 @@ export component TestCase inherits Window {
         }
     }
 
-    // `preferred-width: 100%` makes it fill the width only
-    fill-width := DialogLayout {
-        preferred-width: 100%;
-        Rectangle {
-            preferred-width: 50px;
-            preferred-height: 20px;
-        }
-    }
-
     property <length> buttons_y: ok-button.y;
 
     // The button order depends on the platform at run time
@@ -42,11 +33,9 @@ export component TestCase inherits Window {
     property <bool> cancel_ok: cancel-button.y == buttons_y && cancel-button.width > 0;
     property <bool> order_ok: ok-button.x != cancel-button.x && ok-button.x != action-button.x
         && cancel-button.x != action-button.x;
-    // A DialogLayout takes its preferred size instead of filling the window
-    property <bool> size_ok: layout.width < root.width && layout.height < root.height;
-    property <bool> fill_width_ok: fill-width.width == root.width && fill-width.height < root.height;
-    out property <bool> test: mainwidget_ok && ok_ok && action_ok && cancel_ok && order_ok && size_ok
-        && fill_width_ok;
+    // A DialogLayout fills its parent, like the other layouts
+    property <bool> size_ok: layout.width == root.width && layout.height == root.height;
+    out property <bool> test: mainwidget_ok && ok_ok && action_ok && cancel_ok && order_ok && size_ok;
 }
 
 /*
