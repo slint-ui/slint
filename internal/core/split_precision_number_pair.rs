@@ -3,26 +3,33 @@
 
 //! Two numbers that share `BYTES` bytes.
 
-/// Two numbers in `BYTES` bytes (1 to 4).
+/// Two numbers, `left` and `right`, in `BYTES` bytes (1 to 8).
 ///
-/// `left` is stored in unary, as `left` ones and a zero, and `right` fills the remaining bits.
-/// A larger `left` leaves fewer bits for `right`.
+/// The bytes hold a code for `left`, followed by `right`.
+/// The code is `left + 1` in binary, with one zero in front of it for each bit beyond its first.
+/// A small `left` has a short code and leaves more bits for `right`.
 /// The code of a `left` never changes when other values are added, so a stored pair stays valid.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SplitPrecisionNumberPair<const BYTES: usize>([u8; BYTES]);
 
 impl<const BYTES: usize> SplitPrecisionNumberPair<BYTES> {
     const BITS: u32 = {
-        assert!(BYTES >= 1 && BYTES <= 4);
-        core::mem::size_of::<Self>() as u32 * u8::BITS
+        assert!(BYTES >= 1 && BYTES <= 8);
+        BYTES as u32 * u8::BITS
     };
+
+    /// The number of bits of the code of `left`.
+    const fn code_bits(left: u32) -> u32 {
+        let value_bits = u64::BITS - (left as u64 + 1).leading_zeros();
+        2 * value_bits - 1
+    }
 
     /// The largest `right` that fits next to `left`, or `None` if `left` doesn't fit.
     pub const fn max_right(left: u32) -> Option<u32> {
-        match (Self::BITS - 1).checked_sub(left) {
-            Some(right_bits) => Some((1u32 << right_bits) - 1),
-            None => None,
-        }
+        let Some(right_bits) = Self::BITS.checked_sub(Self::code_bits(left)) else {
+            return None;
+        };
+        if right_bits >= u32::BITS { Some(u32::MAX) } else { Some((1u32 << right_bits) - 1) }
     }
 
     /// Returns `None` if `left` or `right` doesn't fit.
@@ -31,9 +38,8 @@ impl<const BYTES: usize> SplitPrecisionNumberPair<BYTES> {
         if right > max_right {
             return None;
         }
-        let right_bits = Self::BITS - 1 - left;
-        let ones = (1u32 << left) - 1;
-        let packed = ((ones as u64) << (right_bits + 1)) as u32 | right;
+        let right_bits = Self::BITS - Self::code_bits(left);
+        let packed = ((left as u64 + 1) << right_bits) | right as u64;
         let bytes = packed.to_le_bytes();
         let mut out = [0u8; BYTES];
         let mut i = 0;
@@ -44,20 +50,20 @@ impl<const BYTES: usize> SplitPrecisionNumberPair<BYTES> {
         Some(Self(out))
     }
 
-    fn bits(self) -> u32 {
-        let mut bytes = [0u8; 4];
+    fn bits(self) -> u64 {
+        let mut bytes = [0u8; 8];
         bytes[..BYTES].copy_from_slice(&self.0);
-        u32::from_le_bytes(bytes)
-    }
-
-    pub fn left(self) -> u32 {
-        (self.bits() << (u32::BITS - Self::BITS)).leading_ones()
+        u64::from_le_bytes(bytes)
     }
 
     /// Returns `(left, right)`.
     pub fn split(self) -> (u32, u32) {
-        let left = self.left();
-        (left, self.bits() & Self::max_right(left).unwrap_or(0))
+        let bits = self.bits();
+        let zeros = bits.leading_zeros() - (u64::BITS - Self::BITS);
+        let right_bits = Self::BITS.saturating_sub(2 * zeros + 1);
+        let left = (bits >> right_bits) - 1;
+        let right = bits & ((1u64 << right_bits) - 1);
+        (left as u32, right as u32)
     }
 }
 
@@ -66,51 +72,71 @@ mod tests {
     use super::SplitPrecisionNumberPair;
 
     type Pair = SplitPrecisionNumberPair<3>;
+    type Wide = SplitPrecisionNumberPair<7>;
 
     #[test]
     fn size() {
-        assert_eq!(core::mem::size_of::<Pair>(), 3);
         assert_eq!(core::mem::size_of::<SplitPrecisionNumberPair<1>>(), 1);
-        assert_eq!(core::mem::size_of::<SplitPrecisionNumberPair<4>>(), 4);
+        assert_eq!(core::mem::size_of::<Pair>(), 3);
+        assert_eq!(core::mem::size_of::<Wide>(), 7);
+        assert_eq!(core::mem::size_of::<SplitPrecisionNumberPair<8>>(), 8);
+    }
+
+    #[test]
+    fn items_per_window() {
+        for (left, max_right) in [
+            (0, (1 << 23) - 1),
+            (1, (1 << 21) - 1),
+            (2, (1 << 21) - 1),
+            (3, (1 << 19) - 1),
+            (6, (1 << 19) - 1),
+            (7, (1 << 17) - 1),
+            (24, (1 << 15) - 1),
+            (30, (1 << 15) - 1),
+            (31, (1 << 13) - 1),
+            (2046, 7),
+            (2047, 1),
+            (4094, 1),
+        ] {
+            assert_eq!(Pair::max_right(left), Some(max_right), "window {left}");
+        }
+        assert_eq!(Pair::max_right(4095), None);
+        assert_eq!(Wide::max_right(0), Some(u32::MAX));
     }
 
     #[test]
     fn round_trip() {
-        for (left, right) in
-            [(0, 0), (0, (1 << 23) - 1), (1, 5), (2, (1 << 21) - 1), (16, 127), (23, 0)]
-        {
-            let pair = Pair::new(left, right).unwrap();
-            assert_eq!(pair.split(), (left, right));
+        for left in 0..=4094 {
+            let max_right = Pair::max_right(left).unwrap();
+            for right in [0, max_right / 2, max_right] {
+                assert_eq!(Pair::new(left, right).unwrap().split(), (left, right));
+            }
         }
-    }
-
-    #[test]
-    fn round_trip_wide() {
-        let pair = SplitPrecisionNumberPair::<4>::new(31, 0).unwrap();
-        assert_eq!(pair.split(), (31, 0));
-        let pair = SplitPrecisionNumberPair::<4>::new(0, (1 << 31) - 1).unwrap();
-        assert_eq!(pair.split(), (0, (1 << 31) - 1));
-        let pair = SplitPrecisionNumberPair::<1>::new(3, 15).unwrap();
-        assert_eq!(pair.split(), (3, 15));
+        for left in [0, 1, 2, 3, 100, 100_000, 1 << 20] {
+            let max_right = Wide::max_right(left).unwrap();
+            for right in [0, 1, max_right / 2, max_right] {
+                assert_eq!(Wide::new(left, right).unwrap().split(), (left, right));
+            }
+        }
+        assert_eq!(SplitPrecisionNumberPair::<1>::new(1, 1).unwrap().split(), (1, 1));
     }
 
     #[test]
     fn out_of_range() {
         assert!(Pair::new(0, 1 << 23).is_none());
-        assert!(Pair::new(1, 1 << 22).is_none());
-        assert!(Pair::new(24, 0).is_none());
-        assert_eq!(Pair::max_right(0), Some((1 << 23) - 1));
-        assert_eq!(Pair::max_right(23), Some(0));
-        assert_eq!(Pair::max_right(24), None);
+        assert!(Pair::new(1, 1 << 21).is_none());
+        assert!(Pair::new(4095, 0).is_none());
+        assert!(SplitPrecisionNumberPair::<1>::new(0, 1 << 7).is_none());
     }
 
     #[test]
     fn pairs_are_distinct() {
         let mut seen = std::collections::HashSet::new();
-        for left in 0..=3 {
-            for right in [0, 1, 2, 3, 100, 4095] {
-                let pair = Pair::new(left, right).unwrap();
-                assert!(seen.insert(pair.bits()));
+        for left in 0..=200 {
+            for right in [0, 1, 2, 3, 100, 1000] {
+                if let Some(pair) = Pair::new(left, right) {
+                    assert!(seen.insert(pair.bits()), "({left}, {right})");
+                }
             }
         }
     }
