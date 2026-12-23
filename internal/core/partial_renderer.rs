@@ -2269,6 +2269,23 @@ fn dirty_region_no_intersection() {
     assert_eq!(i.iter().count(), 0);
 }
 
+#[cfg(feature = "occlusion-culling")]
+#[test]
+fn full_occluder_list_keeps_the_largest_items() {
+    let rect = |x, size| {
+        LogicalRect::new(LogicalPoint::new(x as Coord, 0.), LogicalSize::new(size, size)).to_box2d()
+    };
+    let mut occluders = Occluders::default();
+    for index in 0..Occluders::MAX_COUNT {
+        occluders.insert(index, rect(index * 100, 10.));
+    }
+    occluders.insert(100, rect(1000, 9.));
+    assert!(occluders.get_mut(100).is_none());
+    occluders.insert(101, rect(1100, 11.));
+    assert!(occluders.get_mut(101).is_some());
+    assert_eq!(occluders.list.len(), Occluders::MAX_COUNT);
+}
+
 #[cfg(test)]
 fn changed_by_tracker_for_entry(entry: usize) -> (alloc::vec::Vec<u32>, bool) {
     use crate::properties::Property;
