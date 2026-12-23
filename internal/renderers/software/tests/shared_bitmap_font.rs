@@ -39,10 +39,11 @@ impl slint::platform::Platform for TestPlatform {
 
 /// A 2×2 square, with an advance of 3 pixels
 const GLYPH_DATA: [u8; 4] = [255, 128, 128, 255];
+/// The same square as a signed distance field, with its trailing byte
+const SDF_GLYPH_DATA: [u8; 5] = [255, 128, 128, 255, 0];
 
-static GLYPHS: [BitmapGlyphs; 1] = [BitmapGlyphs {
-    pixel_size: 4,
-    glyph_data: Slice::from_slice(&[
+const fn static_glyphs(data: &'static [u8]) -> [BitmapGlyph; 2] {
+    [
         BitmapGlyph {
             x: 0,
             y: 0,
@@ -57,12 +58,23 @@ static GLYPHS: [BitmapGlyphs; 1] = [BitmapGlyphs {
             width: 2,
             height: 2,
             x_advance: 3 << 6,
-            data: Slice::from_slice(&GLYPH_DATA),
+            data: Slice::from_slice(data),
         },
-    ]),
-}];
+    ]
+}
 
-const fn static_font(family_name: &'static [u8], sdf: bool) -> BitmapFont {
+static GLYPHS: [BitmapGlyph; 2] = static_glyphs(&GLYPH_DATA);
+static GLYPH_SETS: [BitmapGlyphs; 1] =
+    [BitmapGlyphs { pixel_size: 4, glyph_data: Slice::from_slice(&GLYPHS) }];
+static SDF_GLYPHS: [BitmapGlyph; 2] = static_glyphs(&SDF_GLYPH_DATA);
+static SDF_GLYPH_SETS: [BitmapGlyphs; 1] =
+    [BitmapGlyphs { pixel_size: 4, glyph_data: Slice::from_slice(&SDF_GLYPHS) }];
+
+const fn static_font(
+    family_name: &'static [u8],
+    glyph_sets: &'static [BitmapGlyphs],
+    sdf: bool,
+) -> BitmapFont {
     BitmapFont {
         family_name: Slice::from_slice(family_name),
         character_map: Slice::from_slice(&['A']),
@@ -71,19 +83,19 @@ const fn static_font(family_name: &'static [u8], sdf: bool) -> BitmapFont {
         descent: 0.,
         x_height: 2.,
         cap_height: 4.,
-        glyphs: Slice::from_slice(&GLYPHS),
+        glyphs: Slice::from_slice(glyph_sets),
         weight: 400,
         italic: false,
         sdf,
     }
 }
 
-static STATIC_FONT: BitmapFont = static_font(b"Static", false);
-static STATIC_SDF_FONT: BitmapFont = static_font(b"StaticSdf", true);
+static STATIC_FONT: BitmapFont = static_font(b"Static", &GLYPH_SETS, false);
+static STATIC_SDF_FONT: BitmapFont = static_font(b"StaticSdf", &SDF_GLYPH_SETS, true);
 
 fn shared_font(
     family_name: &str,
-    glyph_data: [u8; 4],
+    glyph_data: &[u8],
     sdf: bool,
 ) -> SharedPtr<BitmapFont<OwnedStorage>> {
     SharedPtr::new(BitmapFont::<OwnedStorage> {
@@ -155,9 +167,9 @@ fn a_shared_bitmap_font_renders_like_a_static_one() {
     let app = App::new().unwrap();
     app.show().unwrap();
 
-    let same = shared_font("Shared", GLYPH_DATA, false);
-    let same_sdf = shared_font("SharedSdf", GLYPH_DATA, true);
-    let other = shared_font("Other", [255; 4], false);
+    let same = shared_font("Shared", &GLYPH_DATA, false);
+    let same_sdf = shared_font("SharedSdf", &SDF_GLYPH_DATA, true);
+    let other = shared_font("Other", &[255; 4], false);
     window.renderer().register_bitmap_font(&STATIC_FONT);
     window.renderer().register_bitmap_font(&STATIC_SDF_FONT);
     window.renderer().register_shared_bitmap_font(&same);
