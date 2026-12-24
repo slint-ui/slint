@@ -120,6 +120,7 @@ pub(super) fn compute_box_layout_info(
     // layout actually gives it, and so underestimate the height the cell needs.
     if o == Orientation::Vertical
         && layout.orientation == Orientation::Horizontal
+        && !layout.is_synthesized_repeated_merge
         && let Some(override_expr) = cross_axis_size_override
         && box_layout_needs_measure(layout)
     {
@@ -144,11 +145,12 @@ pub(super) fn compute_box_layout_info(
     // On a vertical layout's main pass with a known width (a
     // `layoutinfo-v-with-constraint` body), measure repeated cells at that
     // width too, like the static cells.
+    // The instances of a merge overlap, so each one gets the whole width as well.
     let repeated_cross_size = adjusted_override
         .as_ref()
         .filter(|_| {
             o == Orientation::Vertical
-                && o == layout.orientation
+                && (o == layout.orientation || layout.is_synthesized_repeated_merge)
                 && box_layout_has_height_for_width_repeated_cell(layout)
         })
         .map(|e| Box::new(super::lower_expression::lower_expression(e, ctx)));
