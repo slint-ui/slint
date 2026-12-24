@@ -894,6 +894,8 @@ impl SkiaRenderer {
                     }
                 }
 
+                partial_renderer.dirty_region =
+                    partial_renderer.dirty_region.round_out_to_pixels(scale_factor);
                 item_renderer = &mut partial_renderer;
             }
 

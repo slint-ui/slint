@@ -702,7 +702,7 @@ impl SoftwareRenderer {
     /// Computes the dirty region for this frame according to the repaint buffer type, converts
     /// it to the physical region to return to the caller, applying the configured
     /// dirty region alignment, and expands the logical dirty region in place so that the
-    /// partial renderer repaints every pixel the alignment added.
+    /// partial renderer repaints every pixel that rounding and the alignment added.
     ///
     /// This runs before the items are drawn, so `renderer`'s dirty region is what the partial
     /// renderer culls against.
@@ -758,15 +758,17 @@ impl SoftwareRenderer {
             size,
             alignment,
         );
-        if alignment != DirtyRegionAlignment::default()
-            && self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer
-        {
-            renderer.dirty_region = expand_dirty_region_for_alignment(
-                &renderer.dirty_region,
-                factor,
-                rotation,
-                alignment,
-            );
+        if self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer {
+            renderer.dirty_region = if alignment == DirtyRegionAlignment::default() {
+                renderer.dirty_region.round_out_to_pixels(factor)
+            } else {
+                expand_dirty_region_for_alignment(
+                    &renderer.dirty_region,
+                    factor,
+                    rotation,
+                    alignment,
+                )
+            };
         }
         physical_region
     }
