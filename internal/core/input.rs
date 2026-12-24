@@ -43,6 +43,9 @@ pub enum MouseEvent {
         touch_finger_id: i32,
         /// Original sample time on the animation clock, independent of event delivery.
         event_time: Option<crate::animations::Instant>,
+        /// True when this press is the click that activated the window
+        /// (macOS "first mouse"). Always false on other platforms.
+        is_activation_click: bool,
     },
     /// The mouse or finger was released
     Released {
@@ -56,6 +59,9 @@ pub enum MouseEvent {
         touch_finger_id: i32,
         /// Original sample time on the animation clock, independent of event delivery.
         event_time: Option<crate::animations::Instant>,
+        /// True when this release belongs to the click that activated the
+        /// window (macOS "first mouse"). Always false on other platforms.
+        is_activation_click: bool,
     },
     /// The position of the pointer has changed
     Moved {
@@ -134,6 +140,16 @@ impl MouseEvent {
     pub fn is_from_touch(&self) -> bool {
         // touch events carry the finger id + 1, events from a mouse carry 0
         self.touch_finger_id() != 0
+    }
+
+    /// Whether this press or release belongs to the click that activated the
+    /// window (macOS "first mouse"). Always false for other event kinds.
+    pub fn is_activation_click(&self) -> bool {
+        match self {
+            MouseEvent::Pressed { is_activation_click, .. } => *is_activation_click,
+            MouseEvent::Released { is_activation_click, .. } => *is_activation_click,
+            _ => false,
+        }
     }
 
     /// The position of the cursor for this event, if any
@@ -242,6 +258,7 @@ pub enum BackendMouseEvent {
         button: PointerEventButton,
         click_count: u8,
         touch_finger_id: i32,
+        is_activation_click: bool,
     },
     /// The mouse or finger was released
     Released {
@@ -249,6 +266,7 @@ pub enum BackendMouseEvent {
         button: PointerEventButton,
         click_count: u8,
         touch_finger_id: i32,
+        is_activation_click: bool,
     },
     /// The position of the pointer has changed.
     Moved { position: LogicalPoint, touch_finger_id: i32 },
@@ -269,12 +287,34 @@ impl MouseEvent {
         event_time: Option<crate::animations::Instant>,
     ) -> Self {
         match event {
-            BackendMouseEvent::Pressed { position, button, click_count, touch_finger_id } => {
-                Self::Pressed { position, button, click_count, touch_finger_id, event_time }
-            }
-            BackendMouseEvent::Released { position, button, click_count, touch_finger_id } => {
-                Self::Released { position, button, click_count, touch_finger_id, event_time }
-            }
+            BackendMouseEvent::Pressed {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                is_activation_click,
+            } => Self::Pressed {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+            },
+            BackendMouseEvent::Released {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                is_activation_click,
+            } => Self::Released {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+            },
             BackendMouseEvent::Moved { position, touch_finger_id } => Self::Moved {
                 position,
                 touch_finger_id,
@@ -1511,7 +1551,14 @@ impl ClickState {
     /// come from the same clock, which only the context can name.
     pub fn check_repeat(&self, mouse_event: MouseEvent, ctx: &crate::SlintContext) -> MouseEvent {
         match mouse_event {
-            MouseEvent::Pressed { position, button, touch_finger_id, event_time, .. } => {
+            MouseEvent::Pressed {
+                position,
+                button,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+                ..
+            } => {
                 self.last_press_position.set(position);
                 self.pressed.set(true);
                 let instant_now = crate::animations::Instant::now(ctx);
@@ -1537,9 +1584,17 @@ impl ClickState {
                     click_count: self.click_count.get(),
                     touch_finger_id,
                     event_time,
+                    is_activation_click,
                 };
             }
-            MouseEvent::Released { position, button, touch_finger_id, event_time, .. } => {
+            MouseEvent::Released {
+                position,
+                button,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+                ..
+            } => {
                 self.pressed.set(false);
                 return MouseEvent::Released {
                     position,
@@ -1547,6 +1602,7 @@ impl ClickState {
                     click_count: self.click_count.get(),
                     touch_finger_id,
                     event_time,
+                    is_activation_click,
                 };
             }
             // A cancelled press doesn't count towards a double click.
@@ -2617,6 +2673,7 @@ impl TouchState {
                 click_count: 0,
                 touch_finger_id: id + 1,
                 event_time: None,
+                is_activation_click: false,
             });
         } else if total == 2 {
             // Second finger: transition Idle → TwoFingersDown.
@@ -2645,6 +2702,7 @@ impl TouchState {
                 click_count: 0,
                 touch_finger_id: id + 1,
                 event_time: None,
+                is_activation_click: false,
             });
         }
         // 3+ fingers: tracked in active_touches but ignored for gesture.
@@ -2781,6 +2839,7 @@ impl TouchState {
                             click_count: 0,
                             touch_finger_id: id + 1,
                             event_time: None,
+                            is_activation_click: false,
                         });
                     }
                     events.push(MouseEvent::Exit);
@@ -2798,6 +2857,7 @@ impl TouchState {
                             click_count: 0,
                             touch_finger_id: remaining.id + 1,
                             event_time: None,
+                            is_activation_click: false,
                         });
                     } else {
                         self.primary_touch_id = None;
@@ -2843,6 +2903,7 @@ impl TouchState {
                         click_count: 0,
                         touch_finger_id: rid + 1,
                         event_time: None,
+                        is_activation_click: false,
                     });
                 } else {
                     events.push(MouseEvent::Exit);

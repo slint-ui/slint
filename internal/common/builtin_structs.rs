@@ -90,6 +90,10 @@ macro_rules! for_each_builtin_structs {
                 /// The unique ID of the touch point, indicating the finger ID. 0 means it's not a touch event (e.g., mouse).
                 #[since("1.17")]
                 touch_finger_id: i32,
+                /// `true` when this press or release belongs to the click that activated the window on macOS.
+                /// Always `false` with backends other than winit, on other platforms, and for other event kinds.
+                #[since("1.20")]
+                is_activation_click: bool,
             }
 
             /// Represents a Pointer scroll (or wheel) event sent by the windowing system.

@@ -1404,6 +1404,18 @@ fn build(l: &mut Loader) {
         out property <length> pressed-y;
         /// Set to `true` by the `TouchArea` when the mouse is pressed over it.
         out property <bool> pressed;
+        /// Set this property to `false` to ignore the click that activates the window.
+        ///
+        /// On macOS, a click on an inactive window brings the window forward and also reaches the `TouchArea`.
+        /// By default, the `TouchArea` handles that click like any other.
+        /// Opt out for actions that users mustn't trigger by accident, such as deleting an item or another irreversible action.
+        /// Keep the default where native macOS controls react to the first click:
+        /// toolbar buttons, sliders, tabs, list rows, and links.
+        ///
+        /// With `false`, the `TouchArea` ignores the activating click: `pressed` stays `false`, and `clicked`, `double-clicked`, and `moved` aren't invoked.
+        /// `pointer-event` is invoked either way.
+        /// Use its `is-activation-click` field to tell the two cases apart.
+        @since("1.20") in property <bool> accepts-activation-clicks: true;
         /// Invoked when clicked: A finger or the left mouse button is pressed, then released on this element. \{#sls.ref.toucharea.clicked}
         ///
         /// <OnlyInSC>
