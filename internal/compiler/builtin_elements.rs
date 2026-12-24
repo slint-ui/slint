@@ -1415,7 +1415,7 @@ fn build(l: &mut Loader) {
         /// With `false`, the `TouchArea` ignores the activating click: `pressed` stays `false`, and `clicked`, `double-clicked`, and `moved` aren't invoked.
         /// `pointer-event` is invoked either way.
         /// Use its `is-activation-click` field to tell the two cases apart.
-        in property <bool> accepts-activation-clicks: true;
+        @since("1.20") in property <bool> accepts-activation-clicks: true;
         /// Invoked when clicked: A finger or the left mouse button is pressed, then released on this element. \{#sls.ref.toucharea.clicked}
         ///
         /// <OnlyInSC>
