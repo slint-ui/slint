@@ -1421,6 +1421,7 @@ declare_features! {
     renderer_skia_software
     renderer_skia_vulkan
     renderer_software
+    software_renderer_gamma_correction
     gettext
     image_pixel_format_rgb565
     image_pixel_format_gray8

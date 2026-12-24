@@ -86,6 +86,10 @@ pub struct DrawTextureArgs {
 
     /// If the texture is to be tiled, this contains the information about the tiling
     pub tiling: Option<TilingInfo>,
+
+    /// Indicates that the texture contains a glyph.
+    /// For monochrome glyphs, `colorize` supplies the text color.
+    pub text_mask: bool,
 }
 
 impl DrawTextureArgs {

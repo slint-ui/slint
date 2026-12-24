@@ -274,6 +274,7 @@ path = [
   "api/**/**.json",
   "api/node/__test__/resources/**.png",
   "api/node/__test__/resources/**.svg",
+  "api/rs/slint/tests/software_gamma/dark-ui-panel.png",
   "CMakePresets.json",
 
   "editors/**.md",
