@@ -5,7 +5,7 @@
 
 use super::PhysicalRect;
 use super::draw_functions::{
-    LineClip, draw_gradients_line, for_each_scratch_pixel, interpolate_color,
+    LineClip, SpanCache, draw_gradients_line, for_each_scratch_pixel, interpolate_color,
 };
 use super::target_pixel::{PremultipliedRgbaColor, TargetPixel};
 use super::{Paint, PhysicalLength, PhysicalRegion, RoundedClip, ShapeClip, shape_clips};
@@ -143,7 +143,9 @@ fn draw_mask<T: TargetPixel>(
     for screen_y in y_start..y_end {
         let row_start = (screen_y as isize - mask_y_origin) as usize * mask_width + mask_x;
         let mut mask_row = &mask_buffer[row_start..row_start + (x_end - x_start)];
+        let mut spans = SpanCache::default();
         if let Some(line_clip) = LineClip::new(
+            &mut spans,
             clip_geometry,
             PhysicalLength::new(screen_y as i16),
             clips,

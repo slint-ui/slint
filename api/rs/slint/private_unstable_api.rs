@@ -240,7 +240,7 @@ pub mod re_exports {
     };
     pub use i_slint_core::item_tree::{
         ItemTreeNode, ItemVisitorRefMut, ItemVisitorVTable, ItemWeak, TraversalOrder,
-        VisitChildrenResult, visit_item_tree, visit_item_tree_z_sorted,
+        VisitChildrenResult, is_leaf_item, visit_item_tree, visit_item_tree_z_sorted,
     };
     pub use i_slint_core::items::{Transform, *};
     pub use i_slint_core::layout::*;

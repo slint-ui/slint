@@ -1532,8 +1532,8 @@ fn visit_child_at_index(
 ) -> VisitChildrenResult {
     match &item_tree_array[idx as usize] {
         ItemTreeNode::Item { .. } => {
-            let item = crate::items::ItemRc::new(item_tree.clone(), idx);
-            visitor.visit_item(item_tree, idx, item.borrow())
+            let item_tree_ref = VRc::borrow_pin(item_tree);
+            visitor.visit_item(item_tree, idx, item_tree_ref.as_ref().get_item_ref(idx))
         }
         ItemTreeNode::DynamicTree { index, .. } => {
             if let Some(sub_idx) =
@@ -1545,6 +1545,15 @@ fn visit_child_at_index(
             }
         }
     }
+}
+
+/// Returns true if the node at `index` is an item without children.
+///
+/// `index` is the one passed to `visit_children_item`, so -1 is never a leaf.
+pub fn is_leaf_item(item_tree_array: &[ItemTreeNode], index: isize) -> bool {
+    usize::try_from(index).is_ok_and(|index| {
+        matches!(item_tree_array[index], ItemTreeNode::Item { children_count: 0, .. })
+    })
 }
 
 /// Visit the children within an array of ItemTreeNode
