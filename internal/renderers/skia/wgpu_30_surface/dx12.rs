@@ -174,3 +174,55 @@ pub unsafe fn make_dx12_context(
 
     unsafe { skia_safe::gpu::direct_contexts::make_d3d(&backend.unwrap(), None) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wgpu_30_surface::Backend;
+    use i_slint_core::graphics::wgpu_30::poll_once;
+
+    /// wgpu doesn't see Skia's barriers, so it can't correct the state of the frame
+    /// before presenting it. Some GPUs show garbage for a frame that isn't in `PRESENT`.
+    ///
+    /// Passes without rendering on a machine without a D3D12 adapter.
+    #[test]
+    fn swapchain_texture_is_released_in_present_state() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let Some(Ok(adapter)) = poll_once(instance.request_adapter(&Default::default())) else {
+            eprintln!("Skipping: no D3D12 adapter");
+            return;
+        };
+        let (device, queue) =
+            poll_once(adapter.request_device(&Default::default())).unwrap().unwrap();
+
+        let backend = Backend::new(&adapter, &device).unwrap();
+        let mut gr_context = backend.make_context(&adapter, &device, &queue).unwrap();
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: 16, height: 16, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+
+        let mut surface = backend.make_swapchain_surface(&mut gr_context, &texture).unwrap();
+        surface.canvas().clear(skia_safe::Color::RED);
+        backend.release_swapchain_surface(&mut gr_context, &mut surface).unwrap();
+
+        let render_target = skia_safe::gpu::surfaces::get_backend_render_target(
+            &mut surface,
+            skia_safe::surface::BackendHandleAccess::FlushRead,
+        )
+        .unwrap();
+        assert_eq!(
+            render_target.d3d_texture_resource_info().unwrap().resource_state,
+            D3D12_RESOURCE_STATE_PRESENT
+        );
+    }
+}
