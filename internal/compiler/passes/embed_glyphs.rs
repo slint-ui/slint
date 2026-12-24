@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore fsdm msdf msdfgen
+// cSpell: ignore fsdm msdf msdfgen Zinh Zyyy
 use crate::CompilerConfiguration;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::builtin_functions::BuiltinFunction;
@@ -15,6 +15,7 @@ use crate::source_path::SourcePath;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
+use i_slint_common::font_coverage::{self, WritingSystem};
 use i_slint_common::sharedfontique::{self, fontique, skrifa};
 #[cfg(not(target_arch = "wasm32"))]
 use skrifa::MetadataProvider;
@@ -32,6 +33,51 @@ pub struct FontCollection {
     pub collection: sharedfontique::Collection,
     pub custom_font_paths: HashMap<fontique::FamilyId, SourcePath>,
     pub custom_fonts: BTreeMap<SourcePath, fontique::QueryFont>,
+    /// The custom fonts in the order of `TypeLoader::font_files`, with the writing systems
+    /// they support.
+    pub custom_font_writing_systems: Vec<(fontique::QueryFont, Vec<WritingSystem>)>,
+}
+
+/// The fonts that a font's missing glyphs come from.
+#[cfg(not(target_arch = "wasm32"))]
+struct FallbackFonts {
+    /// The custom fonts, with the writing systems they support.
+    custom: Vec<(Font, Vec<WritingSystem>)>,
+    /// The fonts installed on the build machine.
+    system: Vec<Font>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl FallbackFonts {
+    /// Returns the fonts to take the glyph of `c` from, in order: the custom fonts that
+    /// support its script, then the build machine's fonts.
+    fn for_char(&self, c: char) -> impl Iterator<Item = &Font> {
+        let scripts = scripts_of_char(c);
+        let supports_char = move |writing_systems: &[WritingSystem]| {
+            writing_systems.iter().any(|ws| {
+                scripts.is_empty()
+                    || font_coverage::scripts(ws).iter().any(|script| scripts.contains(script))
+            })
+        };
+        self.custom
+            .iter()
+            .filter(move |(_, writing_systems)| supports_char(writing_systems))
+            .map(|(font, _)| font)
+            .chain(&self.system)
+    }
+}
+
+/// Returns the ISO 15924 codes of the scripts that use `c`.
+/// It's empty for characters that all scripts share, such as digits.
+#[cfg(not(target_arch = "wasm32"))]
+fn scripts_of_char(c: char) -> Vec<WritingSystem> {
+    let names = icu_properties::PropertyNamesShort::<icu_properties::props::Script>::new();
+    icu_properties::script::ScriptWithExtensions::new()
+        .get_script_extensions_val(c)
+        .iter()
+        .filter_map(|script| names.get(script)?.as_bytes().try_into().ok())
+        .filter(|script| !matches!(script, b"Zyyy" | b"Zinh" | b"Zzzz"))
+        .collect()
 }
 
 /// Built once and shared (by reference) between the font and image passes. The
@@ -70,20 +116,27 @@ pub fn shared_font_collection(custom_fonts: Vec<(SourcePath, Vec<u8>)>) -> Share
             let mut collection = sharedfontique::create_collection(true);
             let mut custom_font_paths = HashMap::new();
             let mut custom_font_map = BTreeMap::new();
+            let mut custom_font_writing_systems = Vec::new();
             for (path, bytes) in custom_fonts {
+                let mut writing_systems = font_coverage::font_file_writing_systems(&bytes);
                 if let Some(font) = collection
                     .register_fonts(bytes.into(), None)
                     .first()
                     .and_then(|(id, infos)| collection.get_font_for_info(*id, infos.first()?))
                 {
                     custom_font_paths.insert(font.family.0, path.clone());
-                    custom_font_map.insert(path, font);
+                    if custom_font_map.insert(path, font.clone()).is_none() {
+                        let index = font.index as usize;
+                        let supported = writing_systems.get_mut(index).map(core::mem::take);
+                        custom_font_writing_systems.push((font, supported.unwrap_or_default()));
+                    }
                 }
             }
             std::sync::Mutex::new(FontCollection {
                 collection,
                 custom_font_paths,
                 custom_fonts: custom_font_map,
+                custom_font_writing_systems,
             })
         });
     std::sync::Arc::new(std::sync::LazyLock::new(init))
@@ -152,12 +205,23 @@ pub fn embed_glyphs(
         }
     }
 
-    let fallback_fonts = get_fallback_fonts();
-
     // The collection (system fonts + imported fonts) is built once and shared with
     // `embed_images`; the imported-font paths come with it.
     let mut shared = font_collection.lock().unwrap();
-    let FontCollection { collection, custom_font_paths: font_paths, custom_fonts } = &mut *shared;
+    let FontCollection {
+        collection,
+        custom_font_paths: font_paths,
+        custom_fonts,
+        custom_font_writing_systems,
+    } = &mut *shared;
+
+    let fallback_fonts = FallbackFonts {
+        custom: custom_font_writing_systems
+            .iter()
+            .map(|(font, writing_systems)| (Font { font: font.clone() }, writing_systems.clone()))
+            .collect(),
+        system: get_fallback_fonts(),
+    };
 
     let mut custom_face_error = false;
 
@@ -324,7 +388,8 @@ pub fn embed_glyphs(
                 register_embedded_font(path, embedded);
             }
         } else {
-            // Static font: embed once
+            // Static font: embed once, with glyphs from variable fallback fonts at its weight
+            let weight = skrifa::attribute::Attributes::new(&font_ref).weight.value();
             let embedded = embed_font(
                 family_name.to_owned(),
                 Font { font: font.clone() },
@@ -333,7 +398,7 @@ pub fn embed_glyphs(
                 &fallback_fonts,
                 compiler_config,
                 &[],
-                &[],
+                &[(skrifa::Tag::new(b"wght"), weight)],
                 None,
             );
             register_embedded_font(path, embedded);
@@ -378,22 +443,23 @@ fn embed_font(
     font: Font,
     pixel_sizes: &[i16],
     character_coverage: impl Iterator<Item = char>,
-    fallback_fonts: &[Font],
+    fallback_fonts: &FallbackFonts,
     _compiler_config: &CompilerConfiguration,
     normalized_coords: &[skrifa::instance::NormalizedCoord],
-    _variations: &[(skrifa::Tag, f32)],
+    variations: &[(skrifa::Tag, f32)],
     override_weight: Option<u16>,
 ) -> BitmapFont {
-    let coords_i16: Vec<i16> = normalized_coords.iter().map(|c| c.to_bits()).collect();
-
     // Each character that a font has, with its glyph in the first such font.
     let (character_map, mut glyph_sources): (Vec<char>, Vec<(&Font, u16)>) = character_coverage
         .filter(|code_point| !code_point.is_control())
         .filter_map(|code_point| {
-            core::iter::once(&font).chain(fallback_fonts.iter()).find_map(|font| {
+            let glyph = |font| {
                 let glyph_id = swash_font_ref(font).charmap().map(code_point);
-                (glyph_id != 0).then_some((code_point, (font, glyph_id)))
-            })
+                (glyph_id != 0).then_some((font, glyph_id))
+            };
+            let source =
+                glyph(&font).or_else(|| fallback_fonts.for_char(code_point).find_map(glyph))?;
+            Some((code_point, source))
         })
         .unzip();
     assert!(character_map.len() < u16::MAX as usize, "more than 65534 glyphs are not supported");
@@ -401,12 +467,12 @@ fn embed_font(
 
     #[cfg(feature = "sdf-fonts")]
     let glyphs = if _compiler_config.use_sdf_fonts {
-        embed_sdf_glyphs(pixel_sizes, &glyph_sources, _variations)
+        embed_sdf_glyphs(pixel_sizes, &glyph_sources, variations)
     } else {
-        embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, &coords_i16)
+        embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, variations)
     };
     #[cfg(not(feature = "sdf-fonts"))]
-    let glyphs = embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, &coords_i16);
+    let glyphs = embed_alpha_map_glyphs(pixel_sizes, &glyph_sources, variations);
 
     let font_ref = skrifa::FontRef::from_index(font.font.blob.data(), font.font.index).unwrap();
     let location = skrifa::instance::LocationRef::new(normalized_coords);
@@ -436,10 +502,21 @@ fn embed_font(
 fn embed_alpha_map_glyphs(
     pixel_sizes: &[i16],
     glyph_sources: &[(&Font, u16)],
-    normalized_coords: &[i16],
+    variations: &[(skrifa::Tag, f32)],
 ) -> Vec<BitmapGlyphs> {
     use rayon::prelude::*;
     use std::cell::RefCell;
+
+    // Each source font has its own axes, so it gets its own coordinates for `variations`.
+    let mut font_coords: Vec<(&Font, Vec<i16>)> = Vec::new();
+    for &(font, _) in glyph_sources {
+        if !font_coords.iter().any(|(known, _)| core::ptr::eq(*known, font)) {
+            let font_ref =
+                skrifa::FontRef::from_index(font.font.blob.data(), font.font.index).unwrap();
+            let location = font_ref.axes().location(variations.iter().copied());
+            font_coords.push((font, location.coords().iter().map(|c| c.to_bits()).collect()));
+        }
+    }
 
     thread_local! {
         static SCALE_CONTEXT: RefCell<swash::scale::ScaleContext> =
@@ -452,6 +529,10 @@ fn embed_alpha_map_glyphs(
             let glyph_data = glyph_sources
                 .par_iter()
                 .map(|&(font_to_use, glyph_id)| {
+                    let (_, normalized_coords) = font_coords
+                        .iter()
+                        .find(|(font, _)| core::ptr::eq(*font, font_to_use))
+                        .expect("every glyph source has coordinates");
                     let font_ref = swash_font_ref(font_to_use);
                     let gm = font_ref.glyph_metrics(normalized_coords);
                     let fm = font_ref.metrics(normalized_coords);
@@ -725,4 +806,76 @@ pub fn scan_string_literals(component: &Rc<Component>, characters_seen: &mut BTr
             }
         })
     })
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    fn font(data: &'static [u8]) -> (Font, Vec<WritingSystem>) {
+        let mut collection = sharedfontique::Collection {
+            inner: fontique::Collection::new(fontique::CollectionOptions {
+                system_fonts: false,
+                shared: false,
+            }),
+            source_cache: Default::default(),
+            default_fonts: Default::default(),
+        };
+        let families = collection.register_fonts(data.to_vec().into(), None);
+        let (family, infos) = &families[0];
+        let font = collection.get_font_for_info(*family, &infos[0]).unwrap();
+        (Font { font }, font_coverage::font_file_writing_systems(data).remove(0))
+    }
+
+    #[test]
+    fn missing_glyph_comes_from_custom_font_for_its_script() {
+        // A character that the font lacks comes from a custom font that supports its script,
+        // without any font on the build machine. Inter maps two Bopomofo tone marks,
+        // but doesn't support Bopomofo, so it doesn't provide them.
+        let (noto_sans, _) =
+            font(include_bytes!("../../../tests/screenshots/fonts/NotoSans-Regular.ttf"));
+        let inter = font(include_bytes!("../../common/sharedfontique/Inter-VariableFont.ttf"));
+        let fallback_fonts = FallbackFonts { custom: vec![inter], system: Vec::new() };
+        let config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        let embedded = embed_font(
+            "Noto Sans".into(),
+            noto_sans,
+            &[12],
+            ['a', 'α', '\u{2ea}'].into_iter(),
+            &fallback_fonts,
+            &config,
+            &[],
+            &[],
+            None,
+        );
+        assert_eq!(embedded.character_map, ['a', 'α']);
+    }
+
+    #[test]
+    fn fallback_glyphs_follow_the_requested_weight() {
+        // A glyph from a variable fallback font is drawn at the requested weight,
+        // not at the coordinates of the primary font's axes.
+        let (noto_sans, _) =
+            font(include_bytes!("../../../tests/screenshots/fonts/NotoSans-Regular.ttf"));
+        let inter = font(include_bytes!("../../common/sharedfontique/Inter-VariableFont.ttf"));
+        let fallback_fonts = FallbackFonts { custom: vec![inter], system: Vec::new() };
+        let config = CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        let ink = |weight: f32| {
+            let embedded = embed_font(
+                "Noto Sans".into(),
+                noto_sans.clone(),
+                &[24],
+                ['α'].into_iter(),
+                &fallback_fonts,
+                &config,
+                &[],
+                &[(skrifa::Tag::new(b"wght"), weight)],
+                None,
+            );
+            assert_eq!(embedded.character_map, ['α']);
+            // The first glyph is the font's `.notdef`.
+            embedded.glyphs[0].glyph_data[1].data.iter().map(|&alpha| u32::from(alpha)).sum::<u32>()
+        };
+        assert!(ink(700.) > ink(400.));
+    }
 }

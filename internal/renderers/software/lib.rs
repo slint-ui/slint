@@ -1210,9 +1210,10 @@ impl RendererSealed for SoftwareRenderer {
     fn register_font_from_memory(
         &self,
         data: &'static [u8],
+        writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
     ) -> Result<(), std::boxed::Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
-        ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.font_context().borrow_mut().register_static_font(data, writing_systems);
         ctx.mark_fonts_dirty();
         Ok(())
     }
@@ -1221,11 +1222,13 @@ impl RendererSealed for SoftwareRenderer {
     fn register_font_from_path(
         &self,
         path: &std::path::Path,
+        writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
     ) -> Result<(), std::boxed::Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         self::fonts::systemfonts::register_font_from_path(
             &mut ctx.font_context().borrow_mut(),
             path,
+            writing_systems,
         )?;
         ctx.mark_fonts_dirty();
         Ok(())

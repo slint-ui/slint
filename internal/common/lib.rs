@@ -14,6 +14,8 @@ pub mod builtin_structs;
 #[cfg(feature = "color-parsing")]
 pub mod color_parsing;
 pub mod enums;
+#[cfg(feature = "font-coverage")]
+pub mod font_coverage;
 pub mod gradient_color_space;
 pub mod key_codes;
 pub mod pre_rendered;

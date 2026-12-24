@@ -3,10 +3,8 @@
 
 //! A window adapter creation failure must surface as an `Err` from `create()`, not a panic.
 //! The platform is asked once per instance: the first failure is cached and reported by
-//! every later access. With a custom font import, that first access is the registration
-//! during instantiation, which logs the failure and skips instead of swallowing it.
-//! The attempt counter in the message asserts both properties: which access failed first,
-//! and that no path asked the platform again.
+//! every later access. Registering a custom font doesn't need the window adapter.
+//! The attempt counter in the message asserts that no path asked the platform again.
 
 use i_slint_core::platform::{Platform, PlatformError, WindowAdapter, set_platform};
 use std::cell::{Cell, RefCell};
@@ -55,8 +53,8 @@ fn window_adapter_creation_error_is_returned() {
     };
     assert_eq!(message, "cannot create window adapter (attempt 1)");
 
-    // With a custom font, the registration during instantiation is the first access:
-    // its failure is logged, skipped, and reported by `create()`.
+    // A custom font registers without the window adapter, so it neither logs an error
+    // nor adds a creation attempt.
     let logs = Rc::new(RefCell::new(Vec::<String>::new()));
     let logs_handler = logs.clone();
     i_slint_backend_selector::with_global_context(|ctx| {
@@ -83,11 +81,6 @@ fn window_adapter_creation_error_is_returned() {
     };
     assert_eq!(message, "cannot create window adapter (attempt 2)");
 
-    // The failure that skipped the font registration is logged, and it is the same
-    // first error that create() reports.
     let logs = logs.borrow();
-    assert!(
-        logs.iter().any(|l| l == "cannot create window adapter (attempt 2)"),
-        "expected the skipped font registration to log the adapter failure, got {logs:?}"
-    );
+    assert!(logs.is_empty(), "expected the font to register without errors, got {logs:?}");
 }

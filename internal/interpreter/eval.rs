@@ -2400,34 +2400,39 @@ fn call_builtin_function(
                 && let Some(_root) = find_root_instance(ctx)
             {
                 #[cfg(feature = "std")]
-                if let Some(data) = _root.globals.resources.font_files.get(s.as_str()) {
-                    let blob =
-                        i_slint_core::textlayout::sharedparley::fontique::Blob::new(data.clone());
-                    _root.globals.context.font_context().borrow_mut().register_fonts(blob);
+                {
+                    let data = match _root.globals.resources.font_files.get(s.as_str()) {
+                        Some(data) => data.clone(),
+                        // The browser has no file system to read the font from,
+                        // and a font that failed to load got a warning when compiling.
+                        None if cfg!(all(target_arch = "wasm32", target_os = "unknown")) => {
+                            return Value::Void;
+                        }
+                        None => match std::fs::read(s.as_str()) {
+                            Ok(data) => alloc::sync::Arc::new(data),
+                            Err(e) => {
+                                i_slint_core::debug_log!(
+                                    "Cannot load custom font {}: {e}",
+                                    s.as_str()
+                                );
+                                return Value::Void;
+                            }
+                        },
+                    };
+                    let blob = i_slint_core::textlayout::sharedparley::fontique::Blob::new(data);
+                    _root
+                        .globals
+                        .context
+                        .font_context()
+                        .borrow_mut()
+                        .detect_and_register_fonts(blob);
                     _root.globals.context.mark_fonts_dirty();
-                    return Value::Void;
                 }
-                // The browser has no file system to read the font from,
-                // and a font that failed to load got a warning when compiling.
-                if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
-                    return Value::Void;
-                }
-                // Log and skip if the window adapter can't be created; the
-                // same error resurfaces when the window is actually used.
-                #[cfg(feature = "std")]
-                let result =
-                    _root.try_window_adapter().map_err(|e| e.to_string()).and_then(|adapter| {
-                        adapter
-                            .renderer()
-                            .register_font_from_path(&std::path::PathBuf::from(s.as_str()))
-                            .map_err(|e| format!("Cannot load custom font {}: {e}", s.as_str()))
-                    });
                 #[cfg(not(feature = "std"))]
-                let result: Result<(), String> =
-                    Err(format!("Cannot load custom font {} without a file system", s.as_str()));
-                if let Err(err) = result {
-                    i_slint_core::debug_log!("{err}");
-                }
+                i_slint_core::debug_log!(
+                    "Cannot load custom font {} without a file system",
+                    s.as_str()
+                );
             }
             Value::Void
         })(),
