@@ -84,6 +84,13 @@ export component ComboBoxBase {
         root.update-current-value();
     }
 
+    // The writes to `current-value` remove its default binding, so follow the current row here:
+    // `changed model` doesn't fire when rows change in place.
+    property <string> current-row-value: root.model[root.current-index];
+    changed current-row-value => {
+        root.update-current-value();
+    }
+
     // A write to `current-value` (host or declarative) expresses "select the row with this
     // value": look it up in `model` and resolve `current-index` — and, through it,
     // `current-value` itself — to match, or to "" if not found.
