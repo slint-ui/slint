@@ -159,30 +159,55 @@ export component ImageAssetEditor inherits Rectangle {
 
     EditorGrid { style: root.style.canvas.grid; }
 
-    if root.has-image: Rectangle {
+    if root.has-image: FocusScope {
         x: (parent.width - self.width - root.left-pane-offset) / 2;
         y: Metrics.space-medium;
         width: root.style.tabs.group-width;
         height: root.style.tabs.group-height;
-        border-radius: Metrics.radius-large;
-        background: Colors.subtle;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        accessible-role: tab-list;
+        accessible-label: @tr("Image editor modes");
+
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                return reject;
+            }
+            if event.text == Key.Home
+                || ((event.text == Key.LeftArrow || event.text == Key.RightArrow) && root.editing-nine-slice) {
+                preview-tab.activate();
+                preview-tab.focus();
+                return accept;
+            }
+            if event.text == Key.End || event.text == Key.LeftArrow || event.text == Key.RightArrow {
+                nine-slice-tab.activate();
+                nine-slice-tab.focus();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            border-radius: Metrics.radius-large;
+            background: Colors.subtle;
+        }
 
         HorizontalLayout {
             padding: Metrics.space-small;
             spacing: Metrics.space-small;
 
-            ImageEditorTab {
+            preview-tab := ImageEditorTab {
                 style: root.style.tabs;
-                label: @tr("Preview");
+                text: @tr("Preview");
                 selected: !root.editing-nine-slice;
                 clicked => {
                     root.mode = ImageAssetEditorMode.preview;
                 }
             }
 
-            ImageEditorTab {
+            nine-slice-tab := ImageEditorTab {
                 style: root.style.tabs;
-                label: @tr("9 Slice");
+                text: @tr("9 Slice");
                 selected: root.editing-nine-slice;
                 clicked => {
                     root.mode = ImageAssetEditorMode.nine-slice;

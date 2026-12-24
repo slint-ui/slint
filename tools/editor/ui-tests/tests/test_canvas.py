@@ -622,10 +622,8 @@ def test_image_asset_mode_destroys_canvas_without_replaying_palette_drop(
         asset_directory_row.single_click(slint_testing.PointerEventButton.Left)
         image_row = file_row(window, image_file)
         image_row.single_click(slint_testing.PointerEventButton.Left)
-        preview_tab = element(
-            window, "Preview", role=slint_testing.AccessibleRole.Button
-        )
-        assert preview_tab.accessible_checked
+        preview_tab = element(window, "Preview", role=slint_testing.AccessibleRole.Tab)
+        expect(preview_tab).to_be_selected()
         assert not elements(
             window, "Artboard", role=slint_testing.AccessibleRole.Region
         )

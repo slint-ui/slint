@@ -7,6 +7,7 @@ import { Api } from "../../../api.slint";
 import { InputSurface, EditorInput } from "../../../components/index.slint";
 import { InspectorExpressionField } from "../../../components/inspector/index.slint";
 import { ColorIndicator } from "color-indicator.slint";
+import { ColorSwatchButton } from "color-swatch-button.slint";
 import { InspectorColorValueField } from "color-value-field.slint";
 import { FillSession } from "../fill-session.slint";
 
@@ -60,7 +61,7 @@ export component InspectorColorField inherits Rectangle {
 
     if root.is-gradient: gradient-field := InputSurface {
         style: root.style.field;
-        focused: swatch-focus.has-focus;
+        focused: swatch-button.button-focused;
         hovered: gradient-touch.has-hover;
 
         HorizontalLayout {
@@ -81,10 +82,7 @@ export component InspectorColorField inherits Rectangle {
         }
 
         gradient-touch := TouchArea {
-            clicked => {
-                root.show-picker();
-                swatch-focus.focus();
-            }
+            clicked => { swatch-button.activate(); }
         }
     }
 
@@ -101,15 +99,21 @@ export component InspectorColorField inherits Rectangle {
         accessible-name: root.accessible-name;
         width: parent.width;
         value: root.value.code;
-        focused: self.input-focused || swatch-focus.has-focus;
+        focused: self.input-focused || swatch-button.button-focused;
         commit-key: root.commit-key;
         accepted(text) => { return root.accepted(text); }
 
         Rectangle { width: root.style.swatch-slot-width; }
     }
 
-    swatch-focus := FocusScope {
-        enabled: !root.is-literal-color && !root.is-expression;
+    swatch-button := ColorSwatchButton {
+        visible: !root.is-literal-color;
+        enabled: !root.is-literal-color;
+        tab-stop: !root.is-expression;
+        label: root.is-expression
+            ? @tr("Open {} in VS Code", root.accessible-name)
+            : @tr("{} color picker", root.accessible-name);
+        clicked => { root.activate-swatch(); }
         x: root.style.field.padding-inline;
         width: root.style.swatch-size;
         height: parent.height;
@@ -118,54 +122,35 @@ export component InspectorColorField inherits Rectangle {
                 FillSession.close-picker(false, true);
                 return accept;
             }
-            if event.text == Key.Return || event.text == Key.Space {
-                root.show-picker();
-                return accept;
-            }
             return reject;
         }
+    }
 
-        swatch-circle := Rectangle {
-            x: (parent.width - root.style.swatch-size) / 2;
-            y: (parent.height - root.style.swatch-size) / 2;
-            width: root.style.swatch-size;
-            height: root.style.swatch-size;
-            border-radius: self.width / 2;
-            clip: true;
+    // The solid field owns its button. Draw the resolved swatch over either field.
+    swatch-circle := Rectangle {
+        x: root.style.field.padding-inline;
+        y: (parent.height - root.style.swatch-size) / 2;
+        width: root.style.swatch-size;
+        height: root.style.swatch-size;
+        border-radius: self.width / 2;
+        clip: true;
 
-            if root.swatch-fill.kind == BrushKind.solid: ColorIndicator {
-                width: parent.width;
-                height: parent.height;
-                border-radius: parent.border-radius;
-                border-width: Metrics.border-width;
-                outline-color: root.style.swatch-border;
-                color: root.swatch-fill.color;
-                checker-light: root.style.checker.light;
-                checker-dark: root.style.checker.dark;
-            }
-
-            if root.swatch-fill.kind != BrushKind.solid: Rectangle {
-                background: root.swatch;
-                border-radius: parent.border-radius;
-                border-width: Metrics.border-width;
-                border-color: root.style.swatch-border;
-            }
+        if root.swatch-fill.kind == BrushKind.solid: ColorIndicator {
+            width: parent.width;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            border-width: Metrics.border-width;
+            outline-color: root.style.swatch-border;
+            color: root.swatch-fill.color;
+            checker-light: root.style.checker.light;
+            checker-dark: root.style.checker.dark;
         }
 
-        TouchArea {
-            visible: !root.is-literal-color;
-            accessible-role: AccessibleRole.button;
-            accessible-label: root.is-expression
-                ? @tr("Open {} in VS Code", root.accessible-name)
-                : @tr("{} color picker", root.accessible-name);
-            clicked => {
-                root.activate-swatch();
-                swatch-focus.focus();
-            }
-            accessible-action-default => {
-                root.activate-swatch();
-                swatch-focus.focus();
-            }
+        if root.swatch-fill.kind != BrushKind.solid: Rectangle {
+            background: root.swatch;
+            border-radius: parent.border-radius;
+            border-width: Metrics.border-width;
+            border-color: root.style.swatch-border;
         }
     }
 
@@ -204,8 +189,8 @@ export component InspectorColorField inherits Rectangle {
             },
             anchor-position: root.absolute-position,
             anchor-size: { width: root.width, height: root.height },
-            activation-position: root.is-gradient ? root.absolute-position : swatch-focus.absolute-position,
-            activation-size: { width: root.is-gradient ? root.width : swatch-focus.width, height: root.height },
+            activation-position: root.is-gradient ? root.absolute-position : swatch-button.absolute-position,
+            activation-size: { width: root.is-gradient ? root.width : swatch-button.width, height: root.height },
         });
     }
 
@@ -213,7 +198,7 @@ export component InspectorColorField inherits Rectangle {
     changed focus-generation => {
         if (FillSession.open || !FillSession.request.target.canvas) && FillSession.request.target.key == root.preview-key {
             if root.is-literal-color { solid-field.focus-swatch(); }
-            else { swatch-focus.focus(); }
+            else { swatch-button.focus(); }
         }
     }
 }

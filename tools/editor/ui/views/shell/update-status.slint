@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import { ButtonBase } from "../../../../headless/headless.slint";
 import { Style, Colors, Metrics, Typography } from "../../style.slint";
 import { Api, UpdateState } from "../../api.slint";
 import { Icons } from "../../icons/index.slint";
@@ -88,23 +89,24 @@ component ProgressRing inherits Rectangle {
     }
 }
 
-component UpdateStatusPill inherits Rectangle {
+component UpdateStatusPill inherits ButtonBase {
     private property <length> inset: Metrics.space-regular;
     private property <length> gap: Metrics.space-small;
 
     width: row.preferred-width;
     height: Style.shell.status-pill-height;
-    border-radius: self.height / 2;
-    background: UpdateStatus.tone().with-alpha(touch.has-hover ? 0.24 : 0.14);
-    accessible-role: button;
-    accessible-label: UpdateStatus.label();
+    text: UpdateStatus.label();
+    enabled: UpdateStatus.clickable();
+    mouse-cursor: pointer;
     accessible-value: UpdateStatus.shows-progress() ? UpdateStatus.percent(Api.update-download-progress) : "";
     accessible-description: Api.update-state == UpdateState.Error ? Api.update-error : "";
-    accessible-enabled: touch.enabled;
-    accessible-action-default => {
-        if touch.enabled {
-            touch.clicked();
-        }
+    clicked => { Api.check-for-update(); }
+
+    background << Rectangle {
+        border-radius: self.height / 2;
+        background: UpdateStatus.tone().with-alpha(root.hovered ? 0.24 : 0.14);
+        border-width: root.focus-visible ? Metrics.focus-width : 0px;
+        border-color: Colors.focus;
     }
 
     percent-slot := Text {
@@ -136,7 +138,7 @@ component UpdateStatusPill inherits Rectangle {
         }
 
         Text {
-            text: UpdateStatus.label();
+            text: root.text;
             color: UpdateStatus.tone();
             font-size: Typography.caption.size;
             font-weight: FontWeight.medium;
@@ -154,17 +156,10 @@ component UpdateStatusPill inherits Rectangle {
         }
     }
 
-    touch := TouchArea {
-        EditorTooltip {
-            hovered: touch.has-hover && Api.update-state == UpdateState.Error && Api.update-error != "";
-            text: UpdateStatus.label();
-            detail: Api.update-error;
-        }
-        enabled: UpdateStatus.clickable();
-        mouse-cursor: pointer;
-        clicked => {
-            Api.check-for-update();
-        }
+    EditorTooltip {
+        hovered: root.hovered && Api.update-state == UpdateState.Error && Api.update-error != "";
+        text: root.text;
+        detail: Api.update-error;
     }
 }
 
