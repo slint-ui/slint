@@ -194,6 +194,10 @@ pub(crate) struct SlintContextInner {
     pub(crate) change_handler_queue: crate::properties::ChangeHandlerQueue,
     #[cfg(feature = "std")]
     pub(crate) image_caches: Rc<crate::graphics::cache::ImageCaches>,
+    /// The actors registered with [`SlintContext::register_actor`], keyed by
+    /// the facade type's `TypeId`. Each value is an `Rc<ActorFactory<F>>`.
+    actor_factories:
+        RefCell<alloc::collections::BTreeMap<core::any::TypeId, Rc<dyn core::any::Any>>>,
 }
 
 /// This context is meant to hold the state and the backend.
@@ -277,6 +281,7 @@ impl SlintContext {
             change_handler_queue: Default::default(),
             #[cfg(feature = "std")]
             image_caches: Default::default(),
+            actor_factories: Default::default(),
         }));
         // The list's deadlines are measured on this context's clock from now on. Done after
         // construction because it needs a handle to the context that owns it.
@@ -296,6 +301,38 @@ impl SlintContext {
     /// [`Self::run_change_handlers`] runs it.
     pub fn change_handler_queue(&self) -> &crate::properties::ChangeHandlerQueue {
         &self.0.change_handler_queue
+    }
+
+    /// Register the actor for the `@actor` component whose generated facade type
+    /// is `F`. For every instance of the component created in this context,
+    /// `factory` is called with the instance's facade; it returns the handler
+    /// that receives the instance's messages. Replaces a previous registration
+    /// for `F`.
+    pub fn register_actor<F, H>(&self, factory: impl Fn(&F) -> H + 'static)
+    where
+        F: crate::actor::ActorFacade,
+        H: FnMut(&F, F::Message) + 'static,
+    {
+        let factory: Rc<crate::actor::ActorFactory<F>> =
+            Rc::new(move |facade: &F| Box::new(factory(facade)) as Box<_>);
+        self.0
+            .actor_factories
+            .borrow_mut()
+            .insert(core::any::TypeId::of::<F>(), Rc::new(factory) as Rc<dyn core::any::Any>);
+    }
+
+    /// The actor registered for the facade type `F`, if any.
+    pub fn actor_factory<F: crate::actor::ActorFacade>(
+        &self,
+    ) -> Option<Rc<crate::actor::ActorFactory<F>>> {
+        let factories = self.0.actor_factories.borrow();
+        let factory = factories.get(&core::any::TypeId::of::<F>())?;
+        factory.downcast_ref::<Rc<crate::actor::ActorFactory<F>>>().cloned()
+    }
+
+    /// Whether an actor is registered for the facade type with the given `TypeId`.
+    pub fn has_actor_factory(&self, facade_type: core::any::TypeId) -> bool {
+        self.0.actor_factories.borrow().contains_key(&facade_type)
     }
 
     /// Return a reference to the platform abstraction
