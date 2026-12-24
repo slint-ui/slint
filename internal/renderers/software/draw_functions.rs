@@ -1588,14 +1588,17 @@ pub use i_slint_core::graphics::Rgb565Pixel;
 
 impl TargetPixel for Rgb565Pixel {
     fn blend(&mut self, color: PremultipliedRgbaColor) {
-        // Blend with the full 8-bit alpha. Quantizing alpha to 5 bits here
-        // turns a fade on an RGB565 target into about 20 visible steps, no
-        // matter how smoothly the animation itself is sampled.
-        let a = u16::from(u8::MAX - color.alpha);
-        let r = (u16::from(self.red()) * a / 255) + u16::from(color.red);
-        let g = (u16::from(self.green()) * a / 255) + u16::from(color.green);
-        let b = (u16::from(self.blue()) * a / 255) + u16::from(color.blue);
-        self.0 = ((r & 0b1111_1000) << 8) | ((g & 0b1111_1100) << 3) | (b >> 3);
+        const R_MASK: u32 = 0b1111_1000_0000_0000;
+        const G_MASK: u32 = 0b0000_0111_1110_0000;
+        const B_MASK: u32 = 0b0000_0000_0001_1111;
+        // Inverse alpha in 1..=256, so a shift by 8 replaces division by 255.
+        let a = 256 - u32::from(color.alpha);
+        let d = u32::from(self.0);
+        // Red in bits 20..=16 and blue in bits 4..=0, so one multiply covers both.
+        let rb = ((d & R_MASK) << 5) | (d & B_MASK);
+        let rb = rb * a + (u32::from(color.red) << 21) + (u32::from(color.blue) << 5);
+        let g = ((d & G_MASK) >> 5) * a + (u32::from(color.green) << 6);
+        self.0 = (((rb >> 13) & R_MASK) | ((g >> 3) & G_MASK) | ((rb >> 8) & B_MASK)) as u16;
     }
 
     fn from_rgb(r: u8, g: u8, b: u8) -> Self {
@@ -1689,12 +1692,41 @@ fn rgb565() {
 
 #[test]
 fn rgb565_blend_uses_eight_bit_alpha() {
-    // Alpha 4 and alpha 0 used to collapse to the same 5-bit value, so a long
-    // fade moved in ~20 steps. At alpha 4, green keeps 251/255 of its value
-    // (0x07c0); the 5-bit path kept 31/32 and rounded to 0x07a0.
+    // The old 5-bit path mapped alpha 0..=3 to 32 and alpha 4 to 31, so a fade
+    // moved in about 20 steps. At alpha 4, 8-bit blending keeps green at 0x07c0;
+    // the 5-bit path kept 31/32 and rounded to 0x07a0.
     let mut pixel = Rgb565Pixel(0x07e0);
     pixel.blend(PremultipliedRgbaColor { red: 0, green: 0, blue: 0, alpha: 4 });
     assert_eq!(pixel.0, 0x07c0);
+}
+
+#[test]
+fn rgb565_blend_packed_edge_cases() {
+    // Alpha 0 leaves the destination unchanged.
+    let mut pixel = Rgb565Pixel(0xffff);
+    pixel.blend(PremultipliedRgbaColor { red: 0, green: 0, blue: 0, alpha: 0 });
+    assert_eq!(pixel.0, 0xffff);
+
+    // Alpha 255 writes the source, quantized to RGB565.
+    let mut pixel = Rgb565Pixel(0x0000);
+    pixel.blend(PremultipliedRgbaColor { red: 0xff, green: 0xff, blue: 0xff, alpha: 255 });
+    assert_eq!(pixel.0, 0xffff);
+
+    // Max destination channels blended with a matching half-alpha source stay white.
+    let mut pixel = Rgb565Pixel(0xffff);
+    pixel.blend(PremultipliedRgbaColor { red: 0x80, green: 0x80, blue: 0x80, alpha: 0x80 });
+    assert_eq!(pixel.0, 0xffff);
+
+    // A fade from full green to black uses every RGB565 green level, and red
+    // and blue stay clear so the packed red/blue multiply cannot leak.
+    let mut seen = [false; 64];
+    for alpha in 0..=255u8 {
+        let mut pixel = Rgb565Pixel(0x07e0);
+        pixel.blend(PremultipliedRgbaColor { red: 0, green: 0, blue: 0, alpha });
+        assert_eq!(pixel.0 & !0x07e0, 0, "red or blue bits set at alpha {alpha}");
+        seen[((pixel.0 & 0x07e0) >> 5) as usize] = true;
+    }
+    assert_eq!(seen.iter().filter(|level| **level).count(), 64);
 }
 
 #[test]
