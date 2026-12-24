@@ -20,6 +20,7 @@ use jni::objects::{JClass, JClassLoader, JString, LoaderContext};
 use jni::sys::{jfloat, jint};
 use jni::{Env, JavaVM, bind_java_type};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Maps an Android `Configuration.fontScale` to a Slint default font size.
@@ -145,6 +146,10 @@ bind_java_type! {
         pub static fn set_cursor_blink_suspended {
             sig = (suspended: jboolean) -> (),
             fn = callback_set_cursor_blink_suspended,
+        },
+        pub static fn on_back_started {
+            sig = () -> (),
+            fn = callback_on_back_started,
         },
         pub static fn on_back_invoked {
             sig = () -> (),
@@ -1062,6 +1067,25 @@ fn callback_set_cursor_blink_suspended<'local>(
         }
     })
     .unwrap();
+    Ok(())
+}
+
+/// Whether `onBackStarted` of the `OnBackAnimationCallback` was called.
+/// Android calls it only when the app enables back callbacks, which doesn't change while it runs.
+/// For the Back key, Android calls it before it sends the key to the input queue.
+/// Android 16 still sends the key to the queue, canceled, after calling the callback.
+static BACK_CALLBACK_ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Whether Back comes from the `OnBackAnimationCallback`, and not from the input queue.
+pub(crate) fn back_callback_enabled() -> bool {
+    BACK_CALLBACK_ENABLED.load(Ordering::Relaxed)
+}
+
+fn callback_on_back_started<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+) -> Result<(), jni::errors::Error> {
+    BACK_CALLBACK_ENABLED.store(true, Ordering::Relaxed);
     Ok(())
 }
 

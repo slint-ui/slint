@@ -47,6 +47,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.Magnifier;
 import android.widget.PopupWindow;
+import android.window.BackEvent;
+import android.window.OnBackAnimationCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -930,7 +932,17 @@ public class SlintAndroidJavaHelper {
         // it into Slint's key-event pipeline.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             mActivity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, SlintAndroidJavaHelper::onBackInvoked);
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, new OnBackAnimationCallback() {
+                        @Override
+                        public void onBackStarted(BackEvent backEvent) {
+                            SlintAndroidJavaHelper.onBackStarted();
+                        }
+
+                        @Override
+                        public void onBackInvoked() {
+                            SlintAndroidJavaHelper.onBackInvoked();
+                        }
+                    });
         }
     }
 
@@ -1027,6 +1039,8 @@ public class SlintAndroidJavaHelper {
     public static native void setNightMode(int nightMode);
 
     public static native void setFontScale(float fontScale);
+
+    public static native void onBackStarted();
 
     public static native void onBackInvoked();
 
