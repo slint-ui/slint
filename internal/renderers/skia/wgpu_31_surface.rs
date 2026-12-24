@@ -766,11 +766,20 @@ impl Backend {
         _skia_surface: &mut skia_safe::Surface,
     ) -> Result<(), PlatformError> {
         match self {
-            // Metal and D3D12 have no image layout for Skia to hand back.
+            // Metal has no image layout for Skia to hand back.
             #[cfg(target_vendor = "apple")]
             Self::Metal => Ok(()),
             #[cfg(target_family = "windows")]
-            Self::Dx12 => Ok(()),
+            Self::Dx12 => _gr_context
+                .flush_surface_with_access(
+                    _skia_surface,
+                    skia_safe::surface::BackendSurfaceAccess::Present,
+                    &Default::default(),
+                )
+                .map(drop)
+                .map_err(|err| {
+                    format!("Skia renderer: flushing for present failed: {err:?}").into()
+                }),
             #[cfg(skia_wgpu_vulkan)]
             Self::Vulkan { queue_family_index } => vulkan::release_vulkan_surface(
                 _gr_context,
