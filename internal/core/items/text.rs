@@ -9,10 +9,10 @@ When adding an item or a property, it needs to be kept in sync with different pl
 Lookup the [`crate::items`] module documentation.
 */
 use super::{
-    EventResult, FontMetrics, InputMethodHints, InputType, Item, ItemConsts, ItemRc, ItemRef,
-    KeyEventArg, KeyEventResult, KeyEventType, PointArg, PointerEventButton, RenderingResult,
-    StringArg, TextHorizontalAlignment, TextOverflow, TextStrokeStyle, TextVerticalAlignment,
-    TextWrap, VoidArg,
+    AllowedDragActions, DragAction, DropEvent, EventResult, FontMetrics, InputMethodHints,
+    InputType, Item, ItemConsts, ItemRc, ItemRef, KeyEventArg, KeyEventResult, KeyEventType,
+    PointArg, PointerEventButton, RenderingResult, StringArg, TextHorizontalAlignment,
+    TextOverflow, TextStrokeStyle, TextVerticalAlignment, TextWrap, VoidArg,
 };
 use crate::graphics::{Brush, Color, FontRequest};
 use crate::input::{
@@ -1177,6 +1177,10 @@ pub struct TextInput {
     preferred_x_pos: Cell<Coord>,
     /// 0 = not pressed, 1 = single press, 2 = double clicked+press , ...
     pressed: Cell<u8>,
+    /// Where a drop of the text dragged over the input inserts it, or -1.
+    drop_position: Property<i32>,
+    /// What a drop of the text dragged over the input does.
+    pub(super) drop_action: Cell<DragAction>,
     undo_items: Cell<SharedVector<UndoItem>>,
     redo_items: Cell<SharedVector<UndoItem>>,
     /// Mirror of `text` as of the last internal edit. Used by the change handler installed
@@ -1189,6 +1193,7 @@ pub struct TextInput {
 
 impl Item for TextInput {
     fn init(self: Pin<&Self>, self_rc: &ItemRc) {
+        self.drop_position.set(-1);
         // Seed the mirror so the change handler doesn't treat the initial text as external.
         self.internal_text.set(self.text());
         self.text_change_tracker.init_delayed(
@@ -1356,7 +1361,33 @@ impl Item for TextInput {
                     Clipboard::SelectionClipboard,
                 );
             }
-            MouseEvent::Exit => self.as_ref().pressed.set(0),
+            MouseEvent::Exit => {
+                self.as_ref().pressed.set(0);
+                self.drop_position.set(-1);
+                self.drop_action.set(DragAction::None);
+            }
+            MouseEvent::DragMove { event: drop_event, allowed }
+            | MouseEvent::Drop { event: drop_event, allowed } => {
+                let Some(DropTarget { access, text, offset, action }) =
+                    self.drop_target(drop_event, *allowed, window_adapter, self_rc)
+                else {
+                    self.drop_position.set(-1);
+                    self.drop_action.set(DragAction::None);
+                    return InputEventResult::EventIgnored;
+                };
+                self.drop_action.set(action);
+                if let MouseEvent::Drop { .. } = event {
+                    self.drop_position.set(-1);
+                    self.ensure_focus_and_ime(window_adapter, self_rc);
+                    self.anchor_position_byte_offset.set(offset as i32);
+                    self.cursor_position_byte_offset.set(offset as i32);
+                    self.insert(access, &text, window_adapter, self_rc);
+                    self.anchor_position_byte_offset.set(offset as i32);
+                } else {
+                    self.drop_position.set(offset as i32);
+                    *cursor = super::MouseCursorInner::BuiltIn(super::cursor_for_action(action));
+                }
+            }
             MouseEvent::Moved { position, .. } => {
                 let pressed = self.as_ref().pressed.get();
                 if pressed > 0 {
@@ -1510,7 +1541,9 @@ impl Item for TextInput {
                             delete(access, TextCursorDirection::EndOfCurrentParagraph)
                         }
                         (TextShortcut::OpenLine, Some(access)) => {
-                            if self.single_line() || !self.accept_text_input("\n", window_adapter) {
+                            if self.single_line()
+                                || !self.accept_text_input("\n", None, window_adapter)
+                            {
                                 return KeyEventResult::EventIgnored;
                             }
                             self.insert(access, "\n", window_adapter, self_rc);
@@ -1555,7 +1588,7 @@ impl Item for TextInput {
                     return KeyEventResult::EventIgnored;
                 }
 
-                if !self.accept_text_input(event.key_event.text.as_str(), window_adapter) {
+                if !self.accept_text_input(event.key_event.text.as_str(), None, window_adapter) {
                     return KeyEventResult::EventIgnored;
                 }
 
@@ -1581,7 +1614,7 @@ impl Item for TextInput {
                     self.preedit_text.set(Default::default());
                     return KeyEventResult::EventIgnored;
                 };
-                if !self.accept_text_input(&event.key_event.text, window_adapter) {
+                if !self.accept_text_input(&event.key_event.text, None, window_adapter) {
                     return KeyEventResult::EventIgnored;
                 }
 
@@ -1879,6 +1912,14 @@ pub struct TextInputVisualRepresentation {
     /// The color of the blinking cursor
     pub cursor_color: Color,
     text_without_password: Option<SharedString>,
+}
+
+/// Where and how a `TextInput` takes a drop of text.
+struct DropTarget {
+    access: TextEditAccess,
+    text: SharedString,
+    offset: usize,
+    action: DragAction,
 }
 
 /// What the characters of a password field are displayed as. The same everywhere, so that
@@ -2478,7 +2519,7 @@ impl TextInput {
         };
         let swapped = [second, first].concat();
         set_selection(start, end);
-        if self.accept_text_input(&swapped, window_adapter) {
+        if self.accept_text_input(&swapped, None, window_adapter) {
             self.insert(access, &swapped, window_adapter, self_rc);
         } else {
             set_selection(cursor, cursor);
@@ -2656,6 +2697,36 @@ impl TextInput {
         );
     }
 
+    /// Where and how the input takes the drop of `event`, or `None` unless it carries text that
+    /// the input accepts there.
+    fn drop_target(
+        self: Pin<&Self>,
+        event: &DropEvent,
+        allowed: AllowedDragActions,
+        window_adapter: &Rc<dyn WindowAdapter>,
+        self_rc: &ItemRc,
+    ) -> Option<DropTarget> {
+        let access = self.user_edit_access()?;
+        // File managers offer a dragged file as text too, but the drop is meant for a DropArea.
+        #[cfg(feature = "std")]
+        if event.data.has_file_paths() {
+            return None;
+        }
+        let text = event.data.plain_text().ok().filter(|text| !text.is_empty())?;
+        let position = crate::lengths::logical_point_from_api(event.position);
+        let (offset, _) = self.byte_offset_for_position(position, window_adapter, self_rc);
+        if !self.accept_text_input(&text, Some(offset), window_adapter) {
+            return None;
+        }
+        let action = match event.proposed_action {
+            DragAction::Move if allowed.move_ => DragAction::Move,
+            _ if allowed.copy => DragAction::Copy,
+            _ if allowed.move_ => DragAction::Move,
+            _ => return None,
+        };
+        Some(DropTarget { access, text, offset, action })
+    }
+
     pub fn copy(self: Pin<&Self>, window_adapter: &Rc<dyn WindowAdapter>) {
         self.copy_clipboard(window_adapter, Clipboard::DefaultClipboard);
     }
@@ -2765,7 +2836,10 @@ impl TextInput {
             let selection_range = selection_anchor_pos..selection_cursor_pos;
             let cursor_position = self.cursor_position(&text);
             let cursor_visible = self.draws_cursor();
-            let cursor_position = if cursor_visible && selection_range.is_empty() {
+            let drop_position = self.drop_position();
+            let cursor_position = if drop_position >= 0 {
+                Some(safe_byte_offset(drop_position, &text))
+            } else if cursor_visible && selection_range.is_empty() {
                 Some(cursor_position)
             } else {
                 None
@@ -3014,9 +3088,12 @@ impl TextInput {
         window_adapter.renderer().font_metrics(font_request)
     }
 
+    /// Whether the input type allows inserting `text_to_insert` at the byte offset `at`, or in
+    /// place of the selection if `None`.
     fn accept_text_input(
         self: Pin<&Self>,
         text_to_insert: &str,
+        at: Option<usize>,
         window_adapter: &Rc<dyn WindowAdapter>,
     ) -> bool {
         let input_type = self.input_type();
@@ -3024,7 +3101,7 @@ impl TextInput {
         match input_type {
             InputType::Number => return text_to_insert.chars().all(|ch| ch.is_ascii_digit()),
             InputType::Decimal => {
-                let (a, c) = self.selection_anchor_and_cursor();
+                let (a, c) = at.map_or_else(|| self.selection_anchor_and_cursor(), |at| (at, at));
                 let current = self.text();
                 let candidate = [&current[..a], text_to_insert, &current[c..]].concat();
 
