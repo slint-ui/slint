@@ -320,6 +320,8 @@ export component EditorUi inherits Window {
 
     VerticalLayout {
         if !Api.startup-wizard-visible: editor := FocusScope {
+            focus-on-tab-navigation: false;
+
             private property <bool> shadow-open: ShadowSession.open;
             changed shadow-open => { if !self.shadow-open { self.focus(); } }
             private property <bool> editor-focus-requested: root.editor-focus-requested;
