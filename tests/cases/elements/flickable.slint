@@ -64,10 +64,12 @@ export component TestCase inherits Window {
 
     in-out property<length> offset_x: -f.content_x;
     in-out property<length> offset_y: -f.content_y;
+    in-out property<length> content_y <=> f.content_y;
     in-out property<bool> inner_ta_pressed: inner_ta.pressed;
     in-out property<bool> inner_ta_has_hover: inner_ta.has_hover;
     in-out property<string> inner_ta_events;
     in-out property<bool> ta2_has_hover: ta2.has_hover;
+    in-out property<bool> ta2_pressed: ta2.pressed;
     in-out property<length> inner_offset_x: -inner_f.content_x;
     in-out property<length> inner_offset_y: -inner_f.content_y;
     in-out property<int> clicked;
@@ -627,6 +629,133 @@ assert!(!instance.get_inner_ta_pressed());
 assert!(!instance.get_inner_ta_has_hover());
 assert_eq!(instance.get_clicked(), 0);
 assert_eq!(instance.get_double_clicked(), 0);
+```
+
+```rust side_virtual_keyboard_keeps_input
+// A virtual keyboard beside the Flickable doesn't take input from it.
+// Android below API 30 reports a visible navigation bar in landscape as a keyboard on the right,
+// which used to give the Flickable a negative height, so it dropped every press.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition, LogicalSize};
+use slint_testing::AutoBool;
+let instance = TestCase::new().unwrap();
+let flickable = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::f")
+    .next()
+    .unwrap();
+slint_testing::set_flickable_physics(&flickable, AutoBool::Off, AutoBool::Off);
+let drag = |from: LogicalPosition, to: LogicalPosition| {
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: from });
+    slint_testing::mock_elapsed_time(5000);
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position: from, button: PointerEventButton::Left });
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: to });
+    let offset_y = instance.get_offset_y();
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position: to, button: PointerEventButton::Left });
+    slint_testing::mock_elapsed_time(5000);
+    offset_y
+};
+
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(480., 0.),
+    LogicalSize::new(20., 500.),
+    i_slint_core::InternalToken,
+);
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(175.0, 175.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(50);
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(175.0, 175.0), button: PointerEventButton::Left });
+assert_eq!(instance.get_clicked(), 15_00015);
+assert_eq!(drag(LogicalPosition::new(300., 300.), LogicalPosition::new(300., 250.)), 50.);
+
+// A keyboard that starts below the Flickable's top but lies beside it doesn't clip it either.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(495., 300.),
+    LogicalSize::new(5., 200.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 400.), LogicalPosition::new(300., 350.)), before + 50.);
+
+// Nor does one on the left.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 0.),
+    LogicalSize::new(20., 500.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 300.), LogicalPosition::new(300., 250.)), before + 50.);
+```
+
+```rust bottom_virtual_keyboard_clips_input
+// A virtual keyboard over the bottom of the Flickable stops presses on the keyboard from reaching it.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition, LogicalSize};
+use slint_testing::AutoBool;
+let instance = TestCase::new().unwrap();
+let flickable = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::f")
+    .next()
+    .unwrap();
+slint_testing::set_flickable_physics(&flickable, AutoBool::Off, AutoBool::Off);
+let drag = |from: LogicalPosition, to: LogicalPosition| {
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: from });
+    slint_testing::mock_elapsed_time(5000);
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position: from, button: PointerEventButton::Left });
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: to });
+    let offset_y = instance.get_offset_y();
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position: to, button: PointerEventButton::Left });
+    slint_testing::mock_elapsed_time(5000);
+    offset_y
+};
+
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 300.),
+    LogicalSize::new(500., 200.),
+    i_slint_core::InternalToken,
+);
+assert_eq!(drag(LogicalPosition::new(300., 400.), LogicalPosition::new(300., 350.)), 0.);
+assert_eq!(drag(LogicalPosition::new(300., 250.), LogicalPosition::new(300., 200.)), 50.);
+
+// A keyboard that starts at or above the Flickable's top covers all of it.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 0.),
+    LogicalSize::new(500., 500.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 250.), LogicalPosition::new(300., 200.)), before);
+
+// A keyboard below the Flickable's bottom doesn't change how far it scrolls.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 495.),
+    LogicalSize::new(500., 5.),
+    i_slint_core::InternalToken,
+);
+instance.set_content_y(-1620.);
+slint_testing::mock_elapsed_time(5000);
+assert_eq!(instance.get_offset_y(), 1620.);
+```
+
+```rust side_virtual_keyboard_keeps_input_above_window_top
+// A Flickable that starts above the window's top edge, scrolled up inside another one,
+// still gets input next to a keyboard rectangle that doesn't span its width.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition, LogicalSize};
+use slint_testing::AutoBool;
+let instance = TestCase::new().unwrap();
+for id in ["TestCase::f", "TestCase::inner_f"] {
+    let flickable = slint_testing::ElementHandle::find_by_element_id(&instance, id).next().unwrap();
+    slint_testing::set_flickable_physics(&flickable, AutoBool::Off, AutoBool::Off);
+}
+// inner_f now spans window x 260..360 and y -30..70.
+instance.set_content_y(-290.);
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(300., 0.),
+    LogicalSize::new(200., 500.),
+    i_slint_core::InternalToken,
+);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(280.0, 20.0) });
+assert!(instance.get_ta2_has_hover());
+slint_testing::mock_elapsed_time(5000);
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(280.0, 20.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(200);
+assert!(instance.get_ta2_pressed());
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(280.0, 20.0), button: PointerEventButton::Left });
+assert!(!instance.get_ta2_pressed());
 ```
 
 */
