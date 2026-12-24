@@ -92,6 +92,7 @@ macro_rules! for_each_builtin_structs {
                 touch_finger_id: i32,
                 /// `true` when this press or release belongs to the click that activated the window on macOS.
                 /// Always `false` with backends other than winit, on other platforms, and for other event kinds.
+                #[since("1.20")]
                 is_activation_click: bool,
             }
 
