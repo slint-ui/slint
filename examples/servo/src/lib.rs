@@ -9,11 +9,12 @@ mod gl_bindings {
     include!(concat!(env!("OUT_DIR"), "/gl_bindings.rs"));
 }
 
-use std::cell::Cell;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use slint::ComponentHandle;
 
-use crate::webview::WebView;
+use crate::webview::{SlintServoAdapter, WebView};
 
 slint::include_modules!();
 
@@ -22,12 +23,16 @@ pub fn main() {
 
     let app = MyApp::new().expect("Failed to create Slint application - check UI resources");
 
-    let initialized = Cell::new(false);
+    // main owns the adapter that WebView::new returns; nothing else keeps it alive.
+    let web_view: Rc<RefCell<Option<Rc<SlintServoAdapter>>>> = Rc::default();
+    let web_view_slot = web_view.clone();
     let app_weak = app.as_weak();
 
     app.window()
         .set_rendering_notifier(move |state, graphics_api| {
-            if !matches!(state, slint::RenderingState::RenderingSetup) || initialized.get() {
+            if !matches!(state, slint::RenderingState::RenderingSetup)
+                || web_view_slot.borrow().is_some()
+            {
                 return;
             }
             let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
@@ -37,12 +42,32 @@ pub fn main() {
                 );
             };
             let app = app_weak.upgrade().expect("App dropped before rendering setup");
-            WebView::new(app, "https://slint.dev".into(), device.clone(), queue.clone());
-            initialized.set(true);
+            let adapter =
+                WebView::new(app, "https://slint.dev".into(), device.clone(), queue.clone());
+            *web_view_slot.borrow_mut() = Some(adapter);
         })
         .expect("Failed to install rendering notifier");
 
     app.run().expect("Application failed to run - check for runtime errors");
+
+    // Shut Servo down while the window and its wgpu device still exist.
+    if let Some(adapter) = web_view.take() {
+        shut_down_web_view(adapter);
+    }
+}
+
+/// Closes the web view, shuts Servo down and releases the adapter.
+fn shut_down_web_view(adapter: Rc<SlintServoAdapter>) {
+    adapter.shutdown();
+    let adapter_weak = Rc::downgrade(&adapter);
+    drop(adapter);
+    // Nothing else may hold the adapter: the delegate, the Servo event loop task and the UI
+    // callbacks only have weak references.
+    debug_assert_eq!(
+        adapter_weak.strong_count(),
+        0,
+        "SlintServoAdapter is still referenced after shutdown"
+    );
 }
 
 #[cfg(target_os = "android")]
