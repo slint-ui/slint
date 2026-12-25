@@ -22,7 +22,7 @@ pub(crate) fn shapes_drop_shadow(elem: &Element, name: &str) -> bool {
     DROP_SHADOW_SHAPE_PROPERTIES.contains(&name)
         && crate::typeregister::RESERVED_DROP_SHADOW_PROPERTIES
             .iter()
-            .any(|(p, _)| elem.is_binding_set(p, true))
+            .any(|(p, _)| elem.is_property_set(p))
 }
 
 #[derive(Copy, Clone)]
@@ -250,17 +250,19 @@ fn has_backdrop_blur(element: &ElementRc) -> bool {
         || is_assigned(&element.borrow(), "backdrop-blur")
 }
 
-fn take_backdrop_blur_binding(element: &ElementRc) -> Option<BindingExpression> {
-    if is_assigned(&element.borrow(), "backdrop-blur") {
+/// Takes the binding that the lowered element gets for `property_name`.
+/// The property stays on `element` if something assigns to it.
+fn take_binding_or_alias(element: &ElementRc, property_name: &str) -> Option<BindingExpression> {
+    if is_assigned(&element.borrow(), property_name) {
         let mut binding = BindingExpression::new_two_way(
-            NamedReference::new(element, SmolStr::new_static("backdrop-blur")).into(),
+            NamedReference::new(element, property_name.into()).into(),
         );
         binding.span = Some(element.borrow().to_source_location());
         return Some(binding);
     }
     let mut element = element.borrow_mut();
-    let binding = element.take_binding("backdrop-blur")?;
-    element.property_declarations.remove("backdrop-blur");
+    let binding = element.take_binding(property_name)?;
+    element.property_declarations.remove(property_name);
     Some(binding)
 }
 
@@ -270,14 +272,9 @@ fn take_shadow_property_bindings(
 ) -> HashMap<SmolStr, BindingExpression> {
     kind.property_list()
         .iter()
-        .flat_map(|(shadow_property_name, _)| {
-            let shadow_property_name = SmolStr::new(shadow_property_name);
-            let mut element = element.borrow_mut();
-            element.take_binding(&shadow_property_name).map(|binding| {
-                // Remove the shadow property that was also materialized as a fake property by now.
-                element.property_declarations.remove(&shadow_property_name);
-                (shadow_property_name, binding)
-            })
+        .filter_map(|(property_name, _)| {
+            let binding = take_binding_or_alias(element, property_name)?;
+            Some((SmolStr::new_static(property_name), binding))
         })
         .collect()
 }
@@ -303,7 +300,7 @@ pub fn lower_shadow_properties(
             );
         }
     }
-    if let Some(binding) = take_backdrop_blur_binding(&component.root_element) {
+    if let Some(binding) = take_binding_or_alias(&component.root_element, "backdrop-blur") {
         diag.push_warning(
             "'backdrop-blur' has no effect on the root element; set it on a child 'Rectangle'"
                 .into(),
@@ -334,7 +331,7 @@ pub fn lower_shadow_properties(
                 let rect = &component.root_element;
                 let drop = take_shadow_property_bindings(rect, ShadowKind::Drop);
                 let inner = take_shadow_property_bindings(rect, ShadowKind::Inner);
-                let blur = take_backdrop_blur_binding(rect).and_then(|binding| {
+                let blur = take_binding_or_alias(rect, "backdrop-blur").and_then(|binding| {
                     create_backdrop_blur_element(binding, rect, type_register, diag)
                 });
                 (drop, inner, blur)
@@ -405,7 +402,7 @@ pub fn lower_shadow_properties(
             let drop_shadow_properties = take_shadow_property_bindings(&child, ShadowKind::Drop);
             let inner_shadow_properties = take_shadow_property_bindings(&child, ShadowKind::Inner);
 
-            if let Some(binding) = take_backdrop_blur_binding(&child)
+            if let Some(binding) = take_binding_or_alias(&child, "backdrop-blur")
                 && let Some(blur_elem) =
                     create_backdrop_blur_element(binding, &child, type_register, diag)
             {
