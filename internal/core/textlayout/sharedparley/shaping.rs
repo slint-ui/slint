@@ -10,6 +10,7 @@
 //! dependencies, so neither may shape through anything narrower.
 
 use super::*;
+use i_slint_common::styled_text::FormattedSpan;
 
 /// Font size of inline `code` runs, as a fraction of the surrounding body
 /// text. Matches the convention used by GitHub-style markdown renderers — the
@@ -180,7 +181,7 @@ impl LayoutWithoutLineBreaksBuilder {
         &self,
         font_context: &mut FontContext,
         text: &str,
-        formatting: impl IntoIterator<Item = i_slint_common::styled_text::FormattedSpan>,
+        formatting: impl IntoIterator<Item = FormattedSpan>,
         link_color: Option<Color>,
     ) -> parley::Layout<Brush> {
         use i_slint_common::styled_text::Style;
@@ -288,6 +289,8 @@ pub(super) struct TextSource {
     ranges: Vec<Range<usize>>,
     builder: LayoutWithoutLineBreaksBuilder,
     link_color: Color,
+    /// Styles for byte ranges of plain text, such as the text an input method composes.
+    plain_formatting: Vec<FormattedSpan>,
 }
 
 impl TextSource {
@@ -300,7 +303,29 @@ impl TextSource {
             PlainOrStyledText::Plain(text) => paragraph_ranges(text).collect(),
             PlainOrStyledText::Styled(text) => crate::styled_text::raw_text_ranges(text).collect(),
         };
-        Self { text, ranges, builder, link_color }
+        Self { text, ranges, builder, link_color, plain_formatting: Vec::new() }
+    }
+
+    /// Styles byte ranges of plain text; see [`RenderString::formatting`](crate::item_rendering::RenderString::formatting).
+    pub(super) fn with_plain_formatting(mut self, formatting: Vec<FormattedSpan>) -> Self {
+        self.plain_formatting = formatting;
+        self
+    }
+
+    /// The plain text styles within `range`, relative to its start.
+    fn plain_formatting_in(
+        &self,
+        range: &Range<usize>,
+    ) -> impl Iterator<Item = FormattedSpan> + '_ {
+        let range = range.clone();
+        self.plain_formatting.iter().filter_map(move |span| {
+            let start = span.range.start.max(range.start);
+            let end = span.range.end.min(range.end);
+            (start < end).then(|| FormattedSpan {
+                range: start - range.start..end - range.start,
+                style: span.style.clone(),
+            })
+        })
     }
 
     pub(super) fn line_height_factor(&self) -> Option<f32> {
@@ -317,6 +342,9 @@ impl TextSource {
             (PlainOrStyledText::Plain(old), PlainOrStyledText::Plain(new)) => {
                 common_ends(&previous.ranges, &self.ranges, |old_range, new_range| {
                     old[old_range.clone()] == new[new_range.clone()]
+                        && previous
+                            .plain_formatting_in(old_range)
+                            .eq(self.plain_formatting_in(new_range))
                 })
             }
             (PlainOrStyledText::Styled(old), PlainOrStyledText::Styled(new)) => {
@@ -345,12 +373,20 @@ impl TextSource {
         let changed = (prefix..ranges.len() - suffix).map(|index| {
             let range = ranges[index].clone();
             let paragraph = match &self.text {
-                PlainOrStyledText::Plain(text) => {
-                    ParagraphSource { text: &text[range.clone()], range, styled: None }
-                }
+                PlainOrStyledText::Plain(text) => ParagraphSource {
+                    text: &text[range.clone()],
+                    plain_formatting: self.plain_formatting_in(&range).collect(),
+                    range,
+                    styled: None,
+                },
                 PlainOrStyledText::Styled(text) => {
                     let styled = &text.paragraphs[index];
-                    ParagraphSource { text: &styled.text, range, styled: Some(styled) }
+                    ParagraphSource {
+                        text: &styled.text,
+                        range,
+                        styled: Some(styled),
+                        plain_formatting: Vec::new(),
+                    }
                 }
             };
             f(font_context, paragraph)
@@ -366,11 +402,17 @@ struct ParagraphSource<'a> {
     text: &'a str,
     range: Range<usize>,
     styled: Option<&'a i_slint_common::styled_text::StyledTextParagraph>,
+    /// The styles of plain text, relative to the paragraph.
+    plain_formatting: Vec<FormattedSpan>,
 }
 
 impl ParagraphSource<'_> {
     fn build(&self, source: &TextSource, font_context: &mut FontContext) -> parley::Layout<Brush> {
-        let formatting = self.styled.into_iter().flat_map(|styled| styled.formatting.clone());
+        let formatting = self
+            .styled
+            .into_iter()
+            .flat_map(|styled| styled.formatting.clone())
+            .chain(self.plain_formatting.iter().cloned());
         let link_color = self.styled.map(|_| source.link_color);
         source.builder.build(font_context, self.text, formatting, link_color)
     }
@@ -516,11 +558,12 @@ pub(super) fn shape_paragraphs(
         builder.line_height_factor = source.line_height_factor();
     }
     let content = text.text();
-    let link_color = match content {
-        PlainOrStyledText::Plain(_) => Color::default(),
-        PlainOrStyledText::Styled(_) => text.link_color(),
+    let (link_color, plain_formatting) = match content {
+        PlainOrStyledText::Plain(_) => (Color::default(), text.formatting()),
+        PlainOrStyledText::Styled(_) => (text.link_color(), Vec::new()),
     };
-    let source = TextSource::new(content, builder, link_color);
+    let source =
+        TextSource::new(content, builder, link_color).with_plain_formatting(plain_formatting);
     let paragraphs = create_text_paragraphs(&source, &mut font_context.borrow_mut(), previous);
     (paragraphs, source)
 }

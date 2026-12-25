@@ -121,17 +121,12 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
         match request {
             InputMethodRequest::Enable(props) => {
                 self.pending_ime_update.take();
+                // The focus can move between text inputs without a `Disable` request, so remove
+                // the underline from the previous one here.
+                self.clear_composition();
                 let focus_item = WindowInner::from_pub(&self.window).focus_item.borrow().clone();
                 let new_client = self.ime_client.replace(focus_item.clone()) != focus_item;
-                self.java_helper
-                    .set_imm_data(
-                        &props,
-                        self.window.scale_factor(),
-                        self.show_cursor_handles.get(),
-                        new_client,
-                        true,
-                    )
-                    .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                self.send_ime_update(&props, new_client, true);
                 self.java_helper
                     .show_or_hide_soft_input(true)
                     .unwrap_or_else(|e| print_jni_error(&self.app, e));
@@ -160,6 +155,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
             }
             InputMethodRequest::Disable => {
                 self.pending_ime_update.take();
+                self.clear_composition();
                 self.ime_client.take();
                 self.java_helper
                     .clear_text_input_client()
@@ -222,18 +218,45 @@ impl AndroidWindowAdapter {
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
         }
     }
+
     #[cfg(feature = "native-activity")]
     fn flush_ime_update(&self) {
         if let Some(props) = self.pending_ime_update.take() {
-            self.java_helper
-                .set_imm_data(
-                    &props,
-                    self.window.scale_factor(),
-                    self.show_cursor_handles.get(),
-                    false,
-                    false,
-                )
-                .unwrap_or_else(|e| print_jni_error(&self.app, e));
+            self.send_ime_update(&props, false, false);
+        }
+    }
+
+    /// Sends the text input's state to the input method. When the text no longer matches the
+    /// input method's composing region, such as after the app sets the text, the region is
+    /// dropped and so is the underline.
+    #[cfg(feature = "native-activity")]
+    fn send_ime_update(
+        &self,
+        props: &i_slint_core::window::InputMethodProperties,
+        new_client: bool,
+        end_composition: bool,
+    ) {
+        let composing = self
+            .java_helper
+            .set_imm_data(
+                props,
+                self.window.scale_factor(),
+                self.show_cursor_handles.get(),
+                new_client,
+                end_composition,
+            )
+            .unwrap_or_else(|e| print_jni_error(&self.app, e));
+        if !composing {
+            self.clear_composition();
+        }
+    }
+
+    #[cfg(feature = "native-activity")]
+    fn clear_composition(&self) {
+        if let Some(item) = self.ime_client.borrow().upgrade()
+            && let Some(text_input) = item.downcast::<i_slint_core::items::TextInput>()
+        {
+            text_input.as_pin_ref().set_composition(0..0);
         }
     }
 

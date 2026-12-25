@@ -545,6 +545,10 @@ pub enum PlainOrStyledText {
 pub trait RenderString: HasFont {
     /// The text to lay out.
     fn text(self: Pin<&Self>) -> PlainOrStyledText;
+    /// Styles for spans of [`Self::text`] when it is plain text.
+    fn formatting(self: Pin<&Self>) -> alloc::vec::Vec<i_slint_common::styled_text::FormattedSpan> {
+        Default::default()
+    }
     /// The `max-lines` property; see [`Self::line_limit`].
     fn max_lines(self: Pin<&Self>) -> i32 {
         0
@@ -607,6 +611,9 @@ impl RenderString for TextForWidth<'_> {
     }
     fn link_color(self: Pin<&Self>) -> Color {
         self.0.link_color()
+    }
+    fn formatting(self: Pin<&Self>) -> alloc::vec::Vec<i_slint_common::styled_text::FormattedSpan> {
+        self.0.formatting()
     }
     fn line_height_factor(self: Pin<&Self>) -> Option<f32> {
         None
