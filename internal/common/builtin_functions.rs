@@ -74,6 +74,11 @@ macro_rules! for_each_builtin_function {
             EnsureVisible: impure fn ensure_visible(element: ItemRc => ElementReference, behavior: ScrollBehavior) -> () {
                 element.try_scroll_into_visible(behavior)
             }
+            /// Makes the texture at `binding` of a `ShaderEffect`'s shader sample `source`.
+            /// `rect_offset` is the index in `uniform-data` of the texture's `_rect` uniform, or -1.
+            ShaderEffectSetSource: impure fn shader_effect_set_source(effect: ItemArg<ShaderEffect> => ElementReference, binding: i32, rect_offset: i32, source: ItemRc => ElementReference) -> () {
+                effect.item.set_source(binding, rect_offset, &source)
+            }
             ListViewEnsureRowVisible: impure fn(repeater: ElementReference, flickable: ElementReference, row: i32, behavior: ScrollBehavior) -> ()
             ShowPopupWindow: impure fn(popup: ElementReference) -> ()
             ClosePopupWindow: impure fn(popup: ElementReference) -> ()

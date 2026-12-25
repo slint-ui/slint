@@ -2089,6 +2089,7 @@ dependencies = [
  "itertools",
  "lyon_extra",
  "lyon_path",
+ "naga",
  "num_enum",
  "once_cell",
  "pathdiff",
@@ -4879,6 +4880,7 @@ name = "test-renderers"
 version = "1.20.0"
 dependencies = [
  "i-slint-backend-testing",
+ "i-slint-compiler",
  "i-slint-core",
  "i-slint-renderer-femtovg",
  "i-slint-renderer-skia",

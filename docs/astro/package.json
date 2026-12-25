@@ -24,6 +24,8 @@
     "@types/node": "catalog:",
     "astro": "catalog:",
     "astro-embed": "catalog:",
+    "astro-mermaid": "2.2.0",
+    "mermaid": "12.3.0",
     "playwright-ctrf-json-reporter": "catalog:",
     "remark-parse": "catalog:",
     "sharp": "catalog:",

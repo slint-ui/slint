@@ -23,6 +23,10 @@ impl TextureImporter for Void {
     fn convert_opengl_texture(_: &i_slint_core::graphics::BorrowedOpenGLTexture) {}
     #[cfg(feature = "unstable-wgpu-31")]
     fn convert_wgpu_31_texture(_: wgpu_31::Texture) {}
+    #[cfg(feature = "wgpu-31")]
+    fn wgpu_31_to_native_texture(_: wgpu_31::Texture) -> Option<()> {
+        None
+    }
 }
 
 impl GraphicsBackend for TestBackend {

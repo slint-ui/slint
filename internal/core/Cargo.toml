@@ -79,7 +79,7 @@ raw-window-handle-06 = ["dep:raw-window-handle-06"]
 # without exposing public API types (GraphicsAPI::WGPU*, WGPUTexture, WGPUConfiguration).
 # The unstable-wgpu-{30,31} feature additionally enables those public API types.
 wgpu-30 = ["dep:wgpu-30"]
-wgpu-31 = ["dep:wgpu-31"]
+wgpu-31 = ["dep:wgpu-31", "wgpu-31/wgsl"]
 
 unstable-wgpu-30 = ["wgpu-30"]
 unstable-wgpu-31 = ["wgpu-31"]
