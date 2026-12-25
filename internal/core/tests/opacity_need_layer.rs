@@ -35,7 +35,7 @@ slint::slint! {
 
 // The `Opacity` items directly below the root, in declaration order.
 // Repeated elements contribute one item per instance.
-fn opacity_items(instance: &TestCase) -> Vec<ItemRc> {
+fn opacity_items(instance: &impl ComponentHandle) -> Vec<ItemRc> {
     let mut items = Vec::new();
     let mut child =
         ItemRc::new_root(WindowInner::from_pub(instance.window()).component()).first_child();
@@ -101,4 +101,63 @@ fn leaf_behind_injected_wrappers_needs_no_layer() {
     assert_eq!(need_layer(0.5), expected);
 
     assert_eq!(need_layer(1.0), [false; 7]);
+}
+
+slint::slint! {
+    #[edition = "1.20"]
+    export component OverlappingPrimitives inherits Window {
+        width: 200px;
+        height: 40px;
+        fill-only := Rectangle { background: red; opacity: 0.5; }
+        bordered := Rectangle {
+            background: red;
+            border-width: 20px;
+            border-color: #0000ff80;
+            opacity: 0.5;
+        }
+        border-only := Rectangle {
+            border-width: 4px;
+            border-color: blue;
+            opacity: 0.5;
+        }
+        filled-path := Path {
+            opacity: 0.5;
+            width: 40px;
+            height: 40px;
+            fill: red;
+            stroke: blue;
+            stroke-width: 4px;
+            MoveTo { x: 0; y: 0; }
+            LineTo { x: 40; y: 0; }
+            LineTo { x: 40; y: 40; }
+            Close {}
+        }
+        stroke-only := Path {
+            opacity: 0.5;
+            width: 40px;
+            height: 40px;
+            stroke: blue;
+            stroke-width: 4px;
+            MoveTo { x: 0; y: 0; }
+            LineTo { x: 40; y: 40; }
+        }
+    }
+}
+
+// A fill and a border, or a fill and a stroke, cover the same pixels.
+// Group opacity has to composite them once. Per-primitive opacity darkens the overlap (#13671).
+#[test]
+fn overlapping_primitives_need_a_layer() {
+    i_slint_backend_testing::init_no_event_loop();
+    let instance = OverlappingPrimitives::new().unwrap();
+    let items = opacity_items(&instance);
+    let need_layer = |opacity| -> Vec<bool> {
+        items.iter().map(|item| Opacity::need_layer(item, opacity)).collect()
+    };
+    assert_eq!(
+        need_layer(0.5),
+        [false, true, false, true, false],
+        "fill-only, bordered rectangle, border-only, filled path, stroke-only"
+    );
+    assert_eq!(need_layer(1.0), [false; 5]);
 }
