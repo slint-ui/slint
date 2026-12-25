@@ -92,11 +92,11 @@ mod tests {
         let request = Request { id: 42, sources: [(url.clone(), new.into())].into() };
         PREVIEW_STATE.with_borrow_mut(|state| {
             *state = PreviewState::default();
-            state.document_cache.replace(Some(std::rc::Rc::new(old_cache)));
+            state.model = Some(super::super::Model::local(std::rc::Rc::new(old_cache)));
         });
         assert_eq!(response(&request)["ready"], false);
         PREVIEW_STATE.with_borrow_mut(|state| {
-            state.document_cache.replace(Some(std::rc::Rc::new(new_cache)));
+            state.model = Some(super::super::Model::local(std::rc::Rc::new(new_cache)));
             state.loading_state = PreviewFutureState::Loading;
         });
         assert_eq!(response(&request)["ready"], false);
