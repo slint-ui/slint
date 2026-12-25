@@ -993,6 +993,45 @@ impl Keys {
         let first_char = key_str.chars().next();
 
         if let Some(first_char) = first_char {
+            // Labels follow Qt's QKeySequence::NativeText, except Enter on Windows.
+            if crate::is_apple_platform() {
+                match first_char {
+                    key_codes::Escape => return "⎋".into(),
+                    key_codes::Delete => return "⌦".into(),
+                    key_codes::Backspace => return "⌫".into(),
+                    key_codes::Return => return "↩".into(),
+                    key_codes::Tab => return "⇥".into(),
+                    key_codes::Backtab => return "⇤".into(),
+                    key_codes::UpArrow => return "↑".into(),
+                    key_codes::DownArrow => return "↓".into(),
+                    key_codes::LeftArrow => return "←".into(),
+                    key_codes::RightArrow => return "→".into(),
+                    key_codes::PageUp => return "⇞".into(),
+                    key_codes::PageDown => return "⇟".into(),
+                    key_codes::Home => return "↖".into(),
+                    key_codes::End => return "↘".into(),
+                    _ => {}
+                }
+            } else {
+                match first_char {
+                    key_codes::Escape => return "Esc".into(),
+                    key_codes::Delete => return "Del".into(),
+                    key_codes::Insert => return "Ins".into(),
+                    key_codes::Return
+                        if crate::detect_operating_system() == OperatingSystemType::Windows =>
+                    {
+                        return "Enter".into();
+                    }
+                    key_codes::UpArrow => return "Up".into(),
+                    key_codes::DownArrow => return "Down".into(),
+                    key_codes::LeftArrow => return "Left".into(),
+                    key_codes::RightArrow => return "Right".into(),
+                    key_codes::PageUp => return "PgUp".into(),
+                    key_codes::PageDown => return "PgDown".into(),
+                    _ => {}
+                }
+            }
+
             macro_rules! check_special_key {
                 ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($qt:ident)|* # $($winit:ident $(($_pos:ident))?)|* # $($xkb:ident)|*)? ;)*) => {
                     match first_char {
@@ -1062,8 +1101,8 @@ impl Display for Keys {
         } else {
             let separator = "+";
 
-            // TODO: These should probably be translated, but better to have at least
-            // platform-local names than nothing.
+            // TODO: Translate these and the key labels from `format_key_for_display`,
+            // once Slint has translations for strings in Rust.
             let (ctrl_str, alt_str, shift_str, meta_str) =
                 if crate::detect_operating_system() == OperatingSystemType::Windows {
                     ("Ctrl", "Alt", "Shift", "Win")
@@ -3381,9 +3420,9 @@ mod tests {
                 KeyboardModifiers { alt: false, control: true, shift: true, meta: false },
                 false,
                 false,
-                "⇧⌘Escape",
-                "Ctrl+Shift+Escape",
-                "Ctrl+Shift+Escape",
+                "⇧⌘⎋",
+                "Ctrl+Shift+Esc",
+                "Ctrl+Shift+Esc",
             ),
             (
                 "+",
@@ -3417,8 +3456,8 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Return",
-                "Return",
+                "↩",
+                "Enter",
                 "Return",
             ),
             (
@@ -3426,7 +3465,7 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Tab",
+                "⇥",
                 "Tab",
                 "Tab",
             ),
@@ -3444,9 +3483,54 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
+                "⌫",
                 "Backspace",
                 "Backspace",
-                "Backspace",
+            ),
+            (
+                "\u{0019}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⇤",
+                "Backtab",
+                "Backtab",
+            ),
+            (
+                "\u{F700}",
+                KeyboardModifiers { alt: true, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌥↑",
+                "Alt+Up",
+                "Alt+Up",
+            ),
+            (
+                "\u{F72D}",
+                KeyboardModifiers { alt: false, control: true, shift: false, meta: false },
+                false,
+                false,
+                "⌘⇟",
+                "Ctrl+PgDown",
+                "Ctrl+PgDown",
+            ),
+            (
+                "\u{007f}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌦",
+                "Del",
+                "Del",
+            ),
+            (
+                "\u{F72B}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "↘",
+                "End",
+                "End",
             ),
         ];
 
