@@ -1681,12 +1681,7 @@ impl Item for TextInput {
     ) -> RenderingResult {
         crate::properties::evaluate_no_tracking(|| {
             if self.has_focus() && self.text() != *backend.window().last_ime_text.borrow() {
-                let window_adapter = &backend.window().window_adapter();
-                if let Some(w) = window_adapter.internal(crate::InternalToken) {
-                    w.input_method_request(InputMethodRequest::Update(
-                        self.ime_properties(window_adapter, self_rc),
-                    ));
-                }
+                self.update_ime(&backend.window().window_adapter(), self_rc);
             }
         });
         (*backend).draw_text_input(self, self_rc, size);
