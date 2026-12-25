@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore textitem
+// cSpell: ignore seea seemore textitem
 /*!
 This module contains the builtin text related items.
 
@@ -409,10 +409,22 @@ impl Item for StyledTextItem {
                     renderer.text_layout_cache(),
                 )
             };
+            let on_image_without_alt = |position: &LogicalPoint| {
+                crate::textlayout::sharedparley::image_without_alt_under_cursor(
+                    scale_factor,
+                    self,
+                    self_rc,
+                    LogicalSize::from_lengths(self.width(), self.height()),
+                    *position * scale_factor,
+                    window_adapter.window(),
+                    renderer.text_layout_cache(),
+                )
+            };
             if let Some(result) = self.selection_mouse_event(
                 event,
                 &find_link,
                 &offset_at,
+                &on_image_without_alt,
                 cursor,
                 window_adapter,
                 self_rc,
@@ -624,7 +636,10 @@ impl StyledTextItem {
         }
         let styled = self.text();
         let (start, end) = ordered_raw_offsets(&styled, anchor, cursor);
-        (start < end).then_some(start..end)
+        let range = (start < end).then_some(start..end)?;
+        #[cfg(feature = "shared-parley")]
+        let range = crate::styled_text::widen_to_images(&styled, range);
+        Some(range)
     }
 
     /// Copies the selected text to the clipboard, without markup.
@@ -691,7 +706,14 @@ impl StyledTextItem {
             && anchor < focus
             && let Some((paragraph, range)) = crate::styled_text::paragraph_at(&styled, focus)
         {
-            focus = range.start + end_of_spaces(&paragraph.text, focus - range.start);
+            let local = focus - range.start;
+            // The spaces in the alt text of the next image are part of the image.
+            let limit = crate::styled_text::boxed_alt_ranges(paragraph)
+                .map(|alt| alt.start)
+                .filter(|start| *start >= local)
+                .min()
+                .unwrap_or(paragraph.text.len());
+            focus = range.start + end_of_spaces(&paragraph.text[..limit], local);
         }
         self.set_selection_offsets(anchor as i32, focus as i32);
     }
@@ -705,6 +727,8 @@ impl StyledTextItem {
         event: &MouseEvent,
         find_link: &dyn Fn(&LogicalPoint) -> Option<std::string::String>,
         offset_at: &dyn Fn(&LogicalPoint) -> Option<(usize, TextCursorAffinity)>,
+        // Such an image has no text that a double click could select.
+        on_image_without_alt: &dyn Fn(&LogicalPoint) -> bool,
         cursor: &mut super::MouseCursorInner,
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
@@ -727,8 +751,11 @@ impl StyledTextItem {
                 if !window_adapter.window().0.context().modifiers().get().shift() {
                     self.set_selection_offsets(hit.0 as i32, hit.0 as i32);
                 }
-                let trailing_spaces = unit == SelectionUnit::Word && selects_trailing_spaces(event);
-                self.select_to_pointer(hit, unit, trailing_spaces);
+                if unit != SelectionUnit::Word || !on_image_without_alt(position) {
+                    let trailing_spaces =
+                        unit == SelectionUnit::Word && selects_trailing_spaces(event);
+                    self.select_to_pointer(hit, unit, trailing_spaces);
+                }
                 Some(InputEventResult::GrabMouse)
             }
             MouseEvent::Moved { position, .. } => {
@@ -737,7 +764,9 @@ impl StyledTextItem {
                     return Some(InputEventResult::EventAccepted);
                 };
                 *cursor = selectable_text_cursor(false);
-                if let Some(hit) = offset_at(position) {
+                if let Some(hit) = offset_at(position)
+                    && (unit != SelectionUnit::Word || !on_image_without_alt(position))
+                {
                     self.select_to_pointer(hit, unit, false);
                 }
                 Some(InputEventResult::GrabMouse)
@@ -807,7 +836,7 @@ fn selection_by_unit(
         match unit {
             SelectionUnit::Character => offset..offset,
             SelectionUnit::Word => {
-                let word = word_at(&paragraph.text, offset - range.start, affinity);
+                let word = word_or_image_at(paragraph, offset - range.start, affinity);
                 range.start + word.start..range.start + word.end
             }
             SelectionUnit::Paragraph => range,
@@ -3143,6 +3172,28 @@ fn word_at(text: &str, offset: usize, affinity: TextCursorAffinity) -> core::ops
     }
 }
 
+/// The word at `offset` in the text of `paragraph`, where an image is a word of its own.
+#[cfg(feature = "shared-parley")]
+fn word_or_image_at(
+    paragraph: &crate::styled_text::Paragraph,
+    offset: usize,
+    affinity: TextCursorAffinity,
+) -> core::ops::Range<usize> {
+    let next = affinity == TextCursorAffinity::NextCharacter;
+    let (mut start, mut end) = (0, paragraph.text.len());
+    for alt in crate::styled_text::boxed_alt_ranges(paragraph) {
+        if alt.end < offset || (alt.end == offset && next) {
+            start = start.max(alt.end);
+        } else if alt.start > offset || (alt.start == offset && !next) {
+            end = end.min(alt.start);
+        } else {
+            return alt;
+        }
+    }
+    let word = word_at(&paragraph.text[start..end], offset - start, affinity);
+    start + word.start..start + word.end
+}
+
 /// The side of `anchor` that its word lies on in a selection made of whole words,
 /// or `pointer` when nothing is selected.
 fn word_affinity_at_anchor(
@@ -3249,6 +3300,73 @@ mod selection_tests {
         assert_eq!(paragraph_selection("one\ntwo", 7, 1), (7, 0));
         // An offset past the text doesn't underflow.
         assert_eq!(paragraph_selection("one", 9, 9), (0, 3));
+    }
+
+    /// Plain text with an image of 10x10 pixels on each alt range.
+    #[cfg(feature = "shared-parley")]
+    fn with_images(text: &str, alts: &[core::ops::Range<usize>]) -> crate::styled_text::StyledText {
+        let mut paragraph = i_slint_common::styled_text::paragraph_from_plain_text(text.into());
+        let pixels = crate::graphics::SharedPixelBuffer::new(10, 10);
+        paragraph.images = alts
+            .iter()
+            .map(|alt| i_slint_common::styled_text::InlineImage {
+                range: alt.clone(),
+                image: Some(crate::graphics::Image::from_rgba8(pixels.clone())),
+                link: None,
+            })
+            .collect();
+        crate::styled_text::StyledText { paragraphs: [paragraph].into_iter().collect() }
+    }
+
+    /// An image is selected whole or not at all, while the alt text of a failed one is text.
+    #[test]
+    #[cfg(feature = "shared-parley")]
+    fn a_selection_takes_an_image_whole() {
+        let mut styled = with_images("seea cat!", &[3..8]);
+        let widen = |styled: &_, range| crate::styled_text::widen_to_images(styled, range);
+        assert_eq!(widen(&styled, 0..3), 0..3);
+        assert_eq!(widen(&styled, 0..4), 0..8);
+        assert_eq!(widen(&styled, 5..6), 3..8);
+        assert_eq!(widen(&styled, 7..9), 3..9);
+        assert_eq!(widen(&styled, 8..9), 8..9);
+
+        let item = core::pin::pin!(StyledTextItem::default());
+        let item = item.into_ref();
+        StyledTextItem::FIELD_OFFSETS.text().apply_pin(item).set(styled.clone());
+        item.set_selection_offsets(6, 4);
+        assert_eq!(item.selection_range(), Some(3..8));
+        item.set_selection_offsets(5, 5);
+        assert_eq!(item.selection_range(), None);
+
+        let mut paragraphs: alloc::vec::Vec<_> = styled.paragraphs.iter().cloned().collect();
+        paragraphs[0].images[0].image = None;
+        styled.paragraphs = paragraphs.into_iter().collect();
+        assert_eq!(widen(&styled, 5..6), 5..6);
+    }
+
+    /// A double click on a word doesn't take the image that touches it, and on an image takes
+    /// the image alone.
+    #[test]
+    #[cfg(feature = "shared-parley")]
+    fn an_image_is_a_word_of_its_own() {
+        let styled = with_images("seea cat!", &[3..8]);
+        let word = |offset, affinity| {
+            selection_by_unit(&styled, (offset, affinity), (offset, affinity), SelectionUnit::Word)
+        };
+        assert_eq!(word(1, NextCharacter), (0, 3));
+        assert_eq!(word(3, PreviousCharacter), (0, 3));
+        assert_eq!(word(3, NextCharacter), (3, 8));
+        assert_eq!(word(8, PreviousCharacter), (3, 8));
+        assert_eq!(word(8, NextCharacter), (8, 9));
+
+        // An image with an empty alt text separates the words around it.
+        let styled = with_images("seemore", &[3..3]);
+        let word = |offset, affinity| {
+            selection_by_unit(&styled, (offset, affinity), (offset, affinity), SelectionUnit::Word)
+        };
+        assert_eq!(word(1, NextCharacter), (0, 3));
+        assert_eq!(word(3, PreviousCharacter), (0, 3));
+        assert_eq!(word(3, NextCharacter), (3, 7));
     }
 
     #[test]

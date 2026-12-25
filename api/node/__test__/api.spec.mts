@@ -604,13 +604,15 @@ test("StyledText.fromMarkdown throws on unsupported HTML tag", () => {
 test("StyledText.fromMarkdown throws on unsupported markdown syntax", () => {
     let thrownError: any;
     try {
-        StyledText.fromMarkdown("![alt](image.png)");
+        StyledText.fromMarkdown("---");
     } catch (error) {
         thrownError = error;
     }
     expect(thrownError).toBeDefined();
     expect(thrownError).toBeInstanceOf(Error);
-    expect(thrownError.message).toBe("Markdown images are not supported");
+    expect(thrownError.message).toBe(
+        "Markdown horizontal rules are not supported",
+    );
 });
 
 test("StyledText.fromMarkdown throws on invalid color", () => {
@@ -638,6 +640,26 @@ test("StyledText.fromMarkdown reports multiple errors", () => {
     // The message contains multiple errors separated by newlines
     const lines = thrownError.message.split("\n");
     expect(lines.length).toBeGreaterThanOrEqual(2);
+});
+
+// Images load from below the base directory only, and any other shows its alt text.
+test("StyledText.fromMarkdownWithImages", () => {
+    const baseDir = path.join(dirname, "resources");
+    const load = (markdown: string) =>
+        StyledText.fromMarkdownWithImages(markdown, baseDir);
+    // A loaded image makes the text differ from the one that shows its alt text.
+    const showsAlt = (markdown: string) =>
+        load(markdown).equals(StyledText.fromMarkdown(markdown));
+
+    expect(showsAlt("![a](rgb.png)")).toBe(false);
+    expect(showsAlt("![a](missing.png)")).toBe(true);
+    // The file exists, but outside of the base directory.
+    expect(
+        showsAlt("![a](../../../../logo/slint-logo-square-light-128x128.png)"),
+    ).toBe(true);
+    expect(() => load("---")).toThrow(
+        "Markdown horizontal rules are not supported",
+    );
 });
 
 test("file loader", () => {

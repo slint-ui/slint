@@ -214,9 +214,42 @@ class StyledText:
     def from_markdown(markdown: str) -> StyledText:
         r"""
         Parses Markdown and returns a StyledText object.
+        An image shows its alt text.
 
         Raises:
             ValueError: If the Markdown contains unsupported syntax.
+        """
+
+    @staticmethod
+    def from_markdown_with_images(
+        markdown: str, base_dir: os.PathLike[str] | str
+    ) -> StyledText:
+        r"""
+        Parses Markdown, and loads its images from files under `base_dir`.
+
+        The source of `![alt text](source)` is a path relative to `base_dir`.
+        Markdown escapes and `<...>` apply to it, and there is no percent-decoding.
+
+        An image shows its alt text instead when:
+
+        * the source is empty, absolute, or has a URL scheme, `data:` included,
+        * the source leaves `base_dir` through `..`, even if it comes back in,
+        * the file is not inside `base_dir`, after following symbolic links,
+        * the file can't be decoded as a raster image,
+        * the file is an SVG image,
+        * the image needs more than 512 MiB at four bytes per pixel.
+
+        This function reads and decodes the files on the calling thread.
+        It reads each file completely, and limits neither their size nor their number.
+        Limit the size and the number of files from a source that you don't trust before you call it.
+        A very large file can end the app.
+        A hard link in the folder loads the file that it points to, wherever that file is.
+        So don't use a folder where people you don't trust can create files.
+        A file that they swap during the call can also reach outside the folder, or block the app.
+        If files come from strangers, copy their contents into a folder that only your app can change.
+
+        Raises:
+            ValueError: If the Markdown contains unsupported syntax, never because of an image.
         """
 
     def __eq__(self, other: object) -> bool: ...

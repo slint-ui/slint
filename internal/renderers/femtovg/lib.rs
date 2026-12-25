@@ -129,6 +129,7 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     graphics_cache: itemrenderer::ItemGraphicsCache<B::Renderer>,
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
     texture_cache: RefCell<images::TextureCache<B::Renderer>>,
+    inline_image_cache: itemrenderer::InlineImageCache<B::Renderer>,
     image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
@@ -148,6 +149,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            inline_image_cache: Default::default(),
             image_cache_last_drawing: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -268,12 +270,14 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                 self.graphics_cache.clear_cache_if_scale_factor_changed(window);
                 self.layer_cache.clear_cache_if_scale_factor_changed(window);
                 self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
+                self.inline_image_cache.clear_cache_if_scale_factor_changed(window);
 
                 let mut item_renderer = self::itemrenderer::GLItemRenderer::new(
                     &canvas,
                     &self.graphics_cache,
                     &self.layer_cache,
                     &self.texture_cache,
+                    &self.inline_image_cache,
                     image_caches.svg_cache(),
                     &self.box_shadow_cache,
                     &self.text_layout_cache,
@@ -384,6 +388,7 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
         self.text_layout_cache.component_destroyed(component);
         self.graphics_cache.component_destroyed(component);
         self.layer_cache.component_destroyed(component);
+        self.inline_image_cache.component_destroyed(component);
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
@@ -393,6 +398,7 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
             .with_graphics_api(|_| {
                 self.graphics_cache.clear_all();
                 self.layer_cache.clear_all();
+                self.inline_image_cache.clear_all();
                 self.texture_cache.borrow_mut().clear();
                 self.box_shadow_cache.clear();
             })
@@ -485,6 +491,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            inline_image_cache: Default::default(),
             image_cache_last_drawing: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
@@ -510,6 +517,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
 
             self.graphics_cache.clear_all();
             self.layer_cache.clear_all();
+            self.inline_image_cache.clear_all();
             self.texture_cache.borrow_mut().clear();
             self.box_shadow_cache.clear();
         })?;

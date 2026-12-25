@@ -30,9 +30,11 @@ See [Legacy Software Text Layout](#legacy-software-text-layout) below.
 | `internal/core/textlayout/sharedparley/layout.rs` | Line breaking, alignment, elision, line limits, and geometry queries |
 | `internal/core/textlayout/sharedparley/draw.rs` | `GlyphRenderer`, glyph runs, decorations, and clipping |
 | `internal/core/textlayout/sharedparley/selection.rs` | Selection geometry and drawing spans |
+| `internal/core/textlayout/sharedparley/images.rs` | Inline image boxes, and offsets between raw text and layout text |
 | `internal/core/textlayout/sharedparley/accessibility.rs` | AccessKit text runs from the rendered input layout |
 | `internal/core/font_collection.rs` | Per-context Fontique collection initialization |
 | `internal/core/styled_text.rs` | Public `StyledText` API and FFI |
+| `internal/core/styled_text/image_loader.rs` | Image loading confined to a base directory |
 | `internal/common/styled_text.rs` | Markdown/HTML parsing and styled paragraph data |
 | `internal/core/textlayout.rs` | Legacy `TextLayout` and `TextParagraphLayout` |
 
@@ -154,6 +156,40 @@ It also supports HTML underline and span colors.
 
 The common crate's `markdown` feature enables Markdown/HTML parsing; `i-slint-core/std` enables that feature.
 In the Parley path, `sharedparley/shaping.rs` maps spans to Parley styles, and `draw.rs` renders decorations and selections.
+
+### Inline Images
+
+The paragraph text holds the alt text of a Markdown image.
+An `InlineImage` entry in `StyledTextParagraph::images` records its range, the loaded image, and the link around it.
+Raw text, selection offsets, copy, and renderers without parley therefore need nothing extra to show the alt text.
+
+`parse_interpolated` asks its loader callback for each image.
+`StyledText::from_markdown()` returns none.
+`parse_markdown`, the runtime side of `@markdown`, takes the next image of the array that the compiled code passes in.
+`StyledText::from_markdown_with_images()` loads each source with `ImageLoader` in `styled_text/image_loader.rs`.
+The loader treats the Markdown as untrusted: it loads only raster files whose real path is inside the base directory, and no SVG.
+An SVG can name other files, so confining its own path isn't enough.
+It decodes each file, so that a broken file shows its alt text instead of leaving a gap.
+A file that several images name is loaded once per call.
+
+An image gets a box in the layout if it's loaded and has a size; see `inline_image_box` in `internal/core/styled_text.rs`.
+On the web, the browser must also have loaded it.
+`TextSource` records the boxes, so the cache shapes a paragraph again when a browser image loads.
+
+Parley places an inline box on a U+FFFC character.
+For each box, `InlineImages` in `sharedparley/images.rs` replaces the alt text with that character before shaping.
+It converts offsets between the raw text and this layout text, for spans, links, selection, and hit-testing.
+
+Content widths use the natural size of each box.
+Before breaking lines, `InlineImages::fit` shrinks a box that's wider than the line, with `edit_inline_box`.
+
+Renderers draw an image with `GlyphRenderer::draw_inline_image`.
+After drawing a text, `retain_inline_image` is called for its image boxes, including ones it didn't draw,
+so that a renderer can keep what it cached for them.
+
+A selection takes a boxed image whole: `widen_to_images` widens the selected range, and a double click treats the image as a word.
+A double click on an image with an empty alt text selects nothing.
+A see-through layer of the selection background color covers a selected image.
 
 ### Block Quotes
 

@@ -30,6 +30,11 @@ pub use animated::AnimatedImage;
 ))]
 pub(crate) use animated::{Frame, FrameDecoder};
 mod encoded;
+#[cfg(all(
+    feature = "image-decoders",
+    any(not(target_arch = "wasm32"), target_os = "emscripten")
+))]
+pub(crate) use encoded::load_raster_file;
 pub use encoded::{EncodedImage, EncodedImageKind};
 #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
 mod htmlimage;
@@ -2151,5 +2156,19 @@ mod tests {
             // 565 -> 888 -> 565 is lossless.
             assert_eq!(pix565, pix888.into(), "mismatch for ({r}, {g}, {b})");
         }
+    }
+
+    /// A missing raster file with a header loads at its size; without a header it fails.
+    /// Generated code passes a header for a raster file that existed at build time.
+    #[cfg(all(feature = "image-decoders", not(target_arch = "wasm32")))]
+    #[test]
+    fn load_image_from_missing_path() {
+        use super::{ImageHeader, load_image_from_path};
+        let path = std::path::Path::new("/no/such/file.png");
+        let header = ImageHeader { width: 60, height: 40, animated: false };
+        let image = load_image_from_path(path, Some(header)).unwrap();
+        assert_eq!(image.size(), IntSize::new(60, 40));
+        assert!(load_image_from_path(path, None).is_err());
+        assert!(load_image_from_path(std::path::Path::new("/no/such/file.svg"), None).is_err());
     }
 }

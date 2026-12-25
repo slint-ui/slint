@@ -382,26 +382,26 @@ component.clicked();
 
 The types used for properties in .slint design markup each translate to specific types in JavaScript. The following table summarizes the entire mapping:
 
-| `.slint` Type        | JavaScript Type            | Notes                                                                                                                                              |
-| -------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `int`                | `Number`                   |                                                                                                                                                    |
-| `bool`               | `Boolean`                  |                                                                                                                                                    |
-| `float`              | `Number`                   |                                                                                                                                                    |
-| `string`             | `String`                   |                                                                                                                                                    |
-| `color`              | `Brush`                    | Reading returns a `Brush`, whose `color` is an `RgbaColor`. Assign a `Brush`, an `RgbaColor`, or a color string such as `"#ff000080"` or `"blue"`. |
-| `brush`              | `Brush`                    | Assign a `Brush`, an `RgbaColor`, or a color string such as `"#ff000080"` or `"blue"`.                                                             |
-| `keys`               | `Keys`                     |                                                                                                                                                    |
-| `image`              | `ImageData`                |                                                                                                                                                    |
-| `styled-text`        | `StyledText`               | Styled text parsed from markdown or plain text. Use `StyledText.fromMarkdown()` or `StyledText.fromPlainText()` to create instances.               |
-| `data-transfer`      | `DataTransfer`             | Data associated with a drag-drop transfer.                                                                                                         |
-| `length`             | `Number`                   |                                                                                                                                                    |
-| `physical_length`    | `Number`                   |                                                                                                                                                    |
-| `duration`           | `Number`                   | The number of milliseconds                                                                                                                         |
-| `angle`              | `Number`                   | The angle in degrees                                                                                                                               |
-| `relative-font-size` | `Number`                   | Relative font size factor that is multiplied with the `Window.default-font-size` and can be converted to a `length`.                               |
-| structure            | `Object`                   | Structures are mapped to JavaScript objects where each structure field is a property.                                                              |
-| array                | `Model`                    |                                                                                                                                                    |
-| `Point`              | `{ x: number; y: number }` | A two-dimensional point with `x` and `y` coordinates.                                                                                              |
+| `.slint` Type        | JavaScript Type            | Notes                                                                                                                                                                        |
+| -------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `int`                | `Number`                   |                                                                                                                                                                              |
+| `bool`               | `Boolean`                  |                                                                                                                                                                              |
+| `float`              | `Number`                   |                                                                                                                                                                              |
+| `string`             | `String`                   |                                                                                                                                                                              |
+| `color`              | `Brush`                    | Reading returns a `Brush`, whose `color` is an `RgbaColor`. Assign a `Brush`, an `RgbaColor`, or a color string such as `"#ff000080"` or `"blue"`.                           |
+| `brush`              | `Brush`                    | Assign a `Brush`, an `RgbaColor`, or a color string such as `"#ff000080"` or `"blue"`.                                                                                       |
+| `keys`               | `Keys`                     |                                                                                                                                                                              |
+| `image`              | `ImageData`                |                                                                                                                                                                              |
+| `styled-text`        | `StyledText`               | Styled text parsed from markdown or plain text. Use `StyledText.fromMarkdown()`, `StyledText.fromMarkdownWithImages()`, or `StyledText.fromPlainText()` to create instances. |
+| `data-transfer`      | `DataTransfer`             | Data associated with a drag-drop transfer.                                                                                                                                   |
+| `length`             | `Number`                   |                                                                                                                                                                              |
+| `physical_length`    | `Number`                   |                                                                                                                                                                              |
+| `duration`           | `Number`                   | The number of milliseconds                                                                                                                                                   |
+| `angle`              | `Number`                   | The angle in degrees                                                                                                                                                         |
+| `relative-font-size` | `Number`                   | Relative font size factor that is multiplied with the `Window.default-font-size` and can be converted to a `length`.                                                         |
+| structure            | `Object`                   | Structures are mapped to JavaScript objects where each structure field is a property.                                                                                        |
+| array                | `Model`                    |                                                                                                                                                                              |
+| `Point`              | `{ x: number; y: number }` | A two-dimensional point with `x` and `y` coordinates.                                                                                                                        |
 
 ### Arrays and Models
 

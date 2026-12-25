@@ -4,6 +4,7 @@
 //! From shaped paragraphs to a [`Layout`]: line breaking, alignment, and the elision and
 //! `max-lines` cuts, plus the queries the entry points ask of the result.
 
+use super::images::Edge;
 use super::shaping::{Brush, TextParagraph};
 use super::*;
 use crate::items::TextCursorAffinity;
@@ -150,7 +151,7 @@ pub(super) fn layout(
 
     // Returned None if failed to get the ellipsis glyph for some rare reason.
     let get_ellipsis_glyph = |font_context: &mut FontContext| {
-        let mut layout = layout_builder.build(font_context, "…", None, None);
+        let mut layout = layout_builder.build(font_context, "…", None, None, None);
         layout.break_all_lines(None);
         let line = layout.lines().next()?;
         let item = line.items().next()?;
@@ -284,6 +285,7 @@ impl TextParagraph {
             return;
         }
         let alignment = alignment.unwrap_or(parley::Alignment::Left);
+        self.images.fit(&mut self.layout, max_width);
         self.layout.set_alignment(alignment, parley::AlignmentOptions::default());
         self.layout.break_all_lines(max_width.map(|width| width.get()));
         if max_width.is_none() {
@@ -554,7 +556,8 @@ impl Layout {
             let end = self.line_limit_cut.and_then(|(last_paragraph, last_line)| {
                 let paragraph = self.paragraphs.get(last_paragraph)?;
                 let line = paragraph.layout.lines().nth(last_line)?;
-                Some(paragraph.range.start + line.text_range().end.min(paragraph.range.len()))
+                let end = paragraph.images.to_raw(line.text_range().end);
+                Some(paragraph.range.start + end.min(paragraph.range.len()))
             });
             return (end.unwrap_or(0), crate::items::TextCursorAffinity::PreviousCharacter);
         };
@@ -563,7 +566,23 @@ impl Layout {
             pos.x - paragraph.x(self.quote_step).get(),
             (pos.y_length() - self.y_offset - paragraph.y).get(),
         );
-        (paragraph.range.start + cursor.index(), cursor.affinity().into())
+        (paragraph.range.start + paragraph.images.to_raw(cursor.index()), cursor.affinity().into())
+    }
+
+    pub(super) fn is_on_image_without_alt(&self, pos: PhysicalPoint) -> bool {
+        let Some(paragraph) = self.paragraph_by_y(pos.y_length()) else {
+            return false;
+        };
+        let x = pos.x - paragraph.x(self.quote_step).get();
+        let y = (pos.y_length() - self.y_offset - paragraph.y).get();
+        paragraph.layout.lines().flat_map(|line| line.items()).any(|item| match item {
+            parley::PositionedLayoutItem::InlineBox(inline_box) => {
+                paragraph.images.has_empty_alt(inline_box.id)
+                    && (inline_box.x..inline_box.x + inline_box.width).contains(&x)
+                    && (inline_box.y..inline_box.y + inline_box.height).contains(&y)
+            }
+            _ => false,
+        })
     }
 
     pub(super) fn cursor_rect_for_byte_offset(
@@ -577,9 +596,13 @@ impl Layout {
         };
 
         let local_offset = (byte_offset - paragraph.range.start).min(paragraph.range.len());
+        let edge = match affinity {
+            TextCursorAffinity::NextCharacter => Edge::Start,
+            TextCursorAffinity::PreviousCharacter => Edge::End,
+        };
         let cursor = parley::editing::Cursor::from_byte_index(
             &paragraph.layout,
-            local_offset,
+            paragraph.images.to_layout(local_offset, edge),
             affinity.into(),
         );
         let rect = cursor.geometry(&paragraph.layout, cursor_width.get());

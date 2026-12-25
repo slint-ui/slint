@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore Someth
+// cSpell: ignore Someth catse
 // Selecting text in a `StyledText` with the mouse; no string templates, so the Rust driver runs it.
 // The selection is read back through `copy()` and the clipboard, as `TextEdit` is tested.
 export component TestCase inherits Window {
@@ -59,6 +59,25 @@ export component TestCase inherits Window {
         init => {
             self.select-all();
         }
+    }
+
+    // Both images are 48px wide.
+    pictures := StyledText {
+        x: 400px;
+        y: 320px;
+        width: 400px;
+        height: 50px;
+        selectable: true;
+        text: @markdown("![a cat](../../screenshots/cases/text/styled-images.png)see");
+    }
+
+    unnamed := StyledText {
+        x: 400px;
+        y: 380px;
+        width: 400px;
+        height: 50px;
+        selectable: true;
+        text: @markdown("![](../../screenshots/cases/text/styled-images.png)more");
     }
 
     st := StyledText {
@@ -132,6 +151,17 @@ export component TestCase inherits Window {
         preset.copy();
         return paste();
     }
+
+    public function copy-pictures() -> string {
+        pictures.copy();
+        return paste();
+    }
+
+    public function select-in-pictures(anchor: int, focus: int) {
+        pictures.set-selection-offsets(anchor, focus);
+    }
+
+    out property <bool> unnamed_has_selection: unnamed.has-selection;
 
     // Programmatic selection control, as `TextEdit` offers.
     public function select-all() {
@@ -330,6 +360,21 @@ pressed(5.0, 460.0);
 moved(8.0, 460.0);
 released(8.0, 460.0);
 assert_eq!(instance.invoke_copy_st(), "Select");
+
+// A double click on an image selects its alt text, and one beside it leaves the image out.
+double_click(424.0, 340.0);
+assert_eq!(instance.invoke_copy_pictures(), "a cat");
+double_click(458.0, 340.0);
+assert_eq!(instance.invoke_copy_pictures(), "see");
+// A selection can't cut an image.
+instance.invoke_select_in_pictures(2, 7);
+assert_eq!(instance.invoke_copy_pictures(), "a catse");
+// An image without alt text has no text for a double click.
+double_click(424.0, 400.0);
+assert!(!instance.get_unnamed_has_selection());
+moved(425.0, 400.0);
+double_click(460.0, 400.0);
+assert!(instance.get_unnamed_has_selection());
 ```
 
 ```cpp
