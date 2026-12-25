@@ -3,6 +3,7 @@
 
 use super::*;
 use i_slint_compiler::langtype::Type;
+use i_slint_editor_preview::{DocumentCache, editing::PropertyChange};
 use slint::Model as _;
 
 pub(super) const CORNERS: [&str; 4] = [
@@ -33,12 +34,10 @@ pub(super) struct Edit {
     properties: Vec<PropertyEdit>,
 }
 
-#[derive(Clone)]
 struct PropertyEdit {
-    name: String,
+    change: PropertyChange,
     override_id: ElementProperty,
     previous_override: Option<DebugHookOverride>,
-    expression: String,
 }
 
 pub(super) fn invalidate_fill() {
@@ -65,11 +64,7 @@ fn current_target(state: &PreviewState) -> Option<Target> {
     })
 }
 
-fn resolve_target(target: &Target) -> Option<(ElementRcNode, Url)> {
-    if PREVIEW_STATE.with_borrow(current_target).as_ref() != Some(target) {
-        return None;
-    }
-    let cache = document_cache()?;
+fn resolve_target(cache: &DocumentCache, target: &Target) -> Option<(ElementRcNode, Url)> {
     let url = target.location.path.to_url()?;
     if cache.document_version(&url) != target.version {
         return None;
@@ -248,16 +243,17 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
     PREVIEW_STATE.with_borrow_mut(|state| {
         let edit =
             state.inspector_edit.get_or_insert_with(|| Edit { target, properties: Vec::new() });
-        if let Some(property_edit) =
-            edit.properties.iter_mut().find(|property_edit| property_edit.name == name.as_str())
+        if let Some(property_edit) = edit
+            .properties
+            .iter_mut()
+            .find(|property_edit| property_edit.change.name == name.as_str())
         {
-            property_edit.expression = expression.clone();
+            property_edit.change.value = expression.clone();
         } else {
             edit.properties.push(PropertyEdit {
-                name: name.to_string(),
+                change: PropertyChange::new(&name, expression.clone()),
                 override_id,
                 previous_override,
-                expression: expression.clone(),
             });
         }
     });
@@ -273,26 +269,17 @@ pub(super) fn preview_property(name: SharedString, value: ui::PropertyEditValue)
     true
 }
 
-fn changed_properties(
-    node: &ElementRcNode,
-    edits: &[PropertyEdit],
-) -> Vec<i_slint_editor_preview::editing::PropertyChange> {
+fn changed_properties(node: &ElementRcNode, edits: Vec<PropertyChange>) -> Vec<PropertyChange> {
     let properties = properties::get_properties(node, properties::LayoutKind::None);
     edits
-        .iter()
+        .into_iter()
         .filter(|edit| {
             !properties.iter().find(|property| property.name == edit.name.as_str()).is_some_and(
                 |property| {
                     property.defined_at.as_ref().is_some_and(|definition| {
-                        definition.code_block_or_expression.to_string().trim() == edit.expression
+                        definition.code_block_or_expression.to_string().trim() == edit.value
                     })
                 },
-            )
-        })
-        .map(|edit| {
-            i_slint_editor_preview::editing::PropertyChange::new(
-                &edit.name,
-                edit.expression.clone(),
             )
         })
         .collect()
@@ -311,20 +298,22 @@ fn corner_radius_bindings(radii: [f32; 4]) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+pub(super) fn corner_radii(location: &ElementLocation) -> Option<[f32; 4]> {
+    let radii =
+        component_instance()?.component_positions(location).into_iter().next()?.corner_radii;
+    Some([radii.top_left, radii.top_right, radii.bottom_left, radii.bottom_right])
+}
+
 pub(super) fn normalize_corner_radii(
     node: &ElementRcNode,
-    changes: Vec<i_slint_editor_preview::editing::PropertyChange>,
-) -> Vec<i_slint_editor_preview::editing::PropertyChange> {
+    changes: Vec<PropertyChange>,
+    radii: Option<[f32; 4]>,
+) -> Vec<PropertyChange> {
     let is_radius = |name: &str| name == "border-radius" || CORNERS.contains(&name);
     if !changes.iter().any(|change| is_radius(&change.name)) {
         return changes;
     }
-    let Some(radii) = component_instance()
-        .and_then(|instance| instance.component_positions(&node.location()).into_iter().next())
-        .map(|geometry| geometry.corner_radii)
-    else {
-        return changes;
-    };
+    let Some(radii) = radii else { return changes };
     let properties = properties::get_properties(node, properties::LayoutKind::None);
     let binding = |name: &str| {
         properties
@@ -350,41 +339,52 @@ pub(super) fn normalize_corner_radii(
         .into_iter()
         .filter(|change| !is_radius(&change.name))
         .chain(
-            corner_radius_bindings([
-                radii.top_left,
-                radii.top_right,
-                radii.bottom_left,
-                radii.bottom_right,
-            ])
-            .into_iter()
-            .filter(|(name, expression)| binding(name) != *expression)
-            .map(|(name, expression)| {
-                i_slint_editor_preview::editing::PropertyChange::new(name, expression)
-            }),
+            corner_radius_bindings(radii)
+                .into_iter()
+                .filter(|(name, expression)| binding(name) != *expression)
+                .map(|(name, expression)| PropertyChange::new(name, expression)),
         )
         .collect()
 }
 
 pub(super) fn commit_properties() -> bool {
     let staged = PREVIEW_STATE.with_borrow(|state| {
-        state.inspector_edit.as_ref().map(|edit| (edit.target.clone(), edit.properties.clone()))
+        let edit = state.inspector_edit.as_ref()?;
+        if workspace_edit::edit_pending(state)
+            || edit.properties.is_empty()
+            || current_target(state)? != edit.target
+        {
+            return None;
+        }
+        let changes = edit.properties.iter().map(|property| property.change.clone()).collect();
+        Some((state.model()?, edit.target.clone(), changes))
     });
-    let Some((target, changes)) = staged else { return false };
-    let Some((node, url)) = resolve_target(&target) else {
+    let Some((model, target, changes)) = staged else {
         cancel();
         return false;
     };
-    if workspace_edit::is_pending() || changes.is_empty() {
-        cancel();
-        return false;
-    }
-    let changes = normalize_corner_radii(&node, changed_properties(&node, &changes));
-    if changes.is_empty() {
-        cancel();
-        return true;
-    }
-    let accepted = property_edit(node, url, target.version, changes)
-        .is_some_and(|edit| workspace_edit::send("Editing properties".into(), edit, true));
+    let radii = corner_radii(&target.location);
+    let edit = model.query(move |cache| {
+        let (node, url) = resolve_target(cache, &target)?;
+        let changes = normalize_corner_radii(&node, changed_properties(&node, changes), radii);
+        if changes.is_empty() {
+            return Some(None);
+        }
+        properties::update_element_properties(
+            cache,
+            i_slint_editor_preview::editing::VersionedPosition::new(
+                VersionedUrl::new(url, target.version),
+                target.location.offset,
+            ),
+            changes,
+        )
+        .map(Some)
+    });
+    let accepted = match edit {
+        Some(Some(edit)) => workspace_edit::send("Editing properties".into(), edit, true),
+        Some(None) => true,
+        None => false,
+    };
     if accepted && workspace_edit::is_pending() {
         notify_property_changed();
         PREVIEW_STATE.with_borrow_mut(|state| {
@@ -413,24 +413,6 @@ fn fill_value(property_type: Type, fill: &ui::FillData) -> Option<slint_interpre
         Type::Brush => Some(ui::fill_brush(fill.clone()).into()),
         _ => None,
     }
-}
-
-fn property_edit(
-    node: ElementRcNode,
-    url: Url,
-    version: SourceFileVersion,
-    changes: Vec<i_slint_editor_preview::editing::PropertyChange>,
-) -> Option<lsp_types::WorkspaceEdit> {
-    let cache = document_cache()?;
-    let offset = node.location().offset;
-    properties::update_element_properties(
-        &cache,
-        i_slint_editor_preview::editing::VersionedPosition::new(
-            VersionedUrl::new(url, version),
-            offset,
-        ),
-        changes,
-    )
 }
 
 pub(super) fn invalidate() {

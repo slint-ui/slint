@@ -19,7 +19,7 @@ use slint::{
 use slint_interpreter::PlatformError;
 use smol_str::SmolStr;
 
-use crate::preview::{self, DragItem, SelectionNotification, preview_data, properties};
+use crate::preview::{self, DragItem, SelectionNotification, preview_data};
 use i_slint_editor_preview::component_catalog::ComponentInformation;
 
 fn fuzzy_filter_iter<Item: std::fmt::Debug>(
@@ -64,7 +64,7 @@ pub(super) use brushes::{fill_brush, fill_expression};
 pub mod diagnostics;
 pub(super) mod file_tree;
 pub mod palette;
-mod property_view;
+pub(super) mod property_view;
 pub mod search_model;
 
 use slint_editor::component_support::{element_library, recent_fills};
@@ -985,6 +985,51 @@ fn map_value_and_type(
     };
 }
 
+// Slint models are local to the thread that creates them. Only their rows cross threads.
+fn property_value_builder(value: PropertyValue) -> impl FnOnce() -> PropertyValue + Send {
+    fn model<T: Clone + Send + 'static>(model: ModelRc<T>) -> impl FnOnce() -> ModelRc<T> + Send {
+        let rows = (model != ModelRc::default()).then(|| model.iter().collect::<Vec<_>>());
+        move || rows.map(|rows| ModelRc::new(VecModel::from(rows))).unwrap_or_default()
+    }
+
+    let visual_items = model(value.visual_items);
+    let gradient_stops = model(value.gradient_stops);
+    let stops = model(value.fill.stops);
+    move || PropertyValue {
+        visual_items: visual_items(),
+        gradient_stops: gradient_stops(),
+        fill: FillData {
+            stops: stops(),
+            angle: value.fill.angle,
+            kind: value.fill.kind,
+            color: value.fill.color,
+            color_space: value.fill.color_space,
+            custom_center: value.fill.custom_center,
+            center_x: value.fill.center_x,
+            center_y: value.fill.center_y,
+            custom_radius: value.fill.custom_radius,
+            radius: value.fill.radius,
+            radius_y: value.fill.radius_y,
+            radial_ellipse: value.fill.radial_ellipse,
+        },
+        display_string: value.display_string,
+        value_resolved: value.value_resolved,
+        value_bool: value.value_bool,
+        is_expression: value.is_expression,
+        value_type: value.value_type,
+        brush_kind: value.brush_kind,
+        value_brush: value.value_brush,
+        value_float: value.value_float,
+        value_int: value.value_int,
+        default_selection: value.default_selection,
+        value_string: value.value_string,
+        code: value.code,
+        accessor_path: value.accessor_path,
+        was_edited: value.was_edited,
+        edited_value: value.edited_value,
+    }
+}
+
 pub fn map_value_and_type_to_property_value(
     ty: &langtype::Type,
     value: &Option<slint_interpreter::Value>,
@@ -1517,14 +1562,9 @@ fn try_update_properties(
 pub fn ui_set_properties(
     api: &Api<'_>,
     properties_api: &Properties<'_>,
-    window: &slint::Window,
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    properties: Option<properties::QueryPropertyResponse>,
+    properties: Option<property_view::PropertyModels>,
 ) -> InspectorProperties {
-    let win = i_slint_core::window::WindowInner::from_pub(window).window_adapter();
-    let Some((next_element, inspector_properties, next_model)) =
-        property_view::map_properties_to_ui(document_cache, properties, &win)
-    else {
+    let Some((next_element, inspector_properties, next_model)) = properties else {
         properties_api.set_properties(ModelRc::default());
         api.set_current_element(ElementInformation::default());
         return Default::default();

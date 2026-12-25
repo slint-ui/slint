@@ -4,7 +4,6 @@
 #![deny(clippy::missing_panics_doc)]
 
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use smol_str::SmolStr;
 
@@ -12,24 +11,33 @@ use i_slint_compiler::{builtin_functions, expression_tree, expression_types, lan
 use slint::Model;
 use slint_interpreter::{Value, ValueType};
 
+#[derive(Clone, Copy)]
+pub struct EvalSettings {
+    color_scheme: i_slint_core::items::ColorScheme,
+    accent_color: slint::Color,
+    reduced_motion: bool,
+    decimal_separator: char,
+}
+
+impl EvalSettings {
+    pub fn from_window(window: &slint::Window) -> Self {
+        let inner = i_slint_core::window::WindowInner::from_pub(window);
+        let context = inner.context();
+        Self {
+            color_scheme: context.color_scheme(Some(&inner.component())),
+            accent_color: context.accent_color(),
+            reduced_motion: context.motion_preference() == i_slint_core::MotionPreference::Reduced,
+            decimal_separator: context.locale_decimal_separator(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct EvalLocalContext {
     local_variables: HashMap<SmolStr, Value>,
     return_value: Option<Value>,
     recursion_count: usize,
-    window_adapter: Option<Rc<dyn slint::platform::WindowAdapter>>,
-}
-
-impl EvalLocalContext {
-    /// The context of the preview window, or the thread's if there is no window.
-    fn context(&self) -> Option<i_slint_core::SlintContext> {
-        self.window_adapter
-            .as_ref()
-            .and_then(|adapter| {
-                i_slint_core::window::WindowInner::from_pub(adapter.window()).try_context().cloned()
-            })
-            .or_else(i_slint_core::SlintContext::current)
-    }
+    settings: Option<EvalSettings>,
 }
 
 /// If we only care about a specified field
@@ -70,7 +78,7 @@ fn eval_expression(
                 let binding = binding.borrow();
                 let mut ctx = EvalLocalContext {
                     recursion_count: local_context.recursion_count + 1,
-                    window_adapter: local_context.window_adapter.clone(),
+                    settings: local_context.settings,
                     ..Default::default()
                 };
                 if ctx.recursion_count > 20 {
@@ -86,8 +94,10 @@ fn eval_expression(
             match (v, to) {
                 (Value::Number(n), langtype::Type::Int32) => Value::Number(n.trunc()),
                 (Value::Number(n), langtype::Type::String) => {
-                    Value::String(match local_context.context() {
-                        Some(context) => context.format_number(n),
+                    Value::String(match local_context.settings {
+                        Some(settings) => {
+                            i_slint_core::string::format_number(settings.decimal_separator, n)
+                        }
                         None => i_slint_core::string::shared_string_from_number_unlocalized(n),
                     })
                 }
@@ -327,13 +337,49 @@ fn eval_expression(
 /// property values in the UI.
 pub fn fully_eval_expression_tree_expression(
     expression: &expression_tree::Expression,
-    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
+    settings: Option<EvalSettings>,
 ) -> Option<slint_interpreter::Value> {
-    let mut ctx =
-        EvalLocalContext { window_adapter: window_adapter.cloned(), ..Default::default() };
+    let mut ctx = EvalLocalContext { settings, ..Default::default() };
     let value = eval_expression(expression, &mut ctx, None);
 
     (value.value_type() != ValueType::Void).then_some(value)
+}
+
+fn eval_context_builtin(
+    f: &builtin_functions::BuiltinFunction,
+    settings: EvalSettings,
+    args: Vec<Value>,
+) -> Value {
+    use i_slint_compiler::builtin_functions::BuiltinFunction;
+    use i_slint_core::string;
+    let separator = settings.decimal_separator;
+    let mut args = args.into_iter();
+    match f {
+        BuiltinFunction::AccentColor => settings.accent_color.into(),
+        BuiltinFunction::ReducedMotion => settings.reduced_motion.into(),
+        BuiltinFunction::DecimalSeparator => Value::String(separator.into()),
+        BuiltinFunction::ToFixed | BuiltinFunction::ToPrecision => {
+            let number = args.next().and_then(|v| v.try_into().ok()).unwrap_or_default();
+            let digits: i32 = args.next().and_then(|v| v.try_into().ok()).unwrap_or_default();
+            let format = if matches!(f, BuiltinFunction::ToFixed) {
+                string::format_number_fixed
+            } else {
+                string::format_number_precision
+            };
+            Value::String(format(separator, number, digits.max(0) as usize))
+        }
+        BuiltinFunction::StringToFloat | BuiltinFunction::StringIsFloat => {
+            let text: slint::SharedString =
+                args.next().and_then(|v| v.try_into().ok()).unwrap_or_default();
+            let number = string::parse_number(separator, &text);
+            if matches!(f, BuiltinFunction::StringToFloat) {
+                number.unwrap_or_default().into()
+            } else {
+                number.is_some().into()
+            }
+        }
+        _ => Value::Void,
+    }
 }
 
 fn handle_builtin_function(
@@ -344,8 +390,14 @@ fn handle_builtin_function(
     use i_slint_compiler::builtin_functions::BuiltinFunction;
 
     if f.is_pure() && f.runtime_function().is_some() {
-        let context = f.runtime_function_takes_context().then(|| local_context.context()).flatten();
         let args = arguments.iter().map(|a| eval_expression(a, local_context, None)).collect();
+        if f.runtime_function_takes_context()
+            && let Some(settings) = local_context.settings
+        {
+            return eval_context_builtin(f, settings, args);
+        }
+        let context =
+            f.runtime_function_takes_context().then(i_slint_core::SlintContext::current).flatten();
         if let Some(value) =
             slint_interpreter::call_runtime_builtin_function(f, context.as_ref(), None, args)
         {
@@ -436,11 +488,7 @@ fn handle_builtin_function(
             Value::Void
         }
         BuiltinFunction::ColorScheme => {
-            local_context.window_adapter.as_ref().map_or(Value::Void, |win| {
-                let inner = i_slint_core::window::WindowInner::from_pub(win.window());
-                let root = inner.component();
-                inner.context().color_scheme(Some(&root)).into()
-            })
+            local_context.settings.map_or(Value::Void, |s| s.color_scheme.into())
         }
         BuiltinFunction::DateNow => Value::Model(slint::ModelRc::new(slint::VecModel::from(
             i_slint_core::date_time::date_now()

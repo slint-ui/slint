@@ -3,9 +3,7 @@
 
 //! Validate and send workspace edits and track the documents that the preview expects back.
 
-use super::{
-    PREVIEW_STATE, PreviewState, SourceCodeCache, document_cache, project_file, undo_redo,
-};
+use super::{PREVIEW_STATE, PreviewState, SourceCodeCache, model, project_file, undo_redo};
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_editor_preview::editing::text_edit;
@@ -13,6 +11,7 @@ use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub(super) const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
 
@@ -60,6 +59,50 @@ pub(super) fn send(label: String, edit: lsp_types::WorkspaceEdit, test_edit: boo
     send_with_post_edit(label, edit, test_edit, PostEdit::default())
 }
 
+struct Submission {
+    message: PreviewToLspMessage,
+    documents: Vec<Url>,
+    proposed: Option<(Url, Arc<str>)>,
+}
+
+fn prepare(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    source_code: &SourceCodeCache,
+    previewed: Option<&Url>,
+    label: String,
+    edit: lsp_types::WorkspaceEdit,
+    test_edit: bool,
+) -> Option<Submission> {
+    let sources = edit_sources(document_cache, source_code, &edit)?;
+    // Even without a trial compilation, history needs the expected text and we
+    // must only wait for documents whose contents actually change.
+    let edited_text =
+        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
+            sources.get(url).cloned()
+        })
+        .ok()?;
+    if edited_text.is_empty() {
+        return None;
+    }
+    let fingerprints = fingerprints(sources)?;
+    let documents = edited_text.iter().map(|edited| edited.url.clone()).collect();
+    let proposed = edited_text
+        .iter()
+        .find(|edited| Some(&edited.url) == previewed)
+        .map(|edited| (edited.url.clone(), Arc::from(edited.contents.as_str())));
+    if test_edit
+        && edited_text_compiles(document_cache, edited_text, previewed)
+            == CompilationResult::ChangeFails
+    {
+        return None;
+    }
+    Some(Submission {
+        message: PreviewToLspMessage::SendWorkspaceEdit { label: Some(label), edit, fingerprints },
+        documents,
+        proposed,
+    })
+}
+
 /// Only edits to the previewed file enter its history and support post-edit actions.
 pub(super) fn send_with_post_edit(
     label: String,
@@ -67,72 +110,38 @@ pub(super) fn send_with_post_edit(
     test_edit: bool,
     post_edit: PostEdit,
 ) -> bool {
-    let Some(document_cache) = document_cache() else {
+    if !PREVIEW_STATE.with_borrow(text_edit_ready) {
+        tracing::debug!(%label, "Preview: waiting for current source before editing");
         return false;
-    };
-    let previewed = PREVIEW_STATE.with_borrow(PreviewState::previewed_document);
-    let Some(sources) =
-        PREVIEW_STATE.with_borrow(|state| edit_sources(&document_cache, &state.source_code, &edit))
+    }
+    let Some(model) = model() else { return false };
+    let (previewed, sources) = PREVIEW_STATE.with_borrow(|state| {
+        let sources = text_edit::EditIterator::new(&edit)
+            .filter_map(|(document, _)| {
+                let source = state.source_code.get(&document.uri)?;
+                Some((document.uri, source.clone()))
+            })
+            .collect();
+        (state.previewed_document(), sources)
+    });
+    let Some(submission) = model
+        .query(move |cache| prepare(cache, &sources, previewed.as_ref(), label, edit, test_edit))
     else {
         return false;
     };
-
-    // Even without a trial compilation, history needs the expected text and we
-    // must only wait for documents whose contents actually change.
-    let Ok(edited_text) =
-        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
-            sources.get(url).cloned()
-        })
-    else {
-        return false;
-    };
-    if edited_text.is_empty() {
-        return false;
-    }
-    let Some(fingerprints) = fingerprints(sources) else {
-        return false;
-    };
-
-    let documents: Vec<_> = edited_text.iter().map(|edited| edited.url.clone()).collect();
-    let proposed = edited_text
-        .iter()
-        .find(|edited| Some(&edited.url) == previewed.as_ref())
-        .map(|edited| (edited.url.clone(), std::sync::Arc::<str>::from(edited.contents.as_str())));
-    if test_edit {
-        match edited_text_compiles(&document_cache, edited_text, previewed.as_ref()) {
-            CompilationResult::ChangeCompiles => {}
-            CompilationResult::ChangeFails => return false,
-            CompilationResult::NoChange => return true,
-        }
-    }
-
+    let Submission { message, documents, proposed } = submission;
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        if !text_edit_ready(preview_state) {
-            tracing::debug!(%label, "Preview: waiting for current source before editing");
-            return false;
-        }
         if let Some((url, contents)) = proposed {
             preview_state.history.stage(&url, contents, post_edit);
         } else if post_edit.callback.is_some() || post_edit.component_to_show.is_some() {
             tracing::warn!(
-                %label,
-                preview = ?previewed,
+                preview = ?preview_state.previewed_document(),
                 ?documents,
                 "Skipping post-edit actions because the edit doesn't touch the previewed file"
             );
         }
         preview_state.wait_for_documents(documents.iter());
-        preview_state
-            .to_lsp
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                label: Some(label),
-                edit,
-                fingerprints,
-            })
-            .unwrap();
+        preview_state.to_lsp.borrow().as_ref().unwrap().send(&message).unwrap();
         true
     })
 }

@@ -3,7 +3,10 @@
 
 //! Keep the runtime definition and its editing model together.
 
-use super::{PREVIEW_STATE, resource_url_mapper, ui};
+mod model;
+pub(super) use model::Model;
+
+use super::{PREVIEW_STATE, SourceCodeCache, load_compile_source, resource_url_mapper, ui};
 use i_slint_compiler::{EmbedResourcesKind, diagnostics, source_path::SourcePath};
 use i_slint_core::InternalToken;
 use i_slint_editor_preview::{
@@ -12,34 +15,19 @@ use i_slint_editor_preview::{
 };
 use i_slint_live_preview::protocol::{PreviewConfig, SourceFileVersion};
 use lsp_types::Url;
-use slint_interpreter::{AnimationMode, Compiler, ComponentDefinition};
-use std::{collections::HashSet, rc::Rc};
-
-#[derive(Clone)]
-pub(super) struct Model {
-    pub cache: Rc<DocumentCache>,
-}
-
-impl Model {
-    pub fn local(cache: Rc<DocumentCache>) -> Self {
-        Self { cache }
-    }
-
-    pub fn query<T: Send + 'static>(
-        &self,
-        query: impl FnOnce(&DocumentCache) -> T + Send + 'static,
-    ) -> T {
-        query(&self.cache)
-    }
-
-    pub fn format(&self) -> ByteFormat {
-        self.cache.format
-    }
-}
+use slint_interpreter::{AnimationMode, CompilationResult, Compiler, ComponentDefinition};
+use std::{
+    cell::RefCell,
+    collections::HashSet,
+    rc::Rc,
+    sync::{Arc, mpsc},
+};
+use tokio::sync::oneshot;
 
 pub(super) struct Compiled {
     pub definition: ComponentDefinition,
     pub model: Model,
+    pub assets: Vec<SourcePath>,
     pub resolved_style: String,
     /// The files other than Slint documents that the compilation read.
     pub resources: HashSet<Url>,
@@ -50,8 +38,41 @@ pub(super) struct Compilation {
     pub compiled: Option<Compiled>,
     pub versions: SourceFileVersionMap,
     pub no_component: bool,
+    pub reads: HashSet<Url>,
 }
 
+struct BuildInfo {
+    versions: SourceFileVersionMap,
+    resolved_style: String,
+    resources: HashSet<Url>,
+    assets: Vec<SourcePath>,
+    named_component: bool,
+}
+
+impl BuildInfo {
+    fn finish(self, result: CompilationResult, model: Option<Model>) -> Compilation {
+        let compiled = result.components().next().zip(model).map(|(definition, model)| Compiled {
+            definition,
+            model,
+            assets: self.assets,
+            resolved_style: self.resolved_style,
+            resources: self.resources,
+        });
+        let diagnostics = result.diagnostics().collect::<Vec<_>>();
+        let no_component = !self.named_component
+            && compiled.is_none()
+            && ui::diagnostics::has_only_no_component_error(&diagnostics);
+        Compilation {
+            diagnostics,
+            compiled,
+            versions: self.versions,
+            no_component,
+            reads: HashSet::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct Build {
     config: PreviewConfig,
     path: SourcePath,
@@ -78,7 +99,71 @@ impl Build {
         Self { config, path, version, source, component, project_root }
     }
 
-    pub async fn run(self, loader: OpenImportCallback) -> Compilation {
+    pub async fn run(self, inputs: &Rc<RefCell<SourceCodeCache>>) -> Compilation {
+        // A resource mapper can capture UI state. An uncached root needs the live loader.
+        if !cfg!(any(test, target_arch = "wasm32"))
+            && resource_url_mapper().is_none()
+            && self.source.is_some()
+        {
+            let sources = PREVIEW_STATE.with_borrow(|state| Arc::new(state.source_code.clone()));
+            match self.clone().on_worker(sources.clone()).await {
+                Ok((mut compilation, reads)) => {
+                    inputs.borrow_mut().extend(
+                        reads
+                            .iter()
+                            .filter_map(|url| Some((url.clone(), sources.get(url)?.clone()))),
+                    );
+                    compilation.reads = reads;
+                    return compilation;
+                }
+                Err(error) => tracing::warn!(%error, "Preview compiler worker unavailable"),
+            }
+        }
+        let inputs = Rc::downgrade(inputs);
+        self.local(Rc::new(move |path| {
+            let inputs = inputs.upgrade();
+            Box::pin(async move { Some(load_compile_source(&path, inputs.as_deref())) })
+        }))
+        .await
+    }
+
+    async fn local(self, loader: OpenImportCallback) -> Compilation {
+        let (result, cache, info) = self.compile(loader).await;
+        info.finish(result, cache.map(|cache| Model::local(Rc::new(cache))))
+    }
+
+    async fn on_worker(
+        self,
+        sources: Arc<SourceCodeCache>,
+    ) -> std::io::Result<(Compilation, HashSet<Url>)> {
+        let (send, receive) = oneshot::channel();
+        let (jobs, requests) = mpsc::channel::<model::Job>();
+        std::thread::Builder::new().name("slint-editor-compiler".into()).spawn(move || {
+            let reads = Rc::new(RefCell::new(HashSet::new()));
+            let loader = snapshot_loader(sources.clone(), reads.clone());
+            let (result, mut cache, info) = i_slint_compiler::poll_ready(self.compile(loader));
+            let snapshot = cache.as_mut().map(|cache| {
+                super::load_project_sources(cache, &sources);
+                model::Snapshot::new(cache, info.versions.clone())
+            });
+            if send.send((result.into_send(), snapshot, info, reads.take())).is_err() {
+                return;
+            }
+            if let Some(cache) = cache {
+                for job in requests {
+                    job(&cache);
+                }
+            }
+        })?;
+        let (result, snapshot, info, reads) = receive.await.map_err(std::io::Error::other)?;
+        let model = snapshot.map(|snapshot| Model::worker(snapshot, jobs));
+        Ok((info.finish(result.into(), model), reads))
+    }
+
+    async fn compile(
+        self,
+        loader: OpenImportCallback,
+    ) -> (CompilationResult, Option<DocumentCache>, BuildInfo) {
         let mut compiler = Compiler::default();
         let config = compiler.compiler_configuration(InternalToken);
         document_cache::configure_preview(config, self.component.clone());
@@ -114,23 +199,53 @@ impl Build {
             )
             .await;
         let format = if self.config.format_utf8 { ByteFormat::Utf8 } else { ByteFormat::Utf16 };
-        let compiled = result.components().next().zip(raw).map(|(definition, raw)| {
-            let resources = result
+        let mut info = BuildInfo {
+            versions: versions.borrow().clone(),
+            resolved_style: String::new(),
+            resources: HashSet::new(),
+            assets: Vec::new(),
+            named_component: self.component.is_some(),
+        };
+        let cache = raw.map(|raw| {
+            info.resources = result
                 .watch_paths(InternalToken)
                 .iter()
                 .filter(|path| raw.get_document(path).is_none())
                 .filter_map(|path| path.to_url())
                 .collect();
-            let resolved_style = raw.resolved_style.clone();
-            let cache = DocumentCache::new_from_raw_parts(raw, loader, versions.clone(), format);
-            Compiled { definition, model: Model::local(Rc::new(cache)), resolved_style, resources }
+            info.resolved_style = raw.resolved_style.clone();
+            for document in raw.all_documents() {
+                info.assets.extend(
+                    document
+                        .referenced_file_resources
+                        .borrow()
+                        .iter()
+                        .chain(document.custom_fonts.iter().map(|(path, _)| path))
+                        .filter(|path| !path.is_builtin())
+                        .cloned(),
+                );
+            }
+            DocumentCache::new_from_raw_parts(raw, loader, versions, format)
         });
-        let diagnostics = result.diagnostics().collect::<Vec<_>>();
-        let no_component = self.component.is_none()
-            && compiled.is_none()
-            && ui::diagnostics::has_only_no_component_error(&diagnostics);
-        Compilation { diagnostics, compiled, versions: versions.borrow().clone(), no_component }
+        (result, cache, info)
     }
+}
+
+fn snapshot_loader(
+    sources: Arc<SourceCodeCache>,
+    reads: Rc<RefCell<HashSet<Url>>>,
+) -> OpenImportCallback {
+    Rc::new(move |path| {
+        let result = path
+            .to_url()
+            .ok_or_else(|| std::io::Error::other("Expected a source URL"))
+            .and_then(|url| {
+                reads.borrow_mut().insert(url.clone());
+                let source = super::cached_source(&sources, &url)?;
+                Ok((source.version, source.code.to_string()))
+            });
+        Box::pin(async move { Some(result) })
+    })
 }
 
 #[cfg(test)]
@@ -147,5 +262,44 @@ pub(super) async fn parse_source(
     > + 'static,
 ) -> Compilation {
     let config = PreviewConfig { format_utf8: true, ..Default::default() };
-    Build::new(config, path, version, source, style, component).run(Rc::new(loader)).await
+    Build::new(config, path, version, source, style, component).local(Rc::new(loader)).await
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[tokio::test(flavor = "current_thread")]
+async fn worker_keeps_the_compiled_source_model() {
+    // The UI can traverse the same syntax that the compiler used without owning the editable graph.
+    use super::SourceCodeCacheEntry;
+    use i_slint_compiler::object_tree::ElementLocation;
+
+    let path = i_slint_editor_preview::test::main_test_file_name();
+    let dep = path.parent().join("dep.slint").unwrap();
+    let url = dep.to_url().unwrap();
+    let code = "export component Dependency inherits Rectangle {}";
+    let sources = SourceCodeCache::from([(
+        url.clone(),
+        SourceCodeCacheEntry { version: Some(5), code: code.into() },
+    )]);
+    let build = Build::new(
+        PreviewConfig::default(),
+        path.clone(),
+        Some(3),
+        Some(r#"import { Dependency } from "dep.slint"; export component Main inherits Window { Dependency {} }"#.into()),
+        "fluent".into(),
+        None,
+    );
+    let (compilation, reads) = build.on_worker(Arc::new(sources)).await.unwrap();
+    let compiled = compilation.compiled.expect("preview compiled");
+    assert_eq!(compiled.definition.name(), "Main");
+    assert_eq!(compilation.versions[&path], Some(3));
+    assert_eq!(compilation.versions[&dep], Some(5));
+    assert!(reads.contains(&url));
+
+    let model = compiled.model;
+    let (thread, location) = model.query(move |cache| {
+        let root = cache.component(&url, None).unwrap();
+        (std::thread::current().id(), ElementLocation::of(&root.node.as_ref().unwrap().Element()))
+    });
+    assert_ne!(thread, std::thread::current().id());
+    assert_eq!(model.element_syntax(&location).unwrap().source_file.source(), Some(code));
 }

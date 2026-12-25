@@ -848,6 +848,28 @@ pub struct SyntaxNode {
     pub source_file: SourceFile,
 }
 
+/// A parsed document that another thread can traverse with its own Rowan cursor.
+pub struct SendableDocument {
+    green: rowan::GreenNode,
+    source_file: SourceFile,
+}
+
+impl From<&syntax_nodes::Document> for SendableDocument {
+    fn from(document: &syntax_nodes::Document) -> Self {
+        Self { green: document.node.green().to_owned(), source_file: document.source_file.clone() }
+    }
+}
+
+impl From<SendableDocument> for syntax_nodes::Document {
+    fn from(document: SendableDocument) -> Self {
+        SyntaxNode {
+            node: rowan::SyntaxNode::new_root(document.green),
+            source_file: document.source_file,
+        }
+        .into()
+    }
+}
+
 #[derive(Debug, Clone, derive_more::Deref)]
 pub struct SyntaxToken {
     #[deref]

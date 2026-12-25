@@ -21,7 +21,7 @@ pub fn setup(properties_api: &ui::Properties<'_>) {
 /// and the result will be cached
 struct PaletteModel {
     palette: std::cell::OnceCell<Vec<ui::PaletteEntry>>,
-    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+    model: crate::preview::Model,
     document_uri: Url,
     window_adapter: Weak<dyn slint::platform::WindowAdapter>,
 }
@@ -29,12 +29,21 @@ struct PaletteModel {
 impl PaletteModel {
     fn palette(&self) -> &[ui::PaletteEntry] {
         self.palette.get_or_init(|| {
-            collect_palette_from_globals(
-                &self.document_cache,
-                &self.document_uri,
-                collect_colors_palette(),
-                self.window_adapter.upgrade().as_ref(),
-            )
+            let uri = self.document_uri.clone();
+            let settings = self
+                .window_adapter
+                .upgrade()
+                .map(|adapter| crate::preview::eval::EvalSettings::from_window(adapter.window()));
+            let entries = self.model.query(move |cache| {
+                collect_palette_from_globals(cache, &uri, collect_colors_palette(), settings)
+                    .into_iter()
+                    .map(|entry| (entry.name, ui::property_value_builder(entry.value)))
+                    .collect::<Vec<_>>()
+            });
+            entries
+                .into_iter()
+                .map(|(name, value)| ui::PaletteEntry { name, value: value() })
+                .collect()
         })
     }
 }
@@ -55,14 +64,14 @@ impl Model for PaletteModel {
     }
 }
 
-pub fn collect_palette(
-    document_cache: &Rc<i_slint_editor_preview::DocumentCache>,
+pub(in crate::preview) fn collect_palette(
+    model: &crate::preview::Model,
     document_uri: &Url,
     window_adapter: &Rc<dyn slint::platform::WindowAdapter>,
 ) -> ModelRc<ui::PaletteEntry> {
     let model = PaletteModel {
         palette: Default::default(),
-        document_cache: document_cache.clone(),
+        model: model.clone(),
         document_uri: document_uri.clone(),
         window_adapter: Rc::downgrade(window_adapter),
     };
@@ -142,7 +151,7 @@ fn collect_palette_from_globals(
     document_cache: &i_slint_editor_preview::DocumentCache,
     document_uri: &Url,
     mut values: Vec<ui::PaletteEntry>,
-    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
+    settings: Option<crate::preview::eval::EvalSettings>,
 ) -> Vec<ui::PaletteEntry> {
     let tr = document_cache.global_type_registry();
     let tr = document_cache.get_document(document_uri).map(|d| &d.local_registry).unwrap_or(&tr);
@@ -169,10 +178,7 @@ fn collect_palette_from_globals(
             )
         }) {
             let value = property.default_value.as_ref().and_then(|expression| {
-                crate::preview::eval::fully_eval_expression_tree_expression(
-                    expression,
-                    window_adapter,
-                )
+                crate::preview::eval::fully_eval_expression_tree_expression(expression, settings)
             });
             collect_palette_values(
                 &format!("{name}.{}", property.name),
