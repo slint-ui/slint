@@ -1719,6 +1719,19 @@ mod element_children_tests {
         }
     }
 
+    /// The path to an element in a native popup continues in the window that shows the popup.
+    #[cfg(feature = "internal")]
+    #[test]
+    fn ancestors_leave_a_native_popup() {
+        let (app, state) = app_with_state();
+        crate::access_testing_window(app.window(), |window| window.use_native_popup(true));
+        app.invoke_show_popup();
+        assert_eq!(crate::native_popup_windows(app.window()).unwrap().len(), 1);
+        let (element, path) = path_to(&state, "App::popup-text");
+        assert_eq!(path.len(), 2);
+        assert_eq!(ancestors(&state, element).unwrap(), path);
+    }
+
     #[test]
     fn a_window_root_has_no_ancestors() {
         let (_app, state) = app_with_state();

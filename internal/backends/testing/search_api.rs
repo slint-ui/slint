@@ -485,13 +485,18 @@ impl ElementHandle {
     /// or None for a window's root element, or once the element is gone.
     #[cfg(feature = "system-testing")]
     pub(crate) fn parent_element(&self) -> Option<ElementHandle> {
-        let sub_windows = self.sub_windows();
+        let popup_parent = |item: &ItemRc| {
+            let window_adapter = item.window_adapter()?;
+            let shown_by = WindowInner::from_pub(window_adapter.window()).parent_window_adapter();
+            [Some(window_adapter), shown_by].into_iter().flatten().find_map(|window_adapter| {
+                listed_sub_windows(WindowInner::from_pub(window_adapter.window()))
+                    .into_iter()
+                    .find(|(_, popup, _)| item.is_root_item_of(popup))
+                    .map(|(popup_parent, ..)| popup_parent)
+            })
+        };
         let parent_item = |item: &ItemRc| {
-            sub_windows
-                .iter()
-                .find(|(_, popup)| item.is_root_item_of(popup))
-                .map(|(popup_parent, _)| popup_parent.clone())
-                .or_else(|| item.parent_item(ParentItemTraversalMode::StopAtPopups))
+            popup_parent(item).or_else(|| item.parent_item(ParentItemTraversalMode::StopAtPopups))
         };
         let mut parent = parent_item(&self.item.upgrade()?)?;
         while !parent.has_element_info() {
