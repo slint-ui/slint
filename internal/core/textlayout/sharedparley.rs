@@ -531,12 +531,6 @@ pub fn draw_text_input(
         return;
     };
 
-    let selection_range = if !visual_representation.preedit_range.is_empty() {
-        visual_representation.preedit_range.start..visual_representation.preedit_range.end
-    } else {
-        visual_representation.selection_range.start..visual_representation.selection_range.end
-    };
-
     let scale_factor = item_renderer.scale_factor();
 
     let selection_background = text_input.selection_background_color();
@@ -577,11 +571,24 @@ pub fn draw_text_input(
                 let selection = draw_selection_background(
                     item_renderer,
                     layout,
-                    selection_range,
+                    visual_representation.selection_range.clone(),
                     selection_background,
                     selection_foreground,
                     &mut selection_spans,
                 );
+
+                if !visual_representation.preedit_range.is_empty() {
+                    let preedit_spans = layout.selection_geometry(
+                        visual_representation.preedit_range.clone(),
+                        &draw::visible_band(item_renderer),
+                        |x| item_renderer.snap_selection_x(x),
+                    );
+                    layout.draw_preedit_underline(
+                        item_renderer,
+                        &preedit_spans,
+                        &platform_fill_brush,
+                    );
+                }
 
                 layout.draw(
                     item_renderer,
