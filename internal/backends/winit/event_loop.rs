@@ -106,7 +106,7 @@ impl EventLoopState {
     /// `ActiveEventLoop` is in hand.
     ///
     /// Falls back to the in-window drag if the native start fails, so the gesture isn't lost.
-    fn start_drag_if_pending(&mut self, event_loop: &dyn ActiveEventLoop) {
+    fn start_drag_if_pending(&self, event_loop: &dyn ActiveEventLoop) {
         let Some(drag) = self.shared_backend_data.pending_drag.borrow_mut().take() else {
             return;
         };
@@ -147,6 +147,7 @@ impl winit::application::ApplicationHandler for EventLoopState {
         window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
+        let _event = self.shared_backend_data.frame_timings.as_ref().map(|timings| timings.event());
         let Some(window) = self.shared_backend_data.window_by_id(window_id) else {
             if let Some(handler) = self.custom_application_handler.as_mut() {
                 handler.window_event(event_loop, window_id, None, None, &event);
@@ -190,6 +191,7 @@ impl winit::application::ApplicationHandler for EventLoopState {
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let _event = self.shared_backend_data.frame_timings.as_ref().map(|timings| timings.event());
         if let Some(handler) = self.custom_application_handler.as_mut()
             && matches!(handler.proxy_wake_up(event_loop), EventResult::PreventDefault)
         {
@@ -250,6 +252,9 @@ impl winit::application::ApplicationHandler for EventLoopState {
     }
 
     fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, cause: winit::event::StartCause) {
+        if let Some(timings) = &self.shared_backend_data.frame_timings {
+            timings.wake();
+        }
         if matches!(
             self.custom_application_handler.as_mut().map_or(EventResult::Propagate, |handler| {
                 handler.new_events(event_loop, cause)
@@ -265,6 +270,10 @@ impl winit::application::ApplicationHandler for EventLoopState {
     }
 
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let _pause_clock = self.shared_backend_data.frame_timings.as_ref().map(|timings| {
+            timings.wake();
+            scopeguard::guard(timings, |timings| timings.sleep())
+        });
         self.shared_backend_data.flush_pending_mouse_move();
         // For the windows hidden outside of a window event, from a timer for example.
         self.shared_backend_data.warn_about_windows_kept_alive();
