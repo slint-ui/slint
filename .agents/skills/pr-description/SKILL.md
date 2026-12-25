@@ -1,6 +1,6 @@
 ---
 name: pr-description
-description: Use when creating a pull request or drafting or updating its description. Summarize consequential human and agent decisions from the development session.
+description: Use when creating a pull request or drafting or updating its description. With the user's consent, summarize consequential human and agent decisions from the development session.
 ---
 
 # Pull Request Description
@@ -8,6 +8,15 @@ description: Use when creating a pull request or drafting or updating its descri
 Draft a concise PR description that helps reviewers understand the change and the decisions behind it.
 Follow `docs/internal/writing-style-guide.md`, `scripts/commit-template.txt`, and the PR template.
 The description may become a squash commit message, so make it useful to future readers too.
+
+## Ask for Consent
+
+The development session can hold private details, so don't use it without permission.
+
+- Before gathering evidence, ask the user for explicit consent to summarize the session's decisions in the description.
+- Save the answer to memory, so later descriptions follow it without asking again.
+- If the user declines, don't ask again.
+  Write the description from the diff and PR context only, without the **Discussed with the author** and **Agent decisions** sections.
 
 ## Gather Evidence
 
