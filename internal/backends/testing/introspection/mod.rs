@@ -1853,6 +1853,16 @@ mod elements_at_position_tests {
                 height: 10px;
                 visible: false;
             }
+            in property <float> z-low;
+            low := Rectangle { x: 60px; y: 0; width: 10px; height: 10px; z: root.z-low; }
+            high := Rectangle { x: 60px; y: 0; width: 10px; height: 10px; z: 1; }
+            for index in 2: repeated := Rectangle {
+                x: 60px;
+                y: 12px;
+                width: index == 0 ? 10px : 5px;
+                height: 10px;
+                z: -index;
+            }
             popup := PopupWindow {
                 x: 5px;
                 y: 5px;
@@ -1905,6 +1915,20 @@ mod elements_at_position_tests {
         assert_eq!(ids_at(&state, window, 10., 10.), ["App::below", "App::root"]);
         assert_eq!(ids_at(&state, window, 99., 99.), ["App::root"]);
         assert!(ids_at(&state, window, 101., 50.).is_empty());
+    }
+
+    /// The order follows a `z` that changes at run time, as painting does.
+    #[test]
+    fn orders_siblings_by_their_current_z() {
+        let (app, state, window) = app_with_state();
+        assert_eq!(ids_at(&state, window, 65., 5.), ["App::high", "App::low", "App::root"]);
+        app.set_z_low(2.);
+        assert_eq!(ids_at(&state, window, 65., 5.), ["App::low", "App::high", "App::root"]);
+
+        let response = elements_at(&state, window, 62., 17.);
+        let widths: Vec<_> =
+            response.elements.iter().map(|element| element.bounds_size.unwrap().width).collect();
+        assert_eq!(widths, [10., 5., 100.]);
     }
 
     #[test]
