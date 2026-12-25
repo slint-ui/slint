@@ -114,16 +114,25 @@ fn build_menu_tree(menu: &vtable::VRc<MenuVTable>, map_next_id: &mut usize) -> V
     build_menu_tree_for_parent(vtable::VRc::borrow(menu), None, 0, map_next_id)
 }
 
+fn set_accelerator(
+    node: &MenuNode,
+    accelerator: Option<muda::accelerator::KeyAccelerator>,
+    mut set: impl FnMut(Option<muda::accelerator::KeyAccelerator>) -> muda::Result<()>,
+) {
+    if let Err(err) = set(accelerator) {
+        i_slint_core::debug_log!(
+            "Warning: Could not set accelerator {} for menu item {}: {err}",
+            node.entry.shortcut,
+            node.entry.title
+        );
+        // Clear the rejected accelerator so muda does not fail again when inserting the item.
+        let _ = set(None);
+    }
+}
+
 fn build_menu_item(node: &MenuNode, id: muda::MenuId) -> Box<dyn muda::IsMenuItem> {
     if !node.entry.has_sub_menu {
         let accelerator = keys_to_accelerator(&node.entry.shortcut);
-        let err_handler = |err| {
-            i_slint_core::debug_log!(
-                "Warning: Could not set accelerator {} for menu item {}: {err}",
-                node.entry.shortcut,
-                node.entry.title
-            )
-        };
 
         if node.entry.checkable {
             let check_menu = muda::CheckMenuItem::with_id(
@@ -133,7 +142,7 @@ fn build_menu_item(node: &MenuNode, id: muda::MenuId) -> Box<dyn muda::IsMenuIte
                 node.entry.checked,
                 None,
             );
-            check_menu.set_key_accelerator(accelerator).map_err(err_handler).ok();
+            set_accelerator(node, accelerator, |acc| check_menu.set_key_accelerator(acc));
             return Box::new(check_menu);
         }
 
@@ -147,13 +156,13 @@ fn build_menu_item(node: &MenuNode, id: muda::MenuId) -> Box<dyn muda::IsMenuIte
                 icon,
                 None,
             );
-            icon_menu.set_key_accelerator(accelerator).map_err(err_handler).ok();
+            set_accelerator(node, accelerator, |acc| icon_menu.set_key_accelerator(acc));
             return Box::new(icon_menu);
         }
 
         let menu_item =
             muda::MenuItem::with_id(id.clone(), &node.entry.title, node.entry.enabled, None);
-        menu_item.set_key_accelerator(accelerator).map_err(err_handler).ok();
+        set_accelerator(node, accelerator, |acc| menu_item.set_key_accelerator(acc));
         Box::new(menu_item)
     } else {
         let sub_menu = muda::Submenu::with_id(id.clone(), &node.entry.title, node.entry.enabled);
@@ -275,8 +284,18 @@ fn update_menu_branch(
                 );
             }
 
-            // And insert
-            let _ = menu.insert(&*new_muda_item, position + menu_offset);
+            // Clamp the insertion index to the current native menu length so a previous
+            // failed insertion cannot cause `muda` to panic with an out-of-bounds index.
+            let insert_pos = (position + menu_offset).min(menu.items().len());
+            if let Err(err) = menu.insert(&*new_muda_item, insert_pos) {
+                i_slint_core::debug_log!(
+                    "Warning: Could not insert menu item {}: {err}",
+                    new_item_to_build.entry.title
+                );
+                if !new_item_to_build.entry.is_separator {
+                    map.remove(&new_item_to_build.id);
+                }
+            }
         }
     }
 
@@ -339,16 +358,7 @@ fn update_app_menu(
         let id = menu_item_id(window_id, generation, node.id, MudaType::Menubar);
         let menu_item = muda::MenuItem::with_id(id, &node.entry.title, node.entry.enabled, None);
         let accelerator = keys_to_accelerator(&node.entry.shortcut).or(default_accelerator);
-        menu_item
-            .set_key_accelerator(accelerator)
-            .map_err(|err| {
-                i_slint_core::debug_log!(
-                    "Warning: Could not set accelerator {} for menu item {}: {err}",
-                    node.entry.shortcut,
-                    node.entry.title
-                )
-            })
-            .ok();
+        set_accelerator(node, accelerator, |acc| menu_item.set_key_accelerator(acc));
         menu_item
     })
     .unwrap();
@@ -1122,5 +1132,34 @@ mod tests {
             let (_, generation, _, _) = parse_menu_item_id(item.id()).unwrap();
             assert_eq!(generation, adapter.generation);
         }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn unsupported_shortcut_keeps_menu_item_without_panicking() {
+        let mut undo = item("Undo", MenuItemRole::None);
+        undo.entry.shortcut = i_slint_core::input::Keys::from_parts(["Meta", "z"]).unwrap();
+        undo.id = 1;
+        let mut other = item("Other", MenuItemRole::None);
+        other.id = 2;
+
+        let tree = vec![menu("Edit", vec![undo, other])];
+        let mut adapter = adapter("deck-a");
+        adapter.menu = Some(muda::Menu::new());
+        update_menu_branch(
+            &mut adapter.map,
+            adapter.generation,
+            MenuRef::Menu(adapter.menu.as_ref().unwrap()),
+            &[],
+            &tree,
+            "42",
+            MudaType::Menubar,
+            0,
+        );
+
+        let top_items = adapter.menu.as_ref().unwrap().items();
+        assert_eq!(top_items.len(), 1);
+        let edit = top_items[0].as_submenu().expect("Edit submenu should exist");
+        assert_eq!(edit.items().len(), 2);
     }
 }
