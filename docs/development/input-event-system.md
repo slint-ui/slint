@@ -119,7 +119,7 @@ That entry point takes a `BackendDragEvent`, so drag and drop is the only input 
          │
          ▼
 ┌─────────────────┐
-│  WindowInner::  │  Hands the event to the pointer capture, if set
+│  WindowInner::  │  Hands the event to the input capture, if set
 │  process_mouse_ │  Click counting, modifier tracking
 │  input()        │
 └────────┬────────┘
@@ -280,6 +280,8 @@ WindowInner::process_key_input()
        │
        ├── Update modifier state
        │
+       ├── If an input capture is set → hand it the press or release, and stop
+       │
        ├── If popup active → send to popup
        │
        └── Send to focus item
@@ -290,6 +292,11 @@ WindowInner::process_key_input()
                      │
                      └── Continue until handled or root
 ```
+
+Ending an input capture sends the app each key release it missed, to the item that has the focus then.
+A release is missed when the capture took it without having taken a press with the same text.
+A key's text can change between its press and its release, such as when Shift is let go first.
+So the app can also get a release it saw no press of.
 
 ### Shortcuts
 
@@ -375,7 +382,7 @@ InputEventFilterResult::DelayForwarding(duration_ms)
    fresh `ForwardEvent` dispatch, so a nested `SwipeGestureHandler`/`Flickable` can grab the mouse to keep
    watching for a swipe/drag of its own.
    If nothing claims the press, the stored root-frame press stays for the release in step 4.
-   While a pointer capture is set, the timer leaves the press stored, and ending the capture drops it
+   While an input capture is set, the timer leaves the press stored, and ending the capture drops it
 3. Any dispatch pass before release other than the eventual release itself can clear the stored delay as a
    side effect of building a fresh `MouseInputState` for that pass: a child claiming the press when the
    timer fires, the delaying item grabbing the mouse on a `Moved` (a flick or swipe starting), or a `Moved`
