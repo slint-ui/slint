@@ -190,10 +190,9 @@ component ElementPaletteRows inherits FocusScope {
     private property <int> requested-group: -1;
     private property <int> focus-request;
     private property <bool> enter-from-end;
-    private property <bool> insertion-rejected;
 
-    changed section => { root.focused-group = -1; root.insertion-rejected = false; }
-    changed query => { root.focused-group = -1; root.insertion-rejected = false; }
+    changed section => { root.focused-group = -1; Api.insertion-rejected = false; }
+    changed query => { root.focused-group = -1; Api.insertion-rejected = false; }
     changed groups => { root.focused-group = -1; }
 
     function request-group-focus(from: int, backwards: bool) {
@@ -207,7 +206,7 @@ component ElementPaletteRows inherits FocusScope {
 
     function reveal-row(index: int, top: length, height: length) {
         root.focused-group = index;
-        root.insertion-rejected = false;
+        Api.insertion-rejected = false;
         let y = top - scroll.absolute-position.y;
         if y < 0px {
             scroll.content-y -= y;
@@ -220,10 +219,8 @@ component ElementPaletteRows inherits FocusScope {
         if !root.can-insert || !Diagnostics.preview-editable || Api.outline.length == 0 { return; }
         let target = Api.outline[0];
         let data = Api.new-component-data(entry.label, entry.source-uri);
-        root.insertion-rejected = !Api.outline-can-drop(data, target.uri, target.offset, DropLocation.onto);
-        if !root.insertion-rejected {
-            Api.outline-drop(data, target.uri, target.offset, DropLocation.onto);
-        }
+        Api.insertion-rejected = false;
+        Api.outline-drop(data, target.uri, target.offset, DropLocation.onto, true);
     }
 
     KeyBinding {
@@ -291,7 +288,7 @@ component ElementPaletteRows inherits FocusScope {
             }
         }
 
-        if root.insertion-rejected: ErrorNotice {
+        if Api.insertion-rejected: ErrorNotice {
             text: @tr("This element cannot be added to the current component.");
         }
     }

@@ -373,6 +373,8 @@ export global Api {
     pure callback highlight-positions(source-uri: string, offset: int) -> [SelectionRectangle];
     in-out property <Selection> selection;
     in-out property <DropImage> drop-image;
+    in property <bool> drop-allowed;
+    in-out property <bool> insertion-rejected;
     // The actual preview
     in-out property <component-factory> preview-area;
 
@@ -391,7 +393,7 @@ export global Api {
     callback outline-set-expanded(row: int, expanded: bool);
     pure callback outline-parent-row(row: int) -> int;
     // Data is either a "file:offset" for an element to move, or just a component index.
-    callback outline-drop(data: data-transfer, uri: string, offset: int, location: DropLocation);
+    callback outline-drop(data: data-transfer, uri: string, offset: int, location: DropLocation, from-palette: bool);
     callback outline-can-drop(data: data-transfer, uri: string, offset: int, location: DropLocation) -> bool;
 
     // ## File Tree

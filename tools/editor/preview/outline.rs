@@ -3,11 +3,9 @@
 
 use crate::preview::{self, DragItem, ui, workspace_edit};
 use core::cell::RefCell;
-use core::num::NonZeroUsize;
 use i_slint_compiler::element_type::ElementType;
 use i_slint_compiler::object_tree;
 use i_slint_compiler::parser::{self, TextSize, syntax_nodes};
-use i_slint_core::DataTransfer;
 use i_slint_editor_preview::DocumentCache;
 use lsp_types::Url;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, ToSharedString as _};
@@ -315,6 +313,7 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
             })
             .map_or(-1, |index| index as i32)
     });
+    let insert_api = api_weak.clone();
     api.on_outline_set_expanded(move |row, expanded| {
         let Some(api) = api_weak.upgrade() else {
             return;
@@ -332,22 +331,45 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
         node.is_expanded = expanded;
         model.set_row_data(row, node);
     });
-    api.on_outline_drop(|data, target_uri, target_offset, location| {
-        let Ok(drag_item) = DragItem::try_from(data) else { return };
-        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location) {
-            workspace_edit::send_with_post_edit(
-                "Drop element".to_string(),
-                edit,
-                true,
-                workspace_edit::PostEdit {
-                    callback: Some(preview::select_after_edit(inserted, false)),
-                    ..Default::default()
-                },
-            );
-        }
+    api.on_outline_drop(move |data, target_uri, target_offset, location, from_palette| {
+        let report_error = {
+            let api = insert_api.clone();
+            move || {
+                if from_palette && let Some(api) = api.upgrade() {
+                    api.set_insertion_rejected(true);
+                }
+            }
+        };
+        let Some(build) = DragItem::try_from(data)
+            .ok()
+            .and_then(|item| drop_edit(item, target_uri, target_offset, location))
+        else {
+            return report_error();
+        };
+        workspace_edit::send_drop("Drop element".into(), build, move |inserted| {
+            if inserted.is_none() {
+                report_error();
+            }
+            workspace_edit::PostEdit {
+                callback: inserted.map(|inserted| preview::select_after_edit(inserted, false)),
+                ..Default::default()
+            }
+        });
     });
-    api.on_outline_can_drop(|data, target_uri, target_offset, location| {
-        can_drop(data, target_uri, target_offset, location)
+    api.on_outline_can_drop(|data, uri, offset, location| {
+        let Ok(item) = DragItem::try_from(data) else { return false };
+        let Some(build) = drop_edit(item.clone(), uri.clone(), offset, location) else {
+            return false;
+        };
+        let destination =
+            preview::drop_location::Destination::Outline { item, uri, offset, location };
+        let previewed = super::PREVIEW_STATE.with_borrow(super::PreviewState::previewed_document);
+        preview::drop_location::request_drop_hint(destination, move |cache| {
+            build(cache).is_some_and(|(edit, _)| {
+                workspace_edit::compiles(cache, &edit, previewed.as_ref())
+                    == workspace_edit::CompilationResult::ChangeCompiles
+            })
+        })
     });
 }
 
@@ -356,8 +378,11 @@ fn drop_edit(
     target_uri: SharedString,
     target_offset: i32,
     location: ui::DropLocation,
-) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)> {
-    let model = super::model()?;
+) -> Option<
+    impl FnOnce(&DocumentCache) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)>
+    + Send
+    + 'static,
+> {
     let url = Url::parse(target_uri.as_str()).ok()?;
     preview::get_url_from_cache(&url).ok()?;
     let source = match drag_item {
@@ -386,7 +411,7 @@ fn drop_edit(
         }
     };
     let components = super::PREVIEW_STATE.with_borrow(|state| state.known_components.clone());
-    model.query(move |cache| {
+    Some(move |cache: &DocumentCache| {
         source.edit(cache, &url, TextSize::new(target_offset as u32), location, &components)
     })
 }
@@ -478,56 +503,6 @@ impl OutlineDrop {
             }
         }
     }
-}
-
-fn can_drop(
-    data: DataTransfer,
-    target_uri: SharedString,
-    target_offset: i32,
-    location: ui::DropLocation,
-) -> bool {
-    let Ok(data) = data.try_into() else {
-        return false;
-    };
-
-    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
-    struct CacheEntry {
-        data: DragItem,
-        target_uri: SharedString,
-        target_offset: i32,
-        location: core::mem::Discriminant<ui::DropLocation>,
-        revision: u64,
-    }
-    thread_local!(static CACHE: RefCell<clru::CLruCache<CacheEntry, bool>> = RefCell::new(clru::CLruCache::new(NonZeroUsize::new(10).unwrap())));
-    let Some(model) = super::model() else { return false };
-    let cache_entry = CacheEntry {
-        data,
-        target_uri,
-        target_offset,
-        location: core::mem::discriminant(&location),
-        revision: model.revision(),
-    };
-    CACHE.with_borrow_mut(|cache| {
-        if let Some(does_compile) = cache.get(&cache_entry) {
-            *does_compile
-        } else {
-            let does_compile = if let Some((edit, _)) = drop_edit(
-                cache_entry.data.clone(),
-                cache_entry.target_uri.clone(),
-                target_offset,
-                location,
-            ) {
-                let previewed =
-                    super::PREVIEW_STATE.with_borrow(super::PreviewState::previewed_document);
-                model.query(move |cache| workspace_edit::compiles(cache, &edit, previewed.as_ref()))
-                    == workspace_edit::CompilationResult::ChangeCompiles
-            } else {
-                false
-            };
-            cache.put(cache_entry, does_compile);
-            does_compile
-        }
-    })
 }
 
 #[cfg(test)]
