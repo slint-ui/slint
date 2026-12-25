@@ -200,9 +200,6 @@ impl Tree for OutlineModel {
                             _ => return None,
                         };
                         let elem = se.Element();
-                        if i_slint_editor_preview::is_element_node_ignored(&elem) {
-                            return None;
-                        }
                         let base = elem
                             .QualifiedName()
                             .map(|x| SharedString::from(x.text().to_string().trim()))
@@ -260,9 +257,7 @@ fn create_node(
     icon_kind: ui::ElementKind,
 ) -> ui::OutlineTreeNode {
     ui::OutlineTreeNode {
-        has_children: element
-            .SubElement()
-            .any(|n| !i_slint_editor_preview::is_element_node_ignored(&n.Element()))
+        has_children: element.SubElement().next().is_some()
             || element.RepeatedElement().next().is_some()
             || element.ConditionalElement().next().is_some(),
         is_expanded: true,
@@ -420,7 +415,6 @@ fn drop_edit(
             preview::drop_location::create_swap_element_workspace_edit(
                 &drop_info,
                 &moving_element,
-                Default::default(),
                 document_cache.format,
             )?
         }
