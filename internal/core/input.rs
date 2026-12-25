@@ -219,6 +219,19 @@ impl MouseEvent {
     }
 }
 
+/// Takes the pointer input of every window of the app, instead of the app,
+/// while set with [`set_pointer_capture`](crate::context::set_pointer_capture).
+///
+/// Don't hold a window strongly in an implementation:
+/// the context keeps the capture alive, so a window it holds never drops.
+pub trait PointerCapture {
+    /// Receives each pointer event that `window` received,
+    /// including hover, scroll, drag and drop, and gestures.
+    /// Touch arrives as the pointer and gesture events it becomes.
+    /// The event's position is in `window`'s logical coordinates.
+    fn pointer_event(&self, window: &crate::window::WindowAdapterRc, event: &MouseEvent);
+}
+
 /// Historical touch events between the current event and the previous one
 /// On different platforms like on android or ios not for every touchscreen move
 /// move events are send but with a less frequency. The touch events between are

@@ -4,13 +4,13 @@
 use crate::Property;
 use crate::api::PlatformError;
 use crate::graphics::Color;
-use crate::input::InternalKeyboardModifierState;
+use crate::input::{InternalKeyboardModifierState, PointerCapture};
 use crate::item_tree::{ItemRc, ItemTreeRc};
 use crate::items::ColorScheme;
 use crate::lengths::LogicalLength;
 use crate::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
 use alloc::boxed::Box;
-use alloc::rc::Rc;
+use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::Cell;
 use core::cell::RefCell;
@@ -61,6 +61,11 @@ pub(crate) struct PlatformContext {
     pub(crate) window_shown_hook:
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
+    pub(crate) pointer_capture: RefCell<Option<Rc<dyn PointerCapture>>>,
+    /// The windows that handed a pointer capture an event or held back a delayed press for it
+    /// since capturing began, each once.
+    /// Empty while there is no capture.
+    captured_windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
 }
@@ -88,8 +93,17 @@ impl PlatformContext {
             xdg_app_id: Default::default(),
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
+            pointer_capture: Default::default(),
+            captured_windows: Default::default(),
             contexts: Default::default(),
         })
+    }
+
+    pub(crate) fn record_captured_window(&self, window: &Rc<dyn WindowAdapter>) {
+        let mut windows = self.captured_windows.borrow_mut();
+        if !windows.iter().any(|w| core::ptr::addr_eq(w.as_ptr(), Rc::as_ptr(window))) {
+            windows.push(Rc::downgrade(window));
+        }
     }
 
     fn acquire_keepalive(&self) {
@@ -667,7 +681,7 @@ fn with_existing_context_never_creates_a_platform() {
 pub fn set_window_shown_hook(
     hook: Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>,
 ) -> Result<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>, PlatformError> {
-    replace_hook(hook, |platform_context| &platform_context.window_shown_hook, "shown")
+    replace_hook(hook, |platform_context| &platform_context.window_shown_hook, "shown hook")
 }
 
 /// Internal function to set a hook that's invoked after a window event was dispatched.
@@ -675,7 +689,32 @@ pub fn set_window_shown_hook(
 pub fn set_window_event_hook(
     hook: Option<WindowEventHook>,
 ) -> Result<Option<WindowEventHook>, PlatformError> {
-    replace_hook(hook, |platform_context| &platform_context.window_event_hook, "event")
+    replace_hook(hook, |platform_context| &platform_context.window_event_hook, "event hook")
+}
+
+/// Sets the capture that takes the pointer input of every window on this thread's platform.
+/// Returns the previous capture, if any.
+///
+/// The app's pointer state stays as it was until `None` ends the capture.
+/// A press, drag or gesture held since before the capture is then cancelled.
+///
+/// With winit, the operating system can still complete a native drag already in flight.
+pub fn set_pointer_capture(
+    capture: Option<Rc<dyn PointerCapture>>,
+) -> Result<Option<Rc<dyn PointerCapture>>, PlatformError> {
+    let ends = capture.is_none();
+    let previous = replace_hook(
+        capture,
+        |platform_context| &platform_context.pointer_capture,
+        "pointer capture",
+    )?;
+    if ends {
+        let windows = with_existing_context(|ctx| ctx.platform_context().captured_windows.take())?;
+        for window in windows.iter().filter_map(Weak::upgrade) {
+            crate::window::WindowInner::from_pub(window.window()).end_pointer_capture();
+        }
+    }
+    Ok(previous)
 }
 
 fn replace_hook<T>(
@@ -688,7 +727,7 @@ fn replace_hook<T>(
         let platform_context = ctx.platform_context();
         let mut slot = slot(platform_context.get_ref())
             .try_borrow_mut()
-            .map_err(|_| PlatformError::Other(alloc::format!("{name} hook is currently in use")))?;
+            .map_err(|_| PlatformError::Other(alloc::format!("{name} is currently in use")))?;
         Ok(core::mem::replace(&mut *slot, hook))
     })
 }
