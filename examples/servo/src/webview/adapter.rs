@@ -9,8 +9,6 @@ use smol::channel::{Receiver, Sender};
 
 use slint::ComponentHandle;
 
-use slint::wgpu_30::wgpu;
-
 use crate::{MyApp, WebviewLogic, webview::rendering_context::ServoRenderingAdapter};
 
 /// Upgrades a weak reference to `SlintServoAdapter` to a strong reference.
@@ -60,17 +58,10 @@ pub struct SlintServoAdapterInner {
     servo: Option<Servo>,
     webview: Option<WebView>,
     rendering_adapter: Option<Rc<Box<dyn ServoRenderingAdapter>>>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
 }
 
 impl SlintServoAdapter {
-    pub fn new(
-        waker_sender: Sender<()>,
-        waker_receiver: Receiver<()>,
-        device: wgpu::Device,
-        queue: wgpu::Queue,
-    ) -> Self {
+    pub fn new(waker_sender: Sender<()>, waker_receiver: Receiver<()>) -> Self {
         Self {
             waker_sender,
             waker_receiver,
@@ -78,8 +69,6 @@ impl SlintServoAdapter {
                 servo: None,
                 webview: None,
                 rendering_adapter: None,
-                device: device,
-                queue: queue,
             }),
         }
     }
@@ -100,18 +89,6 @@ impl SlintServoAdapter {
         self.waker_receiver.clone()
     }
 
-    pub fn wgpu_device(&self) -> wgpu::Device {
-        self.inner().device.clone()
-    }
-
-    pub fn wgpu_queue(&self) -> wgpu::Queue {
-        self.inner().queue.clone()
-    }
-
-    pub fn servo(&self) -> Ref<'_, Servo> {
-        Ref::map(self.inner(), |inner| inner.servo.as_ref().expect("Servo not initialized yet"))
-    }
-
     pub fn webview(&self) -> WebView {
         self.inner().webview.as_ref().expect("Webview not initialized yet").clone()
     }
@@ -128,16 +105,54 @@ impl SlintServoAdapter {
         inner.rendering_adapter = Some(rendering_adapter);
     }
 
+    /// Spins Servo's event loop. Does nothing when Servo isn't running (not created yet, or
+    /// already shut down), since Servo still wakes the loop while it shuts down.
+    pub fn spin_servo_event_loop(&self) {
+        if let Some(servo) = self.inner().servo.as_ref() {
+            servo.spin_event_loop();
+        }
+    }
+
+    /// Closes the web view and shuts Servo down, in that order: drops the `WebView`, then
+    /// `Servo` (which shuts down in its `Drop`), then the rendering context they drew into.
+    ///
+    /// Call this before the window goes away. The values are taken out of the `RefCell`
+    /// first and dropped after the borrow ends, because Servo's `Drop` spins its event loop,
+    /// which may call back into this adapter.
+    pub fn shutdown(&self) {
+        let (webview, servo, rendering_adapter) = {
+            let mut inner = self.inner_mut();
+            (inner.webview.take(), inner.servo.take(), inner.rendering_adapter.take())
+        };
+        drop(webview);
+        drop(servo);
+        drop(rendering_adapter);
+    }
+
     /// Captures the current Servo framebuffer and updates the Slint UI with the rendered content.
     /// This bridges the rendering output from Servo to the Slint display surface.
     pub fn update_web_content_with_latest_frame(&self, app: &MyApp) {
         let inner = self.inner();
-        let rendering_adapter = inner.rendering_adapter.as_ref().unwrap();
+        let Some(rendering_adapter) = inner.rendering_adapter.as_ref() else { return };
 
         // Convert framebuffer to Slint image format
         let slint_image = rendering_adapter.current_framebuffer_as_image();
 
         app.global::<WebviewLogic>().set_web_content(slint_image);
         app.window().request_redraw();
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::rc::Rc;
+
+    use super::SlintServoAdapter;
+
+    /// An adapter with no Servo, WebView or wgpu device, so ownership can be tested without
+    /// a GPU or a window.
+    pub fn adapter() -> Rc<SlintServoAdapter> {
+        let (waker_sender, waker_receiver) = smol::channel::unbounded();
+        Rc::new(SlintServoAdapter::new(waker_sender, waker_receiver))
     }
 }
