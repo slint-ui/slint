@@ -2784,6 +2784,14 @@ impl WindowInner {
         Ok(())
     }
 
+    /// Brings the window to the front and focuses it, where the platform supports it.
+    pub fn bring_to_front(&self) -> Result<(), PlatformError> {
+        match self.window_adapter().internal(crate::InternalToken) {
+            Some(window_adapter) => window_adapter.bring_to_front(),
+            None => Ok(()),
+        }
+    }
+
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
         if self.close_as_popup() {
