@@ -336,6 +336,17 @@ impl PreviewState {
         self.current_previewed_component.clone()
     }
 
+    fn watches_source(&self, url: &Url) -> bool {
+        // Renames also use documents outside the preview's imports. Include unresolved
+        // imports so that creating a missing file refreshes the document cache.
+        self.dependencies.contains(url)
+            || document_cache_from(self).is_some_and(|cache| {
+                SourcePath::from_url(url)
+                    .as_native_path()
+                    .is_some_and(|path| cache.all_paths_to_watch().contains(path))
+            })
+    }
+
     pub fn set_current_component(&mut self, component: PreviewComponent) {
         if self.current_previewed_component.as_ref().is_none_or(|current| {
             current.url != component.url
@@ -470,17 +481,13 @@ fn delete_document(url: &lsp_types::Url) {
     ui::file_tree::refresh_parent(url);
     let (current, url_is_used) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         preview_state.source_code.remove(url);
-        (
-            preview_state.current_previewed_component.clone(),
-            preview_state.dependencies.contains(url),
-        )
+        (preview_state.current_previewed_component.clone(), preview_state.watches_source(url))
     });
 
     project_file::refresh(url, false);
     if let Some(current) = current
         && (&current.url == url || url_is_used)
     {
-        // Trigger a compile error now!
         load_preview(current, LoadBehavior::Reload);
     }
 }
@@ -739,10 +746,10 @@ fn set_contents(url: &VersionedUrl, content: String) {
         let selected_url =
             preview_state.selected.as_ref().and_then(|selected| selected.location.path.to_url());
         let selected_document = selected_url.as_ref() == Some(url.url());
-        let dependency = preview_state.dependencies.contains(url.url());
+        let reload = changed && preview_state.watches_source(url.url());
         let invalidate =
-            (selected_document && (changed || version_changed)) || (dependency && changed);
-        let reload = (dependency && changed).then(|| preview_state.current_component()).flatten();
+            (selected_document && (changed || version_changed)) || reload;
+        let reload = reload.then(|| preview_state.current_component()).flatten();
         let received_pending = changed && preview_state.received_document(url.url());
         (reload, invalidate, received_pending)
     });
@@ -2082,10 +2089,12 @@ fn previewed_component_changed() {
     // TODO: Return early on !success (see previous finish_parsing implementation)
     let (Some(previewed_url), preview_component, source_code) =
         PREVIEW_STATE.with_borrow(|preview_state| {
-            let pc = preview_state.current_component();
             (
-                pc.as_ref().map(|pc| pc.url.clone()),
-                pc.as_ref().and_then(|pc| pc.component.clone()),
+                preview_state.current_component().map(|pc| pc.url),
+                // A staged rename can change the name before the session knows about it.
+                preview_state
+                    .component_instance()
+                    .map(|instance| instance.definition().name().to_string()),
                 preview_state.source_code.clone(),
             )
         })
