@@ -560,6 +560,29 @@ struct FlickableDataInner {
     pending_flicked: bool,
 }
 
+// Keep an untouched axis moving, but discard its unfinished motion when the wheel reverses.
+fn combined_wheel_delta(delta: Coord, remaining: Coord) -> Coord {
+    if delta == 0 as Coord || delta.signum() == remaining.signum() {
+        delta + remaining
+    } else {
+        delta
+    }
+}
+
+#[cfg(not(slint_int_coord))]
+#[test]
+fn wheel_reversal_discards_only_opposing_motion() {
+    let mut distance = 0.;
+    for _ in 0..8 {
+        distance = combined_wheel_delta(7.5, distance);
+    }
+    assert_eq!(distance, 60.);
+    assert_eq!(combined_wheel_delta(0., -distance), -distance);
+    assert_eq!(combined_wheel_delta(-7.5, distance), -7.5);
+    assert_eq!(combined_wheel_delta(7.5, -distance), 7.5);
+    assert_eq!(combined_wheel_delta(-7.5, -distance), -67.5);
+}
+
 impl FlickableDataInner {
     /// Lose momentum if certain conditions are not fulfilled
     fn maybe_lose_momentum(&mut self, tick: &Instant) {
@@ -716,14 +739,19 @@ impl FlickableDataInner {
                 ..
             }) = &self.running_animation
         {
-            // If the animation is not finished, we add the remaining animations delta.
             let now = crate::animations::current_tick();
 
             if let Some(x_simulation) = x_simulation {
-                delta.x += x_simulation.borrow().remaining_distance(now) as Coord;
+                delta.x = combined_wheel_delta(
+                    delta.x,
+                    x_simulation.borrow().remaining_distance(now) as Coord,
+                );
             }
             if let Some(y_simulation) = y_simulation {
-                delta.y += y_simulation.borrow().remaining_distance(now) as Coord;
+                delta.y = combined_wheel_delta(
+                    delta.y,
+                    y_simulation.borrow().remaining_distance(now) as Coord,
+                );
             }
         }
 

@@ -33,7 +33,8 @@ Slint's input system handles mouse, touch, keyboard events and focus management.
 - `Pressed` and `Released`, with a position, a `PointerEventButton`, the click count, and a touch
   finger id (set for touch input, 0 for the mouse); `Moved`, with a position and finger id
 - `Wheel` for the mouse wheel or a touchpad scroll: a position, an x and y delta, and a
-  `TouchPhase`
+  `TouchPhase`. During animated wheel scrolling, `Flickable` adds each delta to the
+  remaining distance. Reversing direction discards the remaining distance on that axis.
 - `DragMove` and `Drop`, each with the `DropEvent` and the allowed drag actions
 - `PinchGesture` and `RotationGesture`, platform-recognized gestures (macOS/iOS trackpad, Qt),
   with a position, a delta and a `TouchPhase`
