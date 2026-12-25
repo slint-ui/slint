@@ -73,13 +73,16 @@ fn resolve_target(cache: &DocumentCache, target: &Target) -> Option<(ElementRcNo
 }
 
 pub(super) fn cancel() {
-    let (edit, overrides) = PREVIEW_STATE
-        .with_borrow_mut(|state| (state.inspector_edit.take(), state.debug_hook_overrides.clone()));
-    if let Some(edit) = edit {
-        for property_edit in edit.properties {
-            if let Some(property) = overrides.lookup(&property_edit.override_id) {
-                property.as_ref().set(property_edit.previous_override);
-            }
+    if let Some(edit) = PREVIEW_STATE.with_borrow_mut(|state| state.inspector_edit.take()) {
+        restore_overrides(edit);
+    }
+}
+
+fn restore_overrides(edit: Edit) {
+    let overrides = PREVIEW_STATE.with_borrow(|state| state.debug_hook_overrides.clone());
+    for property_edit in edit.properties {
+        if let Some(property) = overrides.lookup(&property_edit.override_id) {
+            property.as_ref().set(property_edit.previous_override);
         }
     }
     if let Some(instance) = component_instance() {
@@ -348,52 +351,61 @@ pub(super) fn normalize_corner_radii(
 }
 
 pub(super) fn commit_properties() -> bool {
-    let staged = PREVIEW_STATE.with_borrow(|state| {
-        let edit = state.inspector_edit.as_ref()?;
-        if workspace_edit::edit_pending(state)
-            || edit.properties.is_empty()
-            || current_target(state)? != edit.target
-        {
-            return None;
-        }
-        let changes = edit.properties.iter().map(|property| property.change.clone()).collect();
-        Some((state.model()?, edit.target.clone(), changes))
-    });
-    let Some((model, target, changes)) = staged else {
-        cancel();
+    commit(None)
+}
+
+pub(super) fn commit(recent_fill: Option<ui::FillData>) -> bool {
+    use workspace_edit::Rejection;
+
+    // Dismissing a picker can select another element while the worker validates the edit.
+    let Some(staged) = PREVIEW_STATE.with_borrow_mut(|state| state.inspector_edit.take()) else {
         return false;
     };
-    let radii = corner_radii(&target.location);
-    let edit = model.query(move |cache| {
-        let (node, url) = resolve_target(cache, &target)?;
-        let changes = normalize_corner_radii(&node, changed_properties(&node, changes), radii);
-        if changes.is_empty() {
-            return Some(None);
-        }
-        properties::update_element_properties(
-            cache,
-            i_slint_editor_preview::editing::VersionedPosition::new(
-                VersionedUrl::new(url, target.version),
-                target.location.offset,
-            ),
-            changes,
-        )
-        .map(Some)
-    });
-    let accepted = match edit {
-        Some(Some(edit)) => workspace_edit::send("Editing properties".into(), edit, true),
-        Some(None) => true,
-        None => false,
-    };
-    if accepted && workspace_edit::is_pending() {
-        notify_property_changed();
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            state.inspector_edit.take();
-        });
-    } else {
-        cancel();
+    if staged.properties.is_empty()
+        || PREVIEW_STATE.with_borrow(current_target).as_ref() != Some(&staged.target)
+    {
+        restore_overrides(staged);
+        return false;
     }
-    accepted
+    let changes = staged.properties.iter().map(|property| property.change.clone()).collect();
+    let target = staged.target.clone();
+    let radii = corner_radii(&target.location);
+    workspace_edit::send_properties(
+        "Editing properties".into(),
+        move |cache| {
+            let (node, url) = resolve_target(cache, &target).ok_or(Rejection::Invalid)?;
+            let changes = normalize_corner_radii(&node, changed_properties(&node, changes), radii);
+            if changes.is_empty() {
+                return Err(Rejection::Unchanged);
+            }
+            properties::update_element_properties(
+                cache,
+                i_slint_editor_preview::editing::VersionedPosition::new(
+                    VersionedUrl::new(url, target.version),
+                    target.location.offset,
+                ),
+                changes,
+            )
+            .ok_or(Rejection::Invalid)
+        },
+        move |sent| {
+            if sent {
+                notify_property_changed();
+                if let Some(fill) = recent_fill
+                    && let Some(api) = PREVIEW_STATE.with_borrow(|state| state.properties.upgrade())
+                {
+                    api.invoke_add_recent_fill(fill);
+                }
+            } else {
+                let current =
+                    PREVIEW_STATE.with_borrow(current_target).as_ref() == Some(&staged.target);
+                restore_overrides(staged);
+                if current {
+                    refresh();
+                }
+            }
+        },
+    )
 }
 
 fn fill_value(property_type: Type, fill: &ui::FillData) -> Option<slint_interpreter::Value> {

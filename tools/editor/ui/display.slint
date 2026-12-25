@@ -17,6 +17,7 @@ export struct DisplayId {
 export global Displays {
     in-out property <bool> picker-open;
     in property <[Display]> project-displays;
+    in property <int> project-edit-generation;
     in property <[Display]> personal-displays;
     in property <DisplayId> selected-display-id;
     out property <Display> selected-display: self.displays(self.selected-display-id.personal)[self.selected-display-id.index];

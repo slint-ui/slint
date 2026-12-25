@@ -171,8 +171,7 @@ export component InspectorColorField inherits Rectangle {
 
     function commit-color(color: color) -> bool {
         let fill = Properties.fill-with-color(root.data.fill, color);
-        if !root.preview-color(color) || !Properties.inspector-commit() { Properties.inspector-cancel(); return false; }
-        Properties.add-recent-fill(fill);
+        if !root.preview-color(color) || !Properties.inspector-commit-fill(fill) { Properties.inspector-cancel(); return false; }
         return true;
     }
 
