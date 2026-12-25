@@ -770,7 +770,7 @@ impl Window {
                 // and dispatches Exit to the item stack), so report Accepted unconditionally
                 // rather than asking the hit-test whether anything consumed it.
                 self.0.set_pointer_position(None);
-                self.0.process_mouse_input(MouseEvent::Exit);
+                self.0.process_mouse_input(MouseEvent::Exit { event_time: None });
                 WindowEventDispatchResult::Accepted
             }
 
@@ -836,7 +836,7 @@ impl Window {
                     event: BackendMouseEvent::Exit, ..
                 } => {
                     // Teardown event, always accepted like `WindowEvent::PointerExited`.
-                    self.0.process_mouse_input(MouseEvent::Exit);
+                    self.0.process_mouse_input(MouseEvent::Exit { event_time: None });
                     WindowEventDispatchResult::Accepted
                 }
                 crate::platform::InternalEvent::Mouse { event, event_time } => {
