@@ -7,6 +7,7 @@ import SlintProperty from '@slint/common-files/src/components/SlintProperty.astr
 import CodeSnippetMD from '@slint/common-files/src/components/CodeSnippetMD.astro';
 
 Use a date picker to let the user select a date.
+Clicking the ok or cancel button invokes the matching callback and closes the popup.
 
 ```slint playground
 import { DatePickerPopup, Button } from "std-widgets.slint";
@@ -25,19 +26,13 @@ export component Example inherits Window {
     date-picker := DatePickerPopup {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height ) / 2;
-        close-policy: PopupClosePolicy.no-auto-close;
 
         accepted(date) => {
-            date-picker.close();
-        }
-        canceled => {
-            date-picker.close();
+            debug("Selected date: ", date);
         }
     }
 }
 ```
-
-
 
 ## Properties
 
@@ -64,7 +59,7 @@ Invoked when the cancel button is clicked.
 ```slint {2-4}
 date-picker := DatePickerPopup {
     canceled() => {
-        date-picker.close();
+        debug("No date selected");
     }
 }
 ```
@@ -72,12 +67,10 @@ date-picker := DatePickerPopup {
 ### accepted(Date)
 Invoked when the ok button is clicked.
 
-```slint {2-5}
+```slint {2-4}
 date-picker := DatePickerPopup {
     accepted(date) => {
         debug("Selected date: ", date);
-        date-picker.close();
     }
 }
 ```
-

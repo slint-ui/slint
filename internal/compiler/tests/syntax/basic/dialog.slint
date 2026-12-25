@@ -43,7 +43,7 @@ component MyDialog4 inherits Dialog {
 //                                  >                     <error{The `dialog-button-role` property must be known at compile-time}
     Rectangle {
         Rectangle { dialog-button-role: accept; }
-//                                      >     <error{dialog-button-role used outside of a Dialog's direct child}
+//                                      >     <error{dialog-button-role used outside of a Dialog's or DialogLayout's direct child}
     }
 
     StandardButton { kind: cancel; dialog-button-role: accept; }

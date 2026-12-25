@@ -373,9 +373,12 @@ fn lower_element_layout(
     match layout_type.as_ref()?.as_str() {
         "Row" => return layout_type,
         "Dialog" => {
-            super::lower_sub_windows::lower_dialog_layout(elem, style_metrics, diag);
+            super::lower_sub_windows::lower_dialog_layout(elem, style_metrics, false, diag);
             // return now, the Dialog stays in the tree as a Dialog
             return layout_type;
+        }
+        "DialogLayout" => {
+            super::lower_sub_windows::lower_dialog_layout(elem, style_metrics, true, diag)
         }
         name => match LayoutKind::from_builtin_name(name)? {
             LayoutKind::Grid => lower_grid_layout(component, elem, diag, type_register),
@@ -2244,11 +2247,16 @@ fn check_number_literal_is_positive_integer(
 }
 
 /// Whether lowering `parent` requires `name` to be set on its child `elem`,
-/// even to its default value: the `kind` of a StandardButton in a Dialog
+/// even to its default value: the `kind` of a StandardButton in a Dialog or DialogLayout
 pub(crate) fn dialog_requires_binding(parent: &ElementRc, elem: &Element, name: &str) -> bool {
     name == "kind"
-        && parent.borrow().builtin_type().is_some_and(|b| b.name == "Dialog")
+        && parent.borrow().builtin_type().is_some_and(|b| is_dialog_layout_type(&b.name))
         && is_standard_button(elem)
+}
+
+/// Whether the builtin element `name` lays out its children as a dialog
+fn is_dialog_layout_type(name: &str) -> bool {
+    matches!(name, "Dialog" | "DialogLayout")
 }
 
 pub(crate) fn is_standard_button(elem: &Element) -> bool {
@@ -2256,7 +2264,15 @@ pub(crate) fn is_standard_button(elem: &Element) -> bool {
 }
 
 fn recognized_layout_types() -> &'static [&'static str] {
-    &["Row", "GridLayout", "HorizontalLayout", "VerticalLayout", "FlexboxLayout", "Dialog"]
+    &[
+        "Row",
+        "GridLayout",
+        "HorizontalLayout",
+        "VerticalLayout",
+        "FlexboxLayout",
+        "Dialog",
+        "DialogLayout",
+    ]
 }
 
 /// Checks that there are no layout specific properties used wrongly
@@ -2286,11 +2302,11 @@ fn check_no_layout_properties(
                 &*expr.borrow(),
             );
         }
-        if parent_layout_type.as_deref() != Some("Dialog")
+        if !parent_layout_type.as_deref().is_some_and(is_dialog_layout_type)
             && matches!(prop.as_ref(), "dialog-button-role")
         {
             diag.push_error(
-                format!("{prop} used outside of a Dialog's direct child"),
+                format!("{prop} used outside of a Dialog's or DialogLayout's direct child"),
                 &*expr.borrow(),
             );
         }

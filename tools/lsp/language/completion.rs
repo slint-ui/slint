@@ -624,7 +624,7 @@ fn is_reserved_prop_valid(
         return name_of(element_type).as_deref() == Some("Rectangle");
     }
     match prop {
-        "dialog-button-role" => parent_name == Some("Dialog"),
+        "dialog-button-role" => matches!(parent_name, Some("Dialog" | "DialogLayout")),
         "clip" => matches!(name_of(element_type).as_deref(), Some("Rectangle" | "Path")),
         _ => true,
     }
@@ -3572,6 +3572,32 @@ component Foo {{
                     "no '{prop}' completion in a {layout}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn dialog_button_role_only_in_dialogs() {
+        // `dialog-button-role` only has an effect on a direct child of a `Dialog` or `DialogLayout`.
+        for (parent, expected) in
+            [("Dialog", true), ("DialogLayout", true), ("VerticalLayout", false)]
+        {
+            let source = format!(
+                r#"
+component Foo {{
+    {parent} {{
+        Rectangle {{
+            🔺
+        }}
+    }}
+}}
+"#
+            );
+            let results = get_completions(&source).unwrap();
+            assert_eq!(
+                results.iter().any(|completion| completion.label == "dialog-button-role"),
+                expected,
+                "wrong 'dialog-button-role' completion in a {parent}"
+            );
         }
     }
 

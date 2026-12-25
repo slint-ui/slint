@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-//! Lowering of the `Dialog` element.
+//! Lowering of the `Dialog` and `DialogLayout` elements.
 
 use crate::diagnostics::{BuildDiagnostics, Spanned};
 use crate::element_type::PropertyLookupMode;
@@ -17,12 +17,15 @@ use smol_str::{SmolStr, format_smolstr};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// Lay out the main widget of a `Dialog` and its buttons, in the platform's button order.
+/// Lay out the main widget of a `Dialog` or `DialogLayout` and its buttons, in the platform's button order.
+/// Only the root `Dialog` of a component gets a `<kind>-clicked` callback for each `StandardButton`.
 pub fn lower_dialog_layout(
     dialog_element: &ElementRc,
     style_metrics: &Rc<Component>,
+    is_dialog_layout: bool,
     diag: &mut BuildDiagnostics,
 ) {
+    let element_name = if is_dialog_layout { "DialogLayout" } else { "Dialog" };
     let mut grid = GridLayout {
         elems: Default::default(),
         geometry: LayoutGeometry::new(dialog_element),
@@ -113,7 +116,9 @@ pub fn lower_dialog_layout(
             // layout_child is a StandardButton
             match layout_child.borrow().binding("kind") {
                 None => diag.push_error(
-                    "The `kind` property of the StandardButton in a Dialog must be set".into(),
+                    format!(
+                        "The `kind` property of the StandardButton in a {element_name} must be set"
+                    ),
                     &*layout_child.borrow(),
                 ),
                 Some(binding) => {
@@ -139,16 +144,18 @@ pub fn lower_dialog_layout(
                         };
                         button_roles.push(role.into());
                         if !seen_buttons.insert(val.value) {
-                            diag.push_error("Duplicated `kind`: There are two StandardButton in this Dialog with the same kind".into(), &*binding);
-                        } else if Rc::ptr_eq(
-                            dialog_element,
-                            &dialog_element
-                                .borrow()
-                                .enclosing_component
-                                .upgrade()
-                                .unwrap()
-                                .root_element,
-                        ) {
+                            diag.push_error(format!("Duplicated `kind`: There are two StandardButton in this {element_name} with the same kind"), &*binding);
+                        } else if !is_dialog_layout
+                            && Rc::ptr_eq(
+                                dialog_element,
+                                &dialog_element
+                                    .borrow()
+                                    .enclosing_component
+                                    .upgrade()
+                                    .unwrap()
+                                    .root_element,
+                            )
+                        {
                             let clicked_ty = layout_child
                                 .borrow()
                                 .lookup_property("clicked", PropertyLookupMode::ComponentLocal)
@@ -183,8 +190,7 @@ pub fn lower_dialog_layout(
                         }
                     } else {
                         diag.push_error(
-                            "The `kind` property of the StandardButton in a Dialog must be known at compile-time"
-                                .into(),
+                            format!("The `kind` property of the StandardButton in a {element_name} must be known at compile-time"),
                             &*binding,
                         );
                     }
@@ -208,7 +214,9 @@ pub fn lower_dialog_layout(
             );
         } else if main_widget.is_some() {
             diag.push_error(
-                "A Dialog can have only one child element that is not a StandardButton".into(),
+                format!(
+                    "A {element_name} can have only one child element that is not a StandardButton"
+                ),
                 &*layout_child.borrow(),
             );
         } else {
@@ -230,7 +238,7 @@ pub fn lower_dialog_layout(
         );
     } else {
         diag.push_error(
-            "A Dialog must have a single child element that is not StandardButton".into(),
+            format!("A {element_name} must have a single child element that is not StandardButton"),
             &*dialog_element.borrow(),
         );
     }

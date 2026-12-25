@@ -35,7 +35,9 @@ export component DatePickerPopup inherits PopupWindow  {
         height: dialog.height;
     }
 
-    dialog := Dialog {
+    dialog := DialogLayout {
+        width: self.preferred-width;
+        height: self.preferred-height;
         padding: 8px;
 
         base := DatePickerBase {

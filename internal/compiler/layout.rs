@@ -1219,7 +1219,9 @@ pub fn is_layout(base_type: &ElementType) -> bool {
                 && root.debug.iter().any(|d| d.layout.is_some());
             is_lowered_layout || is_layout(&root.base_type)
         }
-        ElementType::Builtin(be) => LayoutKind::from_builtin_name(&be.name).is_some(),
+        ElementType::Builtin(be) => {
+            LayoutKind::from_builtin_name(&be.name).is_some() || be.name == "DialogLayout"
+        }
         _ => false,
     }
 }
