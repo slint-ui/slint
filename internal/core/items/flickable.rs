@@ -25,18 +25,7 @@ use crate::input::{InternalKeyEvent, TouchHistory};
 use crate::item_rendering::CachedRenderingData;
 use crate::item_tree::ItemWeak;
 use crate::items::ScrollBehavior;
-#[cfg(not(any(
-    target_os = "ios",
-    target_os = "linux",
-    target_os = "none",
-    target_os = "macos"
-)))]
-use crate::items::flickable::velocity_tracker::GeneralVelocityTracker;
-#[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
-use crate::items::flickable::velocity_tracker::IOsVelocityTracker;
-#[cfg(target_os = "macos")]
-use crate::items::flickable::velocity_tracker::MacOsVelocityTracker;
-use crate::items::flickable::velocity_tracker::{Velocity, VelocityTracker as _};
+use crate::items::flickable::velocity_tracker::{GestureVelocity, Velocity, VelocityTracker as _};
 use crate::layout::{LayoutInfo, Orientation};
 use crate::lengths::{
     LogicalBorderRadius, LogicalLength, LogicalPoint, LogicalRect, LogicalSize, LogicalVector,
@@ -67,8 +56,6 @@ use animation::{FlickAnimation, FlickAnimationParameter};
 /// information to derive a fling velocity.
 /// The unit is: millisecond
 const WHEEL_SCROLL_DURATION: Duration = Duration::from_millis(180);
-#[cfg(not(any(target_os = "ios", target_os = "linux", target_os = "none", target_os = "macos")))]
-const VELOCITY_TRACKER_SAMPLES: usize = 20;
 /// How long a pause between two tracked move samples is still considered part of the same
 /// flick
 const MOMENTUM_RETAIN_TIMEOUT: Duration = Duration::from_millis(100);
@@ -79,14 +66,6 @@ const MOMENTUM_RETAIN_TIMEOUT: Duration = Duration::from_millis(100);
 const ANDROID_SCROLL_TO_STIFFNESS: f32 = 1500.;
 // Measured on an iPhone
 const UIKIT_SCROLL_TO_DURATION: Duration = Duration::from_millis(300);
-
-// Linux and bare metal use the iOS tracker, which is cheaper than the least-squares fit.
-#[cfg(any(target_os = "ios", target_os = "linux", target_os = "none"))]
-type VelocityTracker = IOsVelocityTracker;
-#[cfg(target_os = "macos")]
-type VelocityTracker = MacOsVelocityTracker;
-#[cfg(not(any(target_os = "ios", target_os = "linux", target_os = "none", target_os = "macos")))]
-type VelocityTracker = GeneralVelocityTracker<VELOCITY_TRACKER_SAMPLES>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Dimension {
@@ -548,7 +527,7 @@ struct FlickableDataInner {
 
     /// Ringbuffer to store the last move deltas. From those data the velocity can be
     /// calculated required for the animation after the release event
-    velocity_rb: VelocityTracker,
+    velocity_rb: GestureVelocity,
 
     /// The animation details of the currently running animation for smooth mouse wheel, touchpad and touch screen scrolling.
     /// This allows us to add the missing delta of the animation to the next scroll event if the user scrolls again
@@ -628,7 +607,7 @@ impl FlickableDataInner {
 
     fn track_press(&mut self, event_time: Instant) {
         self.last_mouse_position = None;
-        self.velocity_rb = VelocityTracker::default();
+        self.velocity_rb.start_drag();
         self.velocity_rb.push(event_time, LogicalVector::default());
     }
 
@@ -745,7 +724,7 @@ impl FlickableDataInner {
                     self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
             }
             TouchPhase::Started => {
-                self.velocity_rb = VelocityTracker::default();
+                self.velocity_rb.start_swipe(event_time);
                 self.capture_events = Some(CaptureEvents::WheelStart);
                 self.last_scroll_event = Some((crate::animations::current_tick(), position));
             }
@@ -1076,54 +1055,66 @@ impl FlickableDataInner {
             let reduced_motion = Flickable::reduced_motion(flick_rc);
             let estimated_velocity =
                 self.velocity_rb.estimate_velocity(release_time).map(|v| v.velocity);
+            let touchpad_swipe = self.capture_events == Some(CaptureEvents::WheelMove);
+            let swipe_duration = self.velocity_rb.swipe_duration(release_time);
 
             // The release simulation generic over the Dimension
-            let release_simulation = |dimension: Dimension,
-                                      velocity: Option<f32>,
-                                      inside_bounds: bool| {
-                if !inside_bounds {
-                    if reduced_motion {
-                        Self::put_back_in_bounds(flick, dimension, &geo);
-                        return None;
+            let release_simulation =
+                |dimension: Dimension, velocity: Option<f32>, inside_bounds: bool| {
+                    if !inside_bounds {
+                        if reduced_motion {
+                            Self::put_back_in_bounds(flick, dimension, &geo);
+                            return None;
+                        }
+                        return Some(Self::spring_back(
+                            flick,
+                            flick_rc,
+                            dimension,
+                            &geo,
+                            velocity.unwrap_or(0.),
+                        ));
                     }
-                    return Some(Self::spring_back(
-                        flick,
-                        flick_rc,
-                        dimension,
-                        &geo,
-                        velocity.unwrap_or(0.),
-                    ));
-                }
-                let velocity = velocity.filter(|velocity| {
-                    velocity.abs() >= FlickAnimation::minimum_flick_velocity_animation()
-                })?;
-                let (retained_velocity, content) = match dimension {
-                    Dimension::X => (
-                        self.retained_velocity.x,
-                        (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick),
-                    ),
-                    Dimension::Y => (
-                        self.retained_velocity.y,
-                        (Flickable::FIELD_OFFSETS.content_y()).apply_pin(flick),
-                    ),
+                    let velocity = velocity.filter(|velocity| {
+                        velocity.abs() >= FlickAnimation::minimum_flick_velocity_animation()
+                    })?;
+                    let (retained_velocity, content) = match dimension {
+                        Dimension::X => (
+                            self.retained_velocity.x,
+                            (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick),
+                        ),
+                        Dimension::Y => (
+                            self.retained_velocity.y,
+                            (Flickable::FIELD_OFFSETS.content_y()).apply_pin(flick),
+                        ),
+                    };
+                    let limit = Self::flick_limits(flick_rc, velocity, dimension);
+                    let bounce = effective_bounce(flick, &geo, dimension);
+                    let velocity = velocity
+                        + FlickAnimation::carried_momentum(
+                            velocity,
+                            retained_velocity,
+                            flick.carry_momentum(),
+                            bounce,
+                            swipe_duration,
+                        );
+                    let parameter = if touchpad_swipe {
+                        let scale_factor =
+                            flick_rc.window_adapter().map_or(1., |w| w.window().scale_factor());
+                        FlickAnimationParameter::Swipe { velocity, scale_factor }
+                    } else {
+                        FlickAnimationParameter::Velocity { velocity }
+                    };
+                    let simulation = Self::set_simulation(
+                        &content,
+                        FlickAnimation::create_animation(
+                            parameter,
+                            bounce,
+                            content.get().0 as f32,
+                            limit,
+                        ),
+                    );
+                    Some(simulation as Rc<RefCell<dyn PositionSimulation>>)
                 };
-                let carried_velocity = FlickAnimation::carried_momentum(
-                    velocity,
-                    retained_velocity,
-                    flick.carry_momentum(),
-                );
-                let limit = Self::flick_limits(flick_rc, velocity, dimension);
-                let simulation = Self::set_simulation(
-                    &content,
-                    FlickAnimation::create_animation(
-                        FlickAnimationParameter::Velocity { velocity: velocity + carried_velocity },
-                        effective_bounce(flick, &geo, dimension),
-                        content.get().0 as f32,
-                        limit,
-                    ),
-                );
-                Some(simulation as Rc<RefCell<dyn PositionSimulation>>)
-            };
 
             let x_simulation = release_simulation(
                 Dimension::X,

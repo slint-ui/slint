@@ -152,7 +152,10 @@ assert!(velocity.abs() > (2_f32 * FLICK_DISTANCE / 10e-3).abs(), "Received: {vel
 ```
 
 Testcase 3. Carry momentum is on, driven by wheel/trackpad events instead of a mouse drag.
+On Linux, touchpad swipes follow GTK's physics instead, which `listview_scroll_touch_pad.slint` tests.
 ```rust touchpad_flick_carries_momentum
+#[cfg(not(target_os = "linux"))]
+{
 use slint_testing::AutoBool;
 
 /// Simulate a trackpad scroll gesture at `(x, y)` covering `(delta_x, delta_y)` in total.
@@ -238,6 +241,79 @@ for i in 0..4 {
     let velocity = (content_y - instance.get_fli_content_y()) / 0.001;
     assert!(velocity.abs() >= previous_velocity.abs(), "Iteration {i}. Received: {velocity}, previous: {previous_velocity}. Repeating the flick must not lose the carried momentum");
     previous_velocity = velocity;
+}
+}
+```
+
+On Linux, a touchpad swipe that stops a touchpad glide carries its momentum as GTK does:
+the speed the glide would have slowed to by the release, scaled by how fast the swipe is compared to it.
+```rust touchpad_swipe_carries_momentum_on_linux
+#[cfg(target_os = "linux")]
+{
+use slint::platform::WindowEvent;
+use slint_testing::{AutoBool, BackendMouseEvent, InternalEvent, LogicalPoint, TouchPhase};
+
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+let flickable = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::fli")
+    .next()
+    .unwrap();
+
+// Swipes 60 px in 40 ms after the 8 px drag threshold, times `speed`,
+// and returns how far the content then glides.
+let swipe = |speed: f32| {
+    let start = slint_testing::get_mocked_time();
+    let wheel = |delta_y: f32, phase: TouchPhase, sampled_after_ms: u64| {
+        WindowEvent::internal(InternalEvent::Mouse {
+            event: BackendMouseEvent::Wheel { position: LogicalPoint::new(5., 5.), delta_x: 0., delta_y, phase },
+            event_time: Some(std::time::Duration::from_millis(start + sampled_after_ms).into()),
+        })
+    };
+    window.dispatch_event(wheel(0., TouchPhase::Started, 0));
+    for (delta_y, sampled_after_ms) in [(-8. - 10. * speed, 20), (-20. * speed, 40), (-30. * speed, 60)] {
+        window.dispatch_event(wheel(delta_y, TouchPhase::Moved, sampled_after_ms));
+    }
+    window.dispatch_event(wheel(0., TouchPhase::Ended, 60));
+    let released_y = instance.get_fli_content_y();
+    slint_testing::mock_elapsed_time(10000);
+    released_y - instance.get_fli_content_y()
+};
+// Glides at 1500 px/s, and swipes at `speed` times that 100 ms later.
+let swipe_while_gliding = |speed: f32| {
+    instance.set_fli_content_y(-5000.);
+    let start = slint_testing::get_mocked_time();
+    window.dispatch_event(WindowEvent::internal(InternalEvent::Mouse {
+        event: BackendMouseEvent::Wheel { position: LogicalPoint::new(5., 5.), delta_x: 0., delta_y: 0., phase: TouchPhase::Started },
+        event_time: Some(std::time::Duration::from_millis(start).into()),
+    }));
+    for (delta_y, sampled_after_ms) in [(-18., 20), (-20., 40), (-30., 60)] {
+        window.dispatch_event(WindowEvent::internal(InternalEvent::Mouse {
+            event: BackendMouseEvent::Wheel { position: LogicalPoint::new(5., 5.), delta_x: 0., delta_y, phase: TouchPhase::Moved },
+            event_time: Some(std::time::Duration::from_millis(start + sampled_after_ms).into()),
+        }));
+    }
+    window.dispatch_event(WindowEvent::internal(InternalEvent::Mouse {
+        event: BackendMouseEvent::Wheel { position: LogicalPoint::new(5., 5.), delta_x: 0., delta_y: 0., phase: TouchPhase::Ended },
+        event_time: Some(std::time::Duration::from_millis(start + 60).into()),
+    }));
+    slint_testing::mock_elapsed_time(100);
+    swipe(speed)
+};
+
+// The new swipe is released 160 ms into the glide, 60 ms after it started.
+// GTK's friction of 4 per second leaves 1500 px/s at e^-0.64 of it by then.
+let remaining = 1500. * (-0.64f32).exp();
+let carried = remaining * ((1500. / remaining - 0.33) / 0.67);
+let glided = swipe_while_gliding(1.);
+assert!((glided - (1500. + carried) / 4.).abs() < 0.1, "{glided}");
+
+// A swipe under a third of the glide's speed at the release carries nothing.
+let glided = swipe_while_gliding(0.15);
+assert!((glided - 225. / 4.).abs() < 0.1, "{glided}");
+
+slint_testing::set_flickable_physics(&flickable, AutoBool::Auto, AutoBool::Off);
+let glided = swipe_while_gliding(1.);
+assert!((glided - 1500. / 4.).abs() < 0.1, "{glided}");
 }
 ```
 
