@@ -1,0 +1,115 @@
+// Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author Robin Cramer <robin.cramer@kdab.com>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// A text inherits each unset font property from the closest window that sets it,
+// and follows later changes in every window that it looked at.
+
+component Inner inherits Window {
+    Text {
+        text: "inherited";
+    }
+
+    Text {
+        text: "local";
+        font-family: "Local";
+        font-weight: 300;
+        font-size: 12px;
+    }
+}
+
+component Middle inherits Window {
+    in property <string> inner-family;
+    in property <length> inner-size;
+
+    if true: Inner {
+        default-font-family: root.inner-family;
+        default-font-size: root.inner-size;
+    }
+}
+
+export component TestCase inherits Window {
+    in property <string> outer-family: "Outer";
+    in property <length> outer-size: 20px;
+    in property <int> middle-weight: 700;
+    in property <string> inner-family;
+    in property <length> inner-size;
+
+    default-font-family: outer-family;
+    default-font-size: outer-size;
+    default-font-weight: 400;
+
+    if true: Middle {
+        default-font-weight: root.middle-weight;
+        inner-family: root.inner-family;
+        inner-size: root.inner-size;
+    }
+}
+
+/*
+```rust
+use i_slint_core::item_rendering::HasFont;
+use i_slint_core::item_tree::ItemRc;
+use i_slint_core::items::{ComplexText, SimpleText};
+use i_slint_core::window::WindowInner;
+use std::cell::Cell;
+use std::ops::ControlFlow;
+use std::rc::Rc;
+
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+let root = ItemRc::new_root(WindowInner::from_pub(instance.window()).component());
+
+let track_font = |text: &str| {
+    let request = |item: &ItemRc| {
+        item.downcast::<SimpleText>()
+            .map(|t| (t.as_pin_ref().text(), t.as_pin_ref().font_request(item)))
+            .or_else(|| {
+                item.downcast::<ComplexText>()
+                    .map(|t| (t.as_pin_ref().text(), t.as_pin_ref().font_request(item)))
+            })
+    };
+    let item = root
+        .visit_descendants(|item| match request(item) {
+            Some((t, _)) if t == text => ControlFlow::Break(item.clone()),
+            _ => ControlFlow::Continue(()),
+        })
+        .unwrap();
+    let evaluations = Rc::new(Cell::new(0));
+    let property = Box::pin(i_slint_core::Property::new(Default::default()));
+    property.as_ref().set_binding({
+        let evaluations = evaluations.clone();
+        move || {
+            evaluations.set(evaluations.get() + 1);
+            request(&item).unwrap().1
+        }
+    });
+    move || {
+        let font = property.as_ref().get();
+        let family = font.family.unwrap().to_string();
+        (family, font.weight.unwrap(), font.pixel_size.unwrap().get(), evaluations.get())
+    }
+};
+let inherited = track_font("inherited");
+let local = track_font("local");
+
+assert_eq!(inherited(), ("Outer".into(), 700, 20., 1));
+assert_eq!(local(), ("Local".into(), 300, 12., 1));
+
+instance.set_inner_family("Inner".into());
+assert_eq!(inherited(), ("Inner".into(), 700, 20., 2));
+instance.set_inner_size(30.);
+assert_eq!(inherited(), ("Inner".into(), 700, 30., 3));
+
+instance.set_outer_family("Other".into());
+instance.set_outer_size(40.);
+assert_eq!(inherited(), ("Inner".into(), 700, 30., 3));
+
+instance.set_middle_weight(0);
+assert_eq!(inherited(), ("Inner".into(), 400, 30., 4));
+instance.set_inner_family("".into());
+instance.set_inner_size(0.);
+assert_eq!(inherited(), ("Other".into(), 400, 40., 5));
+
+assert_eq!(local(), ("Local".into(), 300, 12., 1));
+```
+*/

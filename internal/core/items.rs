@@ -1403,7 +1403,7 @@ impl RenderRectangle for WindowItem {
 fn next_window_item(item: &ItemRc) -> Option<ItemRc> {
     let root_item_in_local_item_tree = ItemRc::new_root(item.item_tree().clone());
 
-    if root_item_in_local_item_tree.downcast::<crate::items::WindowItem>().is_some() {
+    if ItemRef::downcast_pin::<WindowItem>(root_item_in_local_item_tree.borrow()).is_some() {
         Some(root_item_in_local_item_tree)
     } else {
         root_item_in_local_item_tree
@@ -1431,7 +1431,7 @@ impl WindowItem {
     pub fn resolved_default_font_size(item_tree: ItemTreeRc) -> LogicalLength {
         let first_item = ItemRc::new_root(item_tree);
         let window_item = next_window_item(&first_item).unwrap();
-        Self::resolve_font_property(&window_item, Self::font_size)
+        Self::find_map_window_items(window_item, Self::font_size)
             .or_else(|| Self::platform_default_font_size(&first_item))
             .unwrap_or(crate::textlayout::DEFAULT_FONT_SIZE)
     }
@@ -1444,14 +1444,15 @@ impl WindowItem {
         item.slint_context().platform_default_font_size()
     }
 
-    fn resolve_font_property<T>(
-        self_rc: &ItemRc,
-        property_fn: impl Fn(Pin<&Self>) -> Option<T>,
+    /// Calls `f` on `window_item_rc` and then on each `WindowItem` above it,
+    /// until `f` returns `Some`.
+    fn find_map_window_items<T>(
+        mut window_item_rc: ItemRc,
+        mut f: impl FnMut(Pin<&Self>) -> Option<T>,
     ) -> Option<T> {
-        let mut window_item_rc = self_rc.clone();
         loop {
-            let window_item = window_item_rc.downcast::<Self>()?;
-            if let Some(result) = property_fn(window_item.as_pin_ref()) {
+            let window_item = ItemRef::downcast_pin::<Self>(window_item_rc.borrow())?;
+            if let Some(result) = f(window_item) {
                 return Some(result);
             }
 
@@ -1476,38 +1477,21 @@ impl WindowItem {
             return FontRequest::default();
         };
 
+        let mut family = Some(local_font_family).filter(|family| !family.is_empty());
+        let mut weight = Some(local_font_weight).filter(|weight| *weight != 0);
+        let mut pixel_size = Some(local_font_size).filter(|size| size.get() != 0 as Coord);
+
+        Self::find_map_window_items(window_item_rc, |window_item| {
+            family = family.take().or_else(|| window_item.font_family());
+            weight = weight.or_else(|| window_item.font_weight());
+            pixel_size = pixel_size.or_else(|| window_item.font_size());
+            (family.is_some() && weight.is_some() && pixel_size.is_some()).then_some(())
+        });
+
         FontRequest {
-            family: {
-                if !local_font_family.is_empty() {
-                    Some(local_font_family)
-                } else {
-                    Self::resolve_font_property(
-                        &window_item_rc,
-                        crate::items::WindowItem::font_family,
-                    )
-                }
-            },
-            weight: {
-                if local_font_weight == 0 {
-                    Self::resolve_font_property(
-                        &window_item_rc,
-                        crate::items::WindowItem::font_weight,
-                    )
-                } else {
-                    Some(local_font_weight)
-                }
-            },
-            pixel_size: {
-                if local_font_size.get() == 0 as Coord {
-                    Self::resolve_font_property(
-                        &window_item_rc,
-                        crate::items::WindowItem::font_size,
-                    )
-                    .or_else(|| Self::platform_default_font_size(self_rc))
-                } else {
-                    Some(local_font_size)
-                }
-            },
+            family,
+            weight,
+            pixel_size: pixel_size.or_else(|| Self::platform_default_font_size(self_rc)),
             letter_spacing: Some(local_letter_spacing),
             italic: local_italic,
         }
