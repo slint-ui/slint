@@ -14,6 +14,19 @@ For example, the preview requests a file rename, the host editor applies it to d
 
 Direct filesystem access in `preview/ui/file_tree.rs` violates this boundary and needs a future fix, so never follow its example.
 
+## Performing Edits
+
+The core feature of the visual editor is to modify Slint code from its UI.
+
+To perform such an edit, use the following code paths:
+
+1. Preview the change immediately using debug hooks if possible (see Editing Properties)
+2. Use `workspace_edit::send` from the Preview to the Host (see ./preview/workspace_edit.rs)
+    * Set the test_edit flag unless you can guarantee that the edit cannot leave the Slint source in an error state by construction.
+3. If you need to update anything **after** the edit was made, use `workspace_edit::send_with_post_edit` with a `PostEdit` and `callback`.
+    * If this is not sufficient for the behavior the user asks for flag it for discussion!
+    * Do not add workarounds to react to edit outcomes in other ways without explicit user discussion and authorization!
+
 Keep controls visible and visually unchanged while a workspace edit is pending.
 Disable input until the preview is ready, even if that means ignoring a quick second edit.
 This avoids flicker during reloads.
