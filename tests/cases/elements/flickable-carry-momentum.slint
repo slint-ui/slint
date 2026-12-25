@@ -300,15 +300,16 @@ let swipe_while_gliding = |speed: f32| {
     swipe(speed)
 };
 
-// GTK's friction of 4 per second leaves 1500 px/s at e^-0.4 of it after 100 ms.
-let remaining = 1500. * (-0.4f32).exp();
+// The new swipe is released 160 ms into the glide, 60 ms after it started.
+// GTK's friction of 4 per second leaves 1500 px/s at e^-0.64 of it by then.
+let remaining = 1500. * (-0.64f32).exp();
 let carried = remaining * ((1500. / remaining - 0.33) / 0.67);
 let glided = swipe_while_gliding(1.);
 assert!((glided - (1500. + carried) / 4.).abs() < 0.1, "{glided}");
 
-// A swipe under a third of the glide's speed carries nothing.
-let glided = swipe_while_gliding(0.2);
-assert!((glided - 300. / 4.).abs() < 0.1, "{glided}");
+// A swipe under a third of the glide's speed at the release carries nothing.
+let glided = swipe_while_gliding(0.15);
+assert!((glided - 225. / 4.).abs() < 0.1, "{glided}");
 
 slint_testing::set_flickable_physics(&flickable, AutoBool::Auto, AutoBool::Off);
 let glided = swipe_while_gliding(1.);
