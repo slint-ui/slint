@@ -245,6 +245,11 @@ bind_java_type! {
     AndroidInputType => "android.text.InputType",
     fields {
         #[allow(non_snake_case)]
+        static TYPE_NULL {
+            sig = jint,
+            get = TYPE_NULL,
+        },
+        #[allow(non_snake_case)]
         static TYPE_CLASS_NUMBER {
             sig = jint,
             get = TYPE_CLASS_NUMBER,
@@ -498,6 +503,7 @@ impl JavaHelper {
         show_cursor_handles: bool,
         new_client: bool,
         end_composition: bool,
+        read_only: bool,
     ) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| {
             let mut text = data.text.to_string();
@@ -544,6 +550,12 @@ impl JavaHelper {
             let text = JString::new(env, text.as_str())?;
 
             let input_type = match data.input_type {
+                // No keyboard, and no Cut or Paste in the menu.
+                // The password variation still hides Copy.
+                InputType::Password if read_only => {
+                    AndroidInputType::TYPE_TEXT_VARIATION_PASSWORD(env)?
+                }
+                _ if read_only => AndroidInputType::TYPE_NULL(env)?,
                 InputType::Text | InputType::Search => {
                     let hints = &data.input_method_hints;
                     let capitalization_flag = match hints.capitalization {
@@ -960,21 +972,18 @@ fn callback_move_cursor_handle<'local>(
                 .borrow()
                 .upgrade()
             {
+                adaptor.show_cursor_handles.set(true);
+                let scale_factor = adaptor.window.scale_factor();
+                let position_in_item = |font: i_slint_core::graphics::FontRequest| {
+                    let font_size = font.pixel_size.unwrap_or_default().get();
+                    euclid::point2(
+                        pos_x as f32 / scale_factor,
+                        pos_y as f32 / scale_factor - font_size / 2.,
+                    ) - focus_item.map_to_window(focus_item.geometry().origin).to_vector()
+                };
                 if let Some(text_input) = focus_item.downcast::<i_slint_core::items::TextInput>() {
-                    adaptor.show_cursor_handles.set(true);
-                    let scale_factor = adaptor.window.scale_factor();
                     let adaptor = adaptor.clone() as Rc<dyn WindowAdapter>;
-                    let size = text_input
-                        .as_pin_ref()
-                        .font_request(&focus_item)
-                        .pixel_size
-                        .unwrap_or_default()
-                        .get();
-                    let pos =
-                        euclid::point2(
-                            pos_x as f32 / scale_factor,
-                            pos_y as f32 / scale_factor - size / 2.,
-                        ) - focus_item.map_to_window(focus_item.geometry().origin).to_vector();
+                    let pos = position_in_item(text_input.as_pin_ref().font_request(&focus_item));
                     let (text_pos, affinity) = text_input.as_pin_ref().byte_offset_for_position(
                         pos,
                         &adaptor,
@@ -1011,6 +1020,17 @@ fn callback_move_cursor_handle<'local>(
                         &adaptor,
                         &focus_item,
                     );
+                } else if let Some(text) =
+                    focus_item.downcast::<i_slint_core::items::StyledTextItem>()
+                    && id != 0
+                {
+                    let text = text.as_pin_ref();
+                    text.move_selection_handle(
+                        id == 1,
+                        position_in_item(text.font_request(&focus_item)),
+                        &(adaptor.clone() as Rc<dyn WindowAdapter>),
+                        &focus_item,
+                    );
                 }
             }
         }
@@ -1040,6 +1060,15 @@ fn callback_popup_menu_action<'local>(
                         (1, _) => text_input.copy(&adaptor),
                         (2, Some(access)) => text_input.paste(access, &adaptor, &focus_item),
                         (3, _) => text_input.select_all(&adaptor, &focus_item),
+                        _ => (),
+                    }
+                } else if let Some(text) =
+                    focus_item.downcast::<i_slint_core::items::StyledTextItem>()
+                {
+                    let adaptor = adaptor.clone() as Rc<dyn WindowAdapter>;
+                    match id {
+                        1 => text.as_pin_ref().copy(&adaptor, &focus_item),
+                        3 => text.as_pin_ref().select_all(),
                         _ => (),
                     }
                 }

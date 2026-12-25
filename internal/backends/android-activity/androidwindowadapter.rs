@@ -58,9 +58,9 @@ pub struct AndroidWindowAdapter {
     /// the next Unicode key.
     pending_dead_key: Cell<Option<char>>,
 
-    /// The text input the input method is connected to.
+    /// The text input the input method is connected to, and whether it's read-only.
     #[cfg(feature = "native-activity")]
-    ime_client: std::cell::RefCell<i_slint_core::item_tree::ItemWeak>,
+    ime_client: std::cell::RefCell<(i_slint_core::item_tree::ItemWeak, bool)>,
     /// The latest input method update, sent once the current events are processed so the input
     /// method never sees the intermediate states of an edit.
     #[cfg(feature = "native-activity")]
@@ -120,36 +120,29 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
     fn input_method_request(&self, request: InputMethodRequest) {
         match request {
             InputMethodRequest::Enable(props) => {
-                self.pending_ime_update.take();
-                let focus_item = WindowInner::from_pub(&self.window).focus_item.borrow().clone();
-                let new_client = self.ime_client.replace(focus_item.clone()) != focus_item;
-                self.java_helper
-                    .set_imm_data(
-                        &props,
-                        self.window.scale_factor(),
-                        self.show_cursor_handles.get(),
-                        new_client,
-                        true,
-                    )
-                    .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                self.set_text_input_client(&props, false);
                 self.java_helper
                     .show_or_hide_soft_input(true)
                     .unwrap_or_else(|e| print_jni_error(&self.app, e));
-
-                if let Some(focus_item) =
-                    WindowInner::from_pub(&self.window).focus_item.borrow().upgrade()
-                {
-                    if let Some(text_input) =
-                        focus_item.downcast::<i_slint_core::items::TextInput>()
-                    {
-                        let color = text_input.as_pin_ref().selection_background_color();
-                        self.java_helper
-                            .set_handle_color(color.with_alpha(1.))
-                            .unwrap_or_else(|e| print_jni_error(&self.app, e));
-                    }
-                }
             }
-            InputMethodRequest::Update(props) => {
+            InputMethodRequest::ShowSelection(props)
+                if *self.ime_client.borrow()
+                    != (WindowInner::from_pub(&self.window).focus_item.borrow().clone(), true) =>
+            {
+                // A Disable comes first and hides the keyboard,
+                // unless the focused input was editable until now.
+                let was_editable = matches!(
+                    &*self.ime_client.borrow(),
+                    (client, false) if client.upgrade().is_some()
+                );
+                if was_editable {
+                    self.java_helper
+                        .show_or_hide_soft_input(false)
+                        .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                }
+                self.set_text_input_client(&props, true)
+            }
+            InputMethodRequest::Update(props) | InputMethodRequest::ShowSelection(props) => {
                 if self.pending_ime_update.replace(Some(props)).is_none() {
                     let _ = i_slint_core::api::invoke_from_event_loop(|| {
                         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
@@ -186,6 +179,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
                 self.app.hide_soft_input(true);
                 return;
             }
+            InputMethodRequest::ShowSelection(_) => return,
             _ => return,
         };
         let mut text = props.text.to_string();
@@ -222,16 +216,66 @@ impl AndroidWindowAdapter {
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
         }
     }
+    /// Makes the focused text item the client of the input view.
+    /// The input view draws its cursor and selection handles.
+    #[cfg(feature = "native-activity")]
+    fn set_text_input_client(
+        &self,
+        props: &i_slint_core::window::InputMethodProperties,
+        read_only: bool,
+    ) {
+        self.pending_ime_update.take();
+        let focus_item = WindowInner::from_pub(&self.window).focus_item.borrow().clone();
+        let client = (focus_item.clone(), read_only);
+        let new_client = self.ime_client.replace(client.clone()) != client;
+        self.java_helper
+            .set_imm_data(
+                props,
+                self.window.scale_factor(),
+                self.shows_handles(props),
+                new_client,
+                true,
+                read_only,
+            )
+            .unwrap_or_else(|e| print_jni_error(&self.app, e));
+
+        let color = focus_item.upgrade().and_then(|item| {
+            None.or_else(|| {
+                item.downcast::<i_slint_core::items::TextInput>()
+                    .map(|text| text.as_pin_ref().selection_background_color())
+            })
+            .or_else(|| {
+                item.downcast::<i_slint_core::items::StyledTextItem>()
+                    .map(|text| text.as_pin_ref().selection_background_color())
+            })
+        });
+        if let Some(color) = color {
+            self.java_helper
+                .set_handle_color(color.with_alpha(1.))
+                .unwrap_or_else(|e| print_jni_error(&self.app, e));
+        }
+    }
+
+    /// Whether the input view shows handles for `props`.
+    /// Like native selectable text, a read-only client has no cursor handle, only selection handles.
+    #[cfg(feature = "native-activity")]
+    fn shows_handles(&self, props: &i_slint_core::window::InputMethodProperties) -> bool {
+        let read_only = self.ime_client.borrow().1;
+        self.show_cursor_handles.get() && (!read_only || props.anchor_position.is_some())
+    }
+
     #[cfg(feature = "native-activity")]
     fn flush_ime_update(&self) {
         if let Some(props) = self.pending_ime_update.take() {
+            let read_only = self.ime_client.borrow().1;
             self.java_helper
                 .set_imm_data(
                     &props,
                     self.window.scale_factor(),
-                    self.show_cursor_handles.get(),
+                    self.shows_handles(&props),
                     false,
                     false,
+                    read_only,
                 )
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
         }
@@ -769,33 +813,33 @@ impl AndroidWindowAdapter {
 
 fn long_press_timeout() {
     let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) else { return };
-    let Some(current) = adaptor.long_press.take() else { return };
-    if let Some(focus_item) =
-        i_slint_core::window::WindowInner::from_pub(&adaptor.window).focus_item.borrow().upgrade()
-    {
-        if let Some(text_input) = focus_item.downcast::<i_slint_core::items::TextInput>() {
-            let text_input = text_input.as_pin_ref();
-            let geometry = focus_item
-                .geometry()
-                .translate(focus_item.map_to_window(Default::default()).to_vector());
-            if !geometry.contains(i_slint_core::lengths::logical_point_from_api(current.position)) {
-                return;
-            };
-            // The handles show for a selection made by touch, even if the input method moved the
-            // cursor and hid them since the finger went down.
-            adaptor.show_cursor_handles.set(true);
-            text_input.select_word_on_long_press(
-                &(adaptor.clone() as Rc<dyn WindowAdapter>),
-                &focus_item,
-            );
-            // Like in native text fields, the menu shows once the finger lifts.
-            adaptor.show_menu_on_release.set(true);
-            adaptor
-                .java_helper
-                .defer_action_menu(true)
-                .unwrap_or_else(|e| print_jni_error(&adaptor.app, e))
-        }
-    };
+    if adaptor.long_press.take().is_none() {
+        return;
+    }
+    let Some(item) = WindowInner::from_pub(&adaptor.window).pressed_item() else { return };
+    let text_input = item.downcast::<i_slint_core::items::TextInput>();
+    let styled_text = item
+        .downcast::<i_slint_core::items::StyledTextItem>()
+        .filter(|text| text.as_pin_ref().selectable());
+    if text_input.is_none() && styled_text.is_none() {
+        return;
+    }
+    // The handles show for a selection made by touch, even if the input method moved the
+    // cursor and hid them since the finger went down.
+    adaptor.show_cursor_handles.set(true);
+    // Like in native text fields, the menu shows once the finger lifts.
+    adaptor.show_menu_on_release.set(true);
+    adaptor
+        .java_helper
+        .defer_action_menu(true)
+        .unwrap_or_else(|e| print_jni_error(&adaptor.app, e));
+    if let Some(text_input) = text_input {
+        text_input
+            .as_pin_ref()
+            .select_word_on_long_press(&(adaptor.clone() as Rc<dyn WindowAdapter>), &item);
+    } else if let Some(styled_text) = styled_text {
+        styled_text.as_pin_ref().select_word_on_long_press();
+    }
 }
 
 /// Convert raw pointer coordinates to a LogicalPosition, applying the
