@@ -30,4 +30,15 @@ export component SuperSimple inherits Window {
     Rectangle { drop-shadow-color: black; states [ active when true: { background: white; } ] }
     Rectangle { drop-shadow-color: black; color: white; }
 //                                        >   <warning{The property 'color' has been deprecated: Please use 'background' instead}
+
+    // An assignment is enough.
+    assigned := Rectangle { drop-shadow-color: black; }
+    assigned-border := Rectangle { drop-shadow-color: black; }
+    TouchArea {
+        clicked => {
+            assigned.background = white;
+            assigned-border.border-color = red;
+            assigned-border.border-width = 1px;
+        }
+    }
 }

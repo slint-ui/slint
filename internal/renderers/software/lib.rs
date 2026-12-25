@@ -3724,10 +3724,13 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         };
         let Some(clip) = self.physical_clip() else { return };
         let color = self.alpha_color(options.color);
+        let element = (self.current_state.alpha >= 1.)
+            .then(|| self.physical_rounded_rect(size, box_shadow.logical_border_radius()));
         process_drop_shadow(
             &mut self.raster_commands,
             &options,
             (self.current_state.offset + offset).cast() * self.scale_factor,
+            element,
             color,
             &clip,
             &self.rounded_clips,

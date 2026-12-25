@@ -68,7 +68,7 @@ fn create_box_shadow_element(
     if matches!(kind, ShadowKind::Drop)
         && !DROP_SHADOW_SHAPE_PROPERTIES
             .iter()
-            .any(|name| sibling_element.borrow().is_binding_set(name, true))
+            .any(|name| sibling_element.borrow().is_property_set(name))
     {
         let binding = kind
             .property_list()
@@ -114,7 +114,7 @@ fn create_box_shadow_element(
         for property_name in DROP_SHADOW_SHAPE_PROPERTIES {
             // A property the rectangle leaves unset has the same default on the shadow, and
             // referencing it would widen the rectangle's native class to BasicBorderRectangle.
-            if !sibling_element.borrow().is_binding_set(property_name, true) {
+            if !sibling_element.borrow().is_property_set(property_name) {
                 continue;
             }
             element.set_binding(
@@ -133,11 +133,16 @@ fn create_box_shadow_element(
     Some(element)
 }
 
+/// Whether something other than a binding on `element` can change its property.
+fn is_assigned(element: &Element, property_name: &str) -> bool {
+    element.property_analysis.borrow().get(property_name).is_some_and(|a| a.is_set || a.is_linked)
+}
+
 fn bind_border_radius(element: &mut Element, sibling_element: &ElementRc) {
     for property_name in super::border_radius::BORDER_RADIUS_PROPERTIES {
-        let source_property = if sibling_element.borrow().is_binding_set(property_name, true) {
+        let source_property = if sibling_element.borrow().is_property_set(property_name) {
             Some(SmolStr::new_static(property_name))
-        } else if sibling_element.borrow().is_binding_set("border-radius", true) {
+        } else if sibling_element.borrow().is_property_set("border-radius") {
             Some(SmolStr::new_static("border-radius"))
         } else {
             None
@@ -240,21 +245,13 @@ fn injected_for(injected: &ElementRc) -> Option<ElementRc> {
     Some(element)
 }
 
-fn is_backdrop_blur_assigned(element: &ElementRc) -> bool {
-    element
-        .borrow()
-        .property_analysis
-        .borrow()
-        .get("backdrop-blur")
-        .is_some_and(|a| a.is_set || a.is_linked)
-}
-
 fn has_backdrop_blur(element: &ElementRc) -> bool {
-    element.borrow().binding("backdrop-blur").is_some() || is_backdrop_blur_assigned(element)
+    element.borrow().binding("backdrop-blur").is_some()
+        || is_assigned(&element.borrow(), "backdrop-blur")
 }
 
 fn take_backdrop_blur_binding(element: &ElementRc) -> Option<BindingExpression> {
-    if is_backdrop_blur_assigned(element) {
+    if is_assigned(&element.borrow(), "backdrop-blur") {
         let mut binding = BindingExpression::new_two_way(
             NamedReference::new(element, SmolStr::new_static("backdrop-blur")).into(),
         );
