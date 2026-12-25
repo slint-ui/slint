@@ -21,7 +21,8 @@ pub(crate) fn drop_requested_workspace_edit() -> bool {
 
 fn response(request: &Request) -> serde_json::Value {
     super::PREVIEW_STATE.with_borrow(|state| {
-        let busy = super::workspace_edit::edit_pending(state)
+        let busy = state.catalog_pending
+            || super::workspace_edit::edit_pending(state)
             || !matches!(state.loading_state, super::PreviewFutureState::Pending);
         let model = state.model();
         let mismatches: Vec<_> = request
@@ -112,6 +113,11 @@ mod tests {
         assert_eq!(response(&request)["ready"], false);
         PREVIEW_STATE.with_borrow_mut(|state| {
             state.loading_state = PreviewFutureState::Pending;
+            state.catalog_pending = true;
+        });
+        assert_eq!(response(&request)["ready"], false);
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.catalog_pending = false;
             state.pending_documents.insert(url.clone());
         });
         assert_eq!(response(&request)["ready"], false);
