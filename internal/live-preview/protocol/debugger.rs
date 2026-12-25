@@ -22,6 +22,7 @@ pub enum DebuggerToPreviewNotification {
     /// Highlights an element, or removes the highlight with `None`.
     /// Like [`crate::protocol::LspToPreviewMessage::HighlightFromEditor`],
     /// it replaces the highlight that's shown.
+    /// While the pointer hovers an element in inspect mode, the preview highlights only that element.
     HighlightItem { handle: Option<SystemTestHandle> },
 }
 
