@@ -170,6 +170,15 @@ fn build_menu_item(node: &MenuNode, id: muda::MenuId) -> Box<dyn muda::IsMenuIte
     }
 }
 
+fn remove_node_entries(map: &mut HashMap<usize, MenuEntry>, node: &MenuNode) {
+    if !node.entry.is_separator {
+        map.remove(&node.id);
+    }
+    for child in &node.children {
+        remove_node_entries(map, child);
+    }
+}
+
 fn update_menu_branch(
     map: &mut HashMap<usize, MenuEntry>,
     generation: u64,
@@ -182,6 +191,7 @@ fn update_menu_branch(
 ) {
     // Get all menu items out of the muda item
     let menu_items = menu.items();
+    let mut native_len = menu_items.len();
 
     // Enumerate through the old and new items simultaneously
     for (position, zipped) in Itertools::zip_longest(old_items.iter(), new_items.iter()).enumerate()
@@ -248,10 +258,11 @@ fn update_menu_branch(
             // Only remove if we're going to be inserting later; we'll take care of the other scenario later
             if new_item_to_build.is_some() {
                 let idx = position + menu_offset;
-                if let Some(item) = menu.remove_at(idx)
-                    && let Some((_, _, entry_id, _)) = parse_menu_item_id(item.id())
-                {
-                    map.remove(&entry_id);
+                if let Some(item) = menu.remove_at(idx) {
+                    native_len = native_len.saturating_sub(1);
+                    if let Some((_, _, entry_id, _)) = parse_menu_item_id(item.id()) {
+                        map.remove(&entry_id);
+                    }
                 }
                 // Removing shifts items, but we handle by position carefully
             }
@@ -284,16 +295,16 @@ fn update_menu_branch(
                 );
             }
 
-            // Clamp the insertion index to the current native menu length so a previous
-            // failed insertion cannot cause `muda` to panic with an out-of-bounds index.
-            let insert_pos = (position + menu_offset).min(menu.items().len());
-            if let Err(err) = menu.insert(&*new_muda_item, insert_pos) {
-                i_slint_core::debug_log!(
-                    "Warning: Could not insert menu item {}: {err}",
-                    new_item_to_build.entry.title
-                );
-                if !new_item_to_build.entry.is_separator {
-                    map.remove(&new_item_to_build.id);
+            // Clamp to the native menu length so a failed insert cannot shift later inserts out of bounds (#15760).
+            let insert_pos = (position + menu_offset).min(native_len);
+            match menu.insert(&*new_muda_item, insert_pos) {
+                Ok(()) => native_len += 1,
+                Err(err) => {
+                    i_slint_core::debug_log!(
+                        "Warning: Could not insert menu item {}: {err}",
+                        new_item_to_build.entry.title
+                    );
+                    remove_node_entries(map, new_item_to_build);
                 }
             }
         }
@@ -1134,7 +1145,9 @@ mod tests {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    // Rejecting a shortcut on Windows (such as Meta + Z) leaves the item in the native menu
+    // without a shortcut instead of panicking when inserting subsequent items.
+    #[cfg(target_os = "windows")]
     #[test]
     fn unsupported_shortcut_keeps_menu_item_without_panicking() {
         let mut undo = item("Undo", MenuItemRole::None);
