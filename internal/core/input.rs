@@ -230,6 +230,12 @@ pub trait PointerCapture {
     /// Touch arrives as the pointer and gesture events it becomes.
     /// The event's position is in `window`'s logical coordinates.
     fn pointer_event(&self, window: &crate::window::WindowAdapterRc, event: &MouseEvent);
+
+    /// The mouse cursor to show in a window after the capture takes one of its events,
+    /// until the capture ends.
+    fn cursor(&self) -> MouseCursorInner {
+        MouseCursorInner::default()
+    }
 }
 
 /// Historical touch events between the current event and the previous one

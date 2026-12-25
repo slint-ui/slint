@@ -923,6 +923,9 @@ pub struct WindowInner {
     touch_state: RefCell<TouchState>,
     /// How the window adapter shows the current mouse cursor, `None` before the window asked.
     mouse_cursor_handling: RefCell<Option<MouseCursorHandling>>,
+    /// The cursor last applied for the pointer capture,
+    /// `None` while the app's cursor shows or after the window was hidden.
+    capture_cursor: RefCell<Option<MouseCursorInner>>,
     /// The pointer position for the mouse cursor the renderer draws, `None` before the pointer
     /// moves or after it exits. See [`MouseCursorHandling::Render`].
     /// Set when dispatching `PointerMoved` and `PointerExited`, whose processing then schedules
@@ -1047,6 +1050,7 @@ impl WindowInner {
             mouse_input_state: Default::default(),
             touch_state: Default::default(),
             mouse_cursor_handling: Default::default(),
+            capture_cursor: Default::default(),
             software_cursor_position: Default::default(),
             cursor_image_overlay: Default::default(),
             drag_image_overlay: Default::default(),
@@ -1310,6 +1314,15 @@ impl WindowInner {
             let window_adapter = self.window_adapter();
             platform_context.record_captured_window(&window_adapter);
             capture.pointer_event(&window_adapter, &event);
+            let capture = platform_context.pointer_capture.borrow().clone();
+            if let Some(capture) = capture {
+                platform_context.record_captured_window(&window_adapter);
+                let cursor = capture.cursor();
+                if self.capture_cursor.borrow().as_ref() != Some(&cursor) {
+                    self.capture_cursor.replace(Some(cursor.clone()));
+                    self.apply_mouse_cursor(cursor);
+                }
+            }
             self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
             return Some(MouseDispatchResult { drag_action: None, accepted: true });
         }
@@ -1320,8 +1333,15 @@ impl WindowInner {
     /// Resets the pointer state the app kept while a pointer capture was set,
     /// as if the pointer left the window.
     /// Cancels an active pinch or rotation.
+    /// Shows the app's cursor again.
     pub(crate) fn end_pointer_capture(&self) {
-        self.dispatch_mouse_input(MouseEvent::Exit);
+        self.capture_cursor.replace(None);
+        self.mouse_cursor_handling.replace(None);
+        if self.dispatch_mouse_input(MouseEvent::Exit).is_none() {
+            self.apply_mouse_cursor(MouseCursorInner::default());
+            self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
+            return;
+        }
 
         let mouse_input_state = self.mouse_input_state.take();
         let grabber =
@@ -1676,12 +1696,10 @@ impl WindowInner {
         if !had_delay && mouse_input_state.has_delayed_event() {
             // A delay was just set up, preserve the old cursor
             mouse_input_state.cursor = old_cursor;
-        } else if (old_cursor != mouse_input_state.cursor
-            || self.mouse_cursor_handling.borrow().is_none())
-            && let Some(window_adapter) = window_adapter.internal(crate::InternalToken)
+        } else if old_cursor != mouse_input_state.cursor
+            || self.mouse_cursor_handling.borrow().is_none()
         {
-            let handling = window_adapter.set_mouse_cursor(mouse_input_state.cursor.clone());
-            self.mouse_cursor_handling.replace(Some(handling));
+            self.apply_mouse_cursor(mouse_input_state.cursor.clone());
         }
 
         let drag_action = mouse_input_state.drop_target_action();
@@ -2645,13 +2663,13 @@ impl WindowInner {
         if self.mouse_cursor_handling.borrow().is_none() {
             return;
         }
-        let mouse_input_state = self.mouse_input_state.take();
-        let cursor = mouse_input_state.cursor.clone();
-        self.mouse_input_state.set(mouse_input_state);
-        let window_adapter = self.window_adapter();
-        let Some(internal) = window_adapter.internal(crate::InternalToken) else { return };
-        let handling = internal.set_mouse_cursor(cursor);
-        self.mouse_cursor_handling.replace(Some(handling));
+        let cursor = self.capture_cursor.borrow().clone().unwrap_or_else(|| {
+            let mouse_input_state = self.mouse_input_state.take();
+            let cursor = mouse_input_state.cursor.clone();
+            self.mouse_input_state.set(mouse_input_state);
+            cursor
+        });
+        self.apply_mouse_cursor(cursor);
         self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
     }
 
@@ -2682,6 +2700,13 @@ impl WindowInner {
                 .push(ChildWindow::Native(self.window_adapter_weak.clone()));
         }
         Ok(())
+    }
+
+    fn apply_mouse_cursor(&self, cursor: MouseCursorInner) {
+        if let Some(internal) = self.window_adapter().internal(crate::InternalToken) {
+            let handling = internal.set_mouse_cursor(cursor);
+            self.mouse_cursor_handling.replace(Some(handling));
+        }
     }
 
     /// Registers the window with the windowing system, in order to render the component's items and react
@@ -2742,6 +2767,7 @@ impl WindowInner {
         self.close_all_popups();
         self.hiding.set(was_hiding);
         let result = self.window_adapter().set_visible(false);
+        self.capture_cursor.take();
         self.strong_component_ref.take();
         self.set_parent(None);
         result
