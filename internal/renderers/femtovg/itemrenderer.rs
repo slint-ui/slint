@@ -74,6 +74,8 @@ impl<R: femtovg::Renderer + TextureImporter> ItemGraphicsCacheEntry<R> {
 }
 
 pub(super) type ItemGraphicsCache<R> = ItemCache<Option<ItemGraphicsCacheEntry<R>>>;
+/// The textures of the inline images that each text drew, which keeps them in the texture cache.
+pub(super) type InlineImageCache<R> = ItemCache<Vec<Rc<Texture<R>>>>;
 pub(super) type LayerCache<R> = ItemCache<Option<(PhysicalPoint, Rc<Texture<R>>)>>;
 
 #[derive(Clone)]
@@ -87,6 +89,9 @@ pub struct GLItemRenderer<'a, R: femtovg::Renderer + TextureImporter> {
     graphics_cache: &'a ItemGraphicsCache<R>,
     layer_cache: &'a LayerCache<R>,
     texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+    inline_image_cache: &'a InlineImageCache<R>,
+    /// Those that the text being drawn used so far.
+    inline_textures: Vec<Rc<Texture<R>>>,
     svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
     box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
     canvas: CanvasRc<R>,
@@ -370,6 +375,12 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         sharedparley::draw_text(self, text, Some(self_rc), size, Some(self.text_layout_cache));
         if restore {
             self.canvas.borrow_mut().restore();
+        }
+        // Replaces those of the previous drawing.
+        self.inline_image_cache.release(self_rc);
+        let textures = core::mem::take(&mut self.inline_textures);
+        if !textures.is_empty() {
+            self.inline_image_cache.get_or_update_cache_entry(self_rc, || textures);
         }
     }
 
@@ -954,6 +965,45 @@ pub enum GlyphBrush {
 impl<'a, R: femtovg::Renderer + TextureImporter> GlyphRenderer for GLItemRenderer<'a, R> {
     type PlatformBrush = GlyphBrush;
 
+    fn draw_inline_image(&mut self, image: &i_slint_core::graphics::Image, rect: PhysicalRect) {
+        let image_inner: &ImageInner = image.into();
+        let Some((target_size_for_scalable_source, cache_key)) =
+            self.inline_image_key(image, rect.size)
+        else {
+            return;
+        };
+        let Some(cached_image) =
+            self.texture_cache.borrow_mut().lookup_image_in_cache_or_create(cache_key, || {
+                Texture::new_from_image(
+                    image_inner,
+                    &self.canvas,
+                    target_size_for_scalable_source,
+                    Default::default(),
+                    Default::default(),
+                    self.svg_cache,
+                )
+            })
+        else {
+            return;
+        };
+
+        let (x, y) = (rect.origin.x, rect.origin.y);
+        let (width, height) = (rect.size.width, rect.size.height);
+        let paint = femtovg::Paint::image(cached_image.id, x, y, width, height, 0.0, 1.0)
+            .with_anti_alias(false);
+        let mut path = femtovg::Path::new();
+        path.rect(x, y, width, height);
+        self.canvas.borrow_mut().fill_path(&path, &paint);
+        // Also holds a texture without a cache key until the canvas is flushed.
+        self.inline_textures.push(cached_image);
+    }
+
+    fn retain_inline_image(&mut self, image: &i_slint_core::graphics::Image, size: PhysicalSize) {
+        let key = self.inline_image_key(image, size).and_then(|(_, key)| key);
+        let texture = key.and_then(|key| self.texture_cache.borrow().get(&key));
+        self.inline_textures.extend(texture);
+    }
+
     fn platform_text_fill_brush(
         &mut self,
         brush: Brush,
@@ -1189,11 +1239,45 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
         translation_only.then_some((x, y))
     }
 
+    /// The size to rasterize an SVG at, and the cache key, of an inline image in a box of `size`.
+    /// `None` if it's an SVG with nothing to rasterize.
+    fn inline_image_key(
+        &self,
+        image: &i_slint_core::graphics::Image,
+        size: PhysicalSize,
+    ) -> Option<(
+        Option<euclid::Size2D<u32, i_slint_core::lengths::PhysicalPx>>,
+        Option<TextureCacheKey>,
+    )> {
+        let image_inner: &ImageInner = image.into();
+        let target_size_for_scalable_source = if image_inner.is_svg() {
+            Some(i_slint_core::graphics::transformed_scalable_render_size(
+                image.size(),
+                items::ImageFit::Fill,
+                size.cast::<f32>() / self.scale_factor,
+                self.scale_factor,
+                Default::default(),
+                self.current_transform_scale(),
+            )?)
+        } else {
+            None
+        };
+        let cache_key = TextureCacheKey::new(
+            image_inner,
+            target_size_for_scalable_source,
+            Default::default(),
+            Default::default(),
+        );
+        Some((target_size_for_scalable_source, cache_key))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         canvas: &CanvasRc<R>,
         graphics_cache: &'a ItemGraphicsCache<R>,
         layer_cache: &'a LayerCache<R>,
         texture_cache: &'a RefCell<super::images::TextureCache<R>>,
+        inline_image_cache: &'a InlineImageCache<R>,
         svg_cache: &'a i_slint_core::graphics::cache::SvgCache,
         box_shadow_cache: &'a FemtovgBoxShadowCache<R>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
@@ -1206,6 +1290,8 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
             graphics_cache,
             layer_cache,
             texture_cache,
+            inline_image_cache,
+            inline_textures: Default::default(),
             svg_cache,
             box_shadow_cache,
             canvas: canvas.clone(),

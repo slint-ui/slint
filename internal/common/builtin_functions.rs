@@ -245,7 +245,7 @@ macro_rules! for_each_builtin_function {
             RestartTimer: impure fn(timer: ElementReference) -> ()
             OpenUrl: impure fn open_url(&context, url: SharedString) -> bool { crate::open_url(&url, context).is_ok() }
             MacosBringAllWindowsToFront: impure fn() -> ()
-            ParseMarkdown: pure fn(format: SharedString, arguments: [StyledText]) -> StyledText
+            ParseMarkdown: pure fn(format: SharedString, arguments: [StyledText], images: [Image]) -> StyledText
             StringToStyledText: pure fn string_to_styled_text(s: SharedString) -> StyledText { crate::styled_text::string_to_styled_text(s.into()) }
             /// Converts a color to a hex string wrapped in StyledText.
             /// Used for `<font color='\{expr}'>` interpolation in `@markdown`,

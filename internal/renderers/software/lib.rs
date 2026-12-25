@@ -2741,6 +2741,24 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
         Some(RoundedClip { rect, radius })
     }
 
+    /// Draws an image that no item caches the pixels of.
+    fn draw_decoded_image(
+        &mut self,
+        image_inner: &ImageInner,
+        fit: i_slint_core::graphics::FitResult,
+    ) {
+        #[cfg(feature = "std")]
+        let decoded = decoded_pixels(&self.image_cache, image_inner)
+            .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
+        #[cfg(feature = "std")]
+        let image_inner = match &decoded {
+            Some(decoded) => decoded,
+            None if decoded_when_drawn(image_inner).is_some() => return,
+            None => image_inner,
+        };
+        self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
+    }
+
     fn draw_image_impl(
         &mut self,
         image_inner: &ImageInner,
@@ -3937,16 +3955,7 @@ impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
         ) else {
             return;
         };
-        #[cfg(feature = "std")]
-        let decoded = decoded_pixels(&self.image_cache, image_inner)
-            .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
-        #[cfg(feature = "std")]
-        let image_inner = match &decoded {
-            Some(decoded) => decoded,
-            None if decoded_when_drawn(image_inner).is_some() => return,
-            None => image_inner,
-        };
-        self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
+        self.draw_decoded_image(image_inner, fit);
     }
 
     fn window(&self) -> &i_slint_core::window::WindowInner {
@@ -3978,6 +3987,25 @@ struct GlyphBrush {
 #[cfg(feature = "systemfonts")]
 impl<T: RasterCommandSink> sharedparley::GlyphRenderer for SoftwareItemRenderer<'_, T> {
     type PlatformBrush = GlyphBrush;
+
+    fn draw_inline_image(
+        &mut self,
+        image: &i_slint_core::graphics::Image,
+        rect: sharedparley::PhysicalRect,
+    ) {
+        let Some(mut fit) = i_slint_core::graphics::fit(
+            i_slint_core::items::ImageFit::Fill,
+            rect.size.cast_unit(),
+            i_slint_core::graphics::IntRect::from_size(image.size().cast()),
+            self.scale_factor,
+            Default::default(),
+            Default::default(),
+        ) else {
+            return;
+        };
+        fit.offset = rect.origin.cast_unit();
+        self.draw_decoded_image(image.into(), fit);
+    }
 
     fn snap_y(&self, y: f32) -> f32 {
         let origin = (self.current_state.offset.to_vector().cast::<f32>() * self.scale_factor).y;

@@ -37,6 +37,10 @@ export component Test inherits Window {
     //#sls.expr.image.no-nine-slice
     property <image> i5: @image-url("image_2x2.png", nine-slice(1 2 3 4));
 //                       >                                              <error{Nine-slice borders in @image-url() are not supported in Slint SC}
+    // A `data:` image in `@markdown` adds no error of its own
+    property <styled-text> md: @markdown("![a](data:image/png;base64,iVBORw0KGgo=)");
+//            >         <error{The type 'styled-text' is not supported in Slint SC}
+//                             >                                                   <^error{@markdown() expressions are not supported in Slint SC}
     // @tr
     property <string> j: @tr("hello");
 //            >    <error{The type 'string' is not supported in Slint SC}

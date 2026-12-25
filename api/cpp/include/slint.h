@@ -471,10 +471,11 @@ inline SharedString translate(const SharedString &original, const SharedString &
 }
 
 inline StyledText parse_markdown(const SharedString &format_string,
-                                 cbindgen_private::Slice<StyledText> args)
+                                 cbindgen_private::Slice<StyledText> args,
+                                 cbindgen_private::Slice<Image> images)
 {
     StyledText result;
-    cbindgen_private::slint_parse_markdown(&format_string, args, &result);
+    cbindgen_private::slint_parse_markdown(&format_string, args, images, &result);
     return result;
 }
 

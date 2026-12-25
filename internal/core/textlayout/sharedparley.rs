@@ -161,6 +161,7 @@ pub use super::DEFAULT_FONT_SIZE;
 
 mod cache;
 mod draw;
+mod images;
 mod layout;
 mod selection;
 mod shaping;
@@ -435,6 +436,29 @@ pub fn byte_offset_under_cursor(
     })
 }
 
+/// Whether `cursor` is on an inline image that has an empty alt text.
+#[cfg(feature = "std")]
+pub fn image_without_alt_under_cursor(
+    scale_factor: ScaleFactor,
+    text: Pin<&dyn crate::item_rendering::RenderText>,
+    item_rc: &crate::item_tree::ItemRc,
+    size: LogicalSize,
+    cursor: PhysicalPoint,
+    window: &crate::api::Window,
+    cache: Option<&TextLayoutCache>,
+) -> bool {
+    with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
+        layout.is_on_image_without_alt(cursor)
+    })
+    .unwrap_or_default()
+}
+
+/// `background` made see-through, to lay it over a selected image.
+fn image_selection_tint(background: Color) -> Color {
+    let color = background.to_argb_u8();
+    Color::from_argb_u8(color.alpha.min(102), color.red, color.green, color.blue)
+}
+
 /// Fills the highlight behind `range` and returns what recolors its glyphs.
 /// `None` when nothing of the range is on a drawn line.
 fn draw_selection_background<'a, R: GlyphRenderer>(
@@ -465,8 +489,9 @@ fn draw_selection_background<'a, R: GlyphRenderer>(
     }
     // Selected glyphs are recolored by clipping, not by restyling the layout, so that a boundary
     // landing inside a ligature cuts the glyph instead of recoloring all of it.
-    let foreground = item_renderer.platform_brush_for_color(&foreground)?;
-    Some(SelectionRendering { spans, foreground })
+    let foreground = item_renderer.platform_brush_for_color(&foreground);
+    let image_tint = image_selection_tint(background);
+    Some(SelectionRendering { spans, foreground, image_tint })
 }
 
 fn link_in_layout(layout: &Layout, cursor: PhysicalPoint) -> Option<std::string::String> {

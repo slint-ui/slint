@@ -25,6 +25,7 @@ impl PyStyledText {
     }
 
     /// Parses Markdown and returns a StyledText object.
+    /// An image shows its alt text.
     ///
     /// Raises a `ValueError` if the Markdown contains unsupported syntax.
     #[staticmethod]

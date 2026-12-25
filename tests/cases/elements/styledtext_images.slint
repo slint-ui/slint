@@ -1,0 +1,46 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// A literal image source in `@markdown` loads an image, which a `StyledText` value keeps.
+// The text still shows the alt text.
+
+export component TestCase inherits Window {
+    property <string> name: "cat";
+
+    out property <styled-text> file: @markdown("a ![\{name}](../types/from_json_images/cat.jpg) b");
+    out property <styled-text> data: @markdown("![dot](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC)");
+    out property <styled-text> nested: @markdown("x \{file}");
+
+    // The same text without loaded images
+    out property <styled-text> file-unloaded: @markdown("a ![\{name}]() b");
+    out property <styled-text> data-unloaded: @markdown("![dot]()");
+    out property <styled-text> nested-unloaded: @markdown("x \{file-unloaded}");
+
+    out property <bool> test: file != file-unloaded && data != data-unloaded && nested != nested-unloaded;
+}
+
+/*
+```rust
+use i_slint_core::styled_text::get_raw_text;
+use slint::private_unstable_api::re_exports::StyledText;
+let instance = TestCase::new().unwrap();
+assert_eq!(get_raw_text(&instance.get_file()), "a cat b");
+assert_eq!(get_raw_text(&instance.get_data()), "dot");
+assert_eq!(get_raw_text(&instance.get_nested()), "x a cat b");
+assert_eq!(instance.get_file_unloaded(), StyledText::from_markdown("a ![cat]() b").unwrap());
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_file_unloaded() == *slint::StyledText::from_markdown("a ![cat]() b"));
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.file_unloaded.equals(slintlib.StyledText.fromMarkdown("a ![cat]() b")));
+assert(instance.test);
+```
+*/
