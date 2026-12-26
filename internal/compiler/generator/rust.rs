@@ -5351,7 +5351,7 @@ fn compile_builtin_function_call(
             quote!({
                 let model = &#model;
                 let value = #value;
-                sp::report_model_error(&#context, "push", None, model.push_row(value));
+                sp::report_model_error(&#context, "push", None, model.push_row(value as _));
             })
         })(),
         BuiltinFunction::ArrayRemove => (|| {
@@ -5377,7 +5377,7 @@ fn compile_builtin_function_call(
                 let index = #index;
                 let value = #value;
                 let result = match usize::try_from(index) {
-                    Ok(index) => model.insert_row(index, value),
+                    Ok(index) => model.insert_row(index, value as _),
                     Err(_) => Err(sp::ModelError::out_of_bounds(model.row_count())),
                 };
                 sp::report_model_error(&#context, "insert", None, result);

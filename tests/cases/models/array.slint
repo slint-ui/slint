@@ -1,6 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+export struct TestStruct { a: int }
+
 export component TestCase {
     in-out property<[int]> ints: [1, 2, 3, 4, 5];
     out property<int> num_ints: ints.length;
@@ -49,6 +51,19 @@ export component TestCase {
     public function push_one_empty(val: int) { empty_ints.push(val) }
     public function remove_one_empty() { empty_ints.remove(0) }
     public function insert_one_empty() { empty_ints.insert(0, 10) }
+
+    in-out property<[float]> floats: [1.0, 2.0];
+    in-out property<[string]> strings: ["a", "b"];
+    in-out property<[TestStruct]> structs: [{a: 1}];
+
+    public function push_float() { floats.push(3.5) }
+    public function insert_float() { floats.insert(1, 1.5) }
+    public function push_int_to_float(val: int) { floats.push(val); floats.push(val + 1); }
+    public function insert_int_to_float(index: int, val: int) { floats.insert(index, val); floats.insert(index + 1, val + 0.5); }
+    public function push_string(val: string) { strings.push(val) }
+    public function insert_string(index: int, val: string) { strings.insert(index, val) }
+    public function push_struct(val: int) { structs.push({a: val}) }
+    public function insert_struct(index: int, val: int) { structs.insert(index, {a: val}) }
 
     for xxx in (third_int == 0) ? ints : [] : Rectangle {}
 }
@@ -228,6 +243,39 @@ instance.invoke_remove_one_empty();
 assert_eq!(model.row_count(), 0);
 instance.invoke_insert_one_empty();
 assert_eq!(model.row_count(), 0);
+
+let floats = std::rc::Rc::new(slint::VecModel::from(vec![1.0_f32, 2.0]));
+instance.set_floats(slint::ModelRc::from(floats.clone()));
+instance.invoke_push_float();
+instance.invoke_insert_float();
+assert_eq!(floats.row_count(), 4);
+assert_eq!(floats.row_data(1).unwrap(), 1.5);
+assert_eq!(floats.row_data(3).unwrap(), 3.5);
+instance.invoke_push_int_to_float(4);
+instance.invoke_insert_int_to_float(2, 6);
+assert_eq!(floats.row_count(), 8);
+assert_eq!(floats.row_data(2).unwrap(), 6.0);
+assert_eq!(floats.row_data(3).unwrap(), 6.5);
+assert_eq!(floats.row_data(6).unwrap(), 4.0);
+assert_eq!(floats.row_data(7).unwrap(), 5.0);
+
+let strings = std::rc::Rc::new(slint::VecModel::from(vec![
+    slint::SharedString::from("a"),
+    slint::SharedString::from("b"),
+]));
+instance.set_strings(slint::ModelRc::from(strings.clone()));
+instance.invoke_push_string("c".into());
+instance.invoke_insert_string(1, "x".into());
+assert_eq!(strings.row_count(), 4);
+assert_eq!(strings.row_data(1).unwrap(), "x");
+assert_eq!(strings.row_data(3).unwrap(), "c");
+
+let structs = instance.get_structs();
+instance.invoke_push_struct(2);
+instance.invoke_insert_struct(0, 0);
+assert_eq!(structs.row_count(), 3);
+assert_eq!(structs.row_data(0).unwrap().a, 0);
+assert_eq!(structs.row_data(2).unwrap().a, 2);
 ```
 
 ```js
