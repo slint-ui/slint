@@ -98,7 +98,21 @@ impl RenderBuffer for SoftbufferRenderBuffer {
                     }
                 })
                 .collect::<Vec<_>>();
-            target_buffer.present_with_damage(&damage_rects)
+            // KWin doesn't release the previous buffer after a commit that acknowledges a
+            // configure without a `damage_buffer` request, so the next `buffer_mut()` would wait
+            // for it forever. Without the commit, KWin wouldn't apply that configure, such as
+            // leaving fullscreen. An empty dirty region means that the buffer already matches
+            // the screen, so damaging one pixel is enough.
+            if damage_rects.is_empty() {
+                target_buffer.present_with_damage(&[softbuffer::Rect {
+                    x: 0,
+                    y: 0,
+                    width: NonZeroU32::MIN,
+                    height: NonZeroU32::MIN,
+                }])
+            } else {
+                target_buffer.present_with_damage(&damage_rects)
+            }
         } else {
             target_buffer.present()
         }
