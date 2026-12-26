@@ -78,6 +78,8 @@ pub enum MouseEvent {
         delta_y: Coord,
         /// The gesture phase reported for the wheel event.
         phase: TouchPhase,
+        /// Original sample time on the animation clock, independent of event delivery.
+        event_time: Option<crate::animations::Instant>,
     },
     /// The mouse is being dragged over this item.
     /// [`InputEventResult::EventIgnored`] means that the item does not handle the drag operation
@@ -260,23 +262,27 @@ pub enum BackendMouseEvent {
     Exit,
 }
 
-impl From<BackendMouseEvent> for MouseEvent {
-    fn from(event: BackendMouseEvent) -> Self {
+impl MouseEvent {
+    /// The event a backend delivered, sampled at `event_time` if the backend knows it.
+    pub fn from_backend(
+        event: BackendMouseEvent,
+        event_time: Option<crate::animations::Instant>,
+    ) -> Self {
         match event {
             BackendMouseEvent::Pressed { position, button, click_count, touch_finger_id } => {
-                Self::Pressed { position, button, click_count, touch_finger_id, event_time: None }
+                Self::Pressed { position, button, click_count, touch_finger_id, event_time }
             }
             BackendMouseEvent::Released { position, button, click_count, touch_finger_id } => {
-                Self::Released { position, button, click_count, touch_finger_id, event_time: None }
+                Self::Released { position, button, click_count, touch_finger_id, event_time }
             }
             BackendMouseEvent::Moved { position, touch_finger_id } => Self::Moved {
                 position,
                 touch_finger_id,
-                event_time: None,
+                event_time,
                 history: TouchHistory { history: Default::default() },
             },
             BackendMouseEvent::Wheel { position, delta_x, delta_y, phase } => {
-                Self::Wheel { position, delta_x, delta_y, phase }
+                Self::Wheel { position, delta_x, delta_y, phase, event_time }
             }
             BackendMouseEvent::PinchGesture { position, delta, phase } => {
                 Self::PinchGesture { position, delta, phase }

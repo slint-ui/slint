@@ -248,7 +248,7 @@ fn relative_main_file(root: &std::path::Path, path: &std::path::Path) -> Result<
 }
 
 fn entered_main_file(root: &std::path::Path, name: &str) -> Result<String, String> {
-    let path = std::path::Path::new(name);
+    let path = std::path::Path::new(name.trim());
     if path.file_name().is_none() {
         return Err(tr::tr!("Enter a main file name."));
     }
@@ -360,6 +360,7 @@ pub(super) fn setup(editor: &ui::EditorUi) {
             Err(error) => project.set_setup_error(error.into()),
         }
     });
+    project.on_trimmed(|text| text.trim().into());
     let weak = editor.as_weak();
     project.on_save_project_file(move |main| {
         let Some(editor) = weak.upgrade() else { return };
@@ -845,6 +846,8 @@ mod tests {
         assert!(relative_main_file(root, &root.join("app")).is_err());
         assert_eq!(entered_main_file(root, "ui/app").unwrap(), "ui/app.slint");
         assert_eq!(entered_main_file(root, "ui/app.slint").unwrap(), "ui/app.slint");
+        assert_eq!(entered_main_file(root, " ui/app ").unwrap(), "ui/app.slint");
+        assert!(entered_main_file(root, "   ").is_err());
     }
 
     #[test]

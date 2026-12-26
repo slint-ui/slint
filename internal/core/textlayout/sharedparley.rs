@@ -78,7 +78,7 @@ impl ResolvedFont {
                 let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
                 let units_per_em = metrics.units_per_em as f32;
                 (units_per_em > 0.0)
-                    .then(|| (metrics.ascent - metrics.descent + metrics.leading) / units_per_em)
+                    .then_some((metrics.ascent - metrics.descent + metrics.leading) / units_per_em)
             });
         Self { font, natural_line_height_ratio }
     }

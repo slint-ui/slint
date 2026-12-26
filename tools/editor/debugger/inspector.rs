@@ -8,7 +8,7 @@ mod element_tree;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use element_tree::{Changed, ElementTree, Expansion};
+use element_tree::{Changed, ElementTree};
 use i_slint_backend_testing::systest::proto::{
     self, Handle, aut_response, request_to_aut, subscription_notification,
 };
@@ -21,7 +21,8 @@ use prost::Message as _;
 use slint::{ComponentHandle, Model, VecModel};
 
 use crate::preview::ui::{
-    DebuggerApi, DebuggerPropertiesStatus, DebuggerProperty, DebuggerTreeStatus, DebuggerUi,
+    DebuggerApi, DebuggerElementExpansion, DebuggerPropertiesStatus, DebuggerProperty,
+    DebuggerTreeStatus, DebuggerUi,
 };
 
 /// Sends a request with its `id` to the preview.
@@ -148,7 +149,6 @@ impl Inspector {
                 handle,
                 ..
             }) => {
-                self.set_inspecting(false);
                 if self.visible {
                     self.reveal(handle.into());
                 }
@@ -212,16 +212,16 @@ impl Inspector {
         }
         self.tree.select(handle);
         match self.tree.expansion(handle) {
-            Some(Expansion::Expanded) => {
+            Some(DebuggerElementExpansion::Expanded) => {
                 let forgotten = self.tree.collapse(handle);
                 self.children_forgotten(forgotten);
             }
-            Some(Expansion::Collapsed | Expansion::Unfetched) => {
+            Some(DebuggerElementExpansion::Collapsed | DebuggerElementExpansion::Unfetched) => {
                 if self.tree.expand(handle) {
                     self.fetch_children(handle);
                 }
             }
-            Some(Expansion::Leaf) | None => {}
+            Some(DebuggerElementExpansion::Leaf) | None => {}
         }
         self.update_properties();
         self.update_highlight();
@@ -399,17 +399,17 @@ impl Inspector {
             reveal.ancestors.as_ref().and_then(|ancestors| ancestors.get(reveal.next)).copied()
         {
             match self.tree.expansion(ancestor) {
-                Some(Expansion::Unfetched) => {
+                Some(DebuggerElementExpansion::Unfetched) => {
                     if self.tree.expand(ancestor) {
                         self.fetch_children(ancestor);
                     }
                     self.reveal = Some(reveal);
                     return;
                 }
-                Some(Expansion::Collapsed | Expansion::Expanded) => {
+                Some(DebuggerElementExpansion::Collapsed | DebuggerElementExpansion::Expanded) => {
                     self.tree.expand(ancestor);
                 }
-                Some(Expansion::Leaf) | None => {
+                Some(DebuggerElementExpansion::Leaf) | None => {
                     tracing::warn!(
                         "The debugger can't reveal {:?} under {ancestor:?}",
                         reveal.target
@@ -529,7 +529,12 @@ impl Inspector {
         response: proto::GetElementChildrenResponse,
     ) {
         if response.truncated {
-            tracing::warn!("The debugger shows only some children of {parent:?}");
+            match parent {
+                Some(parent) => {
+                    tracing::debug!("The debugger shows only some children of {parent:?}")
+                }
+                None => tracing::warn!("The debugger shows only some window roots"),
+            }
         }
         let unwanted = match parent {
             Some(parent) => !self.tree.contains(parent),
@@ -921,7 +926,10 @@ mod tests {
             rows.iter().map(|row| row.0.as_str()).collect::<Vec<_>>(),
             ["Window window-1", "Text text-3", "Image image-4"]
         );
-        assert!(ui.global::<DebuggerApi>().get_elements().row_data(1).unwrap().has_children);
+        assert_eq!(
+            ui.global::<DebuggerApi>().get_elements().row_data(1).unwrap().expansion,
+            DebuggerElementExpansion::Unfetched
+        );
     }
 
     #[test]
@@ -1793,18 +1801,29 @@ mod tests {
     #[test]
     fn the_preview_leaving_inspect_mode_turns_the_button_off() {
         let (ui, mut inspector, sent) = loaded();
-        for notification in [
-            PreviewToDebuggerNotification::InspectModeLeft,
-            PreviewToDebuggerNotification::InspectSelected {
-                handle: handle(3).into(),
-                source: None,
-            },
-        ] {
-            inspector.inspect_toggled();
-            send_notification(&mut inspector, notification);
-            assert!(!inspecting(&ui));
-            assert_eq!(take_inspect_modes(&sent), [true]);
-        }
+        inspector.inspect_toggled();
+        send_notification(&mut inspector, PreviewToDebuggerNotification::InspectModeLeft);
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true]);
+    }
+
+    #[test]
+    fn inspect_mode_stays_on_after_a_selection() {
+        let (ui, mut inspector, sent) = text_collapsed();
+        inspector.inspect_toggled();
+        inspect_selected(&mut inspector, 4);
+        assert!(inspecting(&ui));
+        assert!(take(&sent).is_empty());
+        assert_eq!(inspector.tree.selected(), Some(handle(4)));
+        assert_eq!(rows(&ui)[3], ("Image image-4".into(), 2, true));
+
+        inspect_selected(&mut inspector, 2);
+        assert!(inspecting(&ui));
+        assert_eq!(inspector.tree.selected(), Some(handle(2)));
+
+        inspector.inspect_toggled();
+        assert!(!inspecting(&ui));
+        assert_eq!(take_inspect_modes(&sent), [true, false]);
     }
 
     #[test]

@@ -8,6 +8,7 @@ import { Icons } from "../icons/index.slint";
 import { EditorTooltip } from "../components/index.slint";
 import {
     DebuggerApi,
+    DebuggerElementExpansion,
     DebuggerElementRow,
     DebuggerProperty,
     DebuggerPropertiesStatus,
@@ -27,6 +28,8 @@ component ElementRow inherits Rectangle {
     out property <bool> has-hover: touch.has-hover;
     callback clicked();
 
+    property <string> truncated-text: @tr("Only some children shown, not updated");
+
     height: Style.tree.row.height;
     border-radius: Style.tree.row.radius;
     background: root.element.selected ? Style.tree.row.selected-background
@@ -35,8 +38,9 @@ component ElementRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.element.id != "" ? "\{root.element.type-name} \{root.element.id}" : root.element.type-name;
     accessible-item-selected: root.element.selected;
-    accessible-expandable: root.element.has-children;
-    accessible-expanded: root.element.expanded;
+    accessible-expandable: root.element.expansion != DebuggerElementExpansion.leaf;
+    accessible-expanded: root.element.expansion == DebuggerElementExpansion.expanded;
+    accessible-description: root.element.truncated ? root.truncated-text : "";
 
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -51,10 +55,10 @@ component ElementRow inherits Rectangle {
             width: Metrics.icon-small;
 
             Image {
-                visible: root.element.has-children;
+                visible: root.element.expansion != DebuggerElementExpansion.leaf;
                 width: Metrics.icon-small;
                 height: Metrics.icon-small;
-                source: root.element.expanded ? Icons.chevron-down : Icons.chevron-right;
+                source: root.element.expansion == DebuggerElementExpansion.expanded ? Icons.chevron-down : Icons.chevron-right;
                 colorize: Style.tree.row.muted;
             }
         }
@@ -64,15 +68,28 @@ component ElementRow inherits Rectangle {
             color: Style.tree.row.foreground;
             font-size: Style.tree.row.font-size;
             vertical-alignment: center;
+            accessible-role: none;
         }
 
         Text {
-            horizontal-stretch: 1;
+            horizontal-stretch: root.element.truncated ? 0 : 1;
             text: root.element.id;
             color: Style.tree.row.muted;
             font-size: Style.tree.row.font-size;
             vertical-alignment: center;
             overflow: elide;
+            accessible-role: none;
+        }
+
+        if root.element.truncated: Text {
+            horizontal-stretch: 1;
+            text: root.truncated-text;
+            color: Style.tree.row.muted;
+            font-size: Style.tree.row.font-size;
+            font-italic: true;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-role: none;
         }
     }
 }

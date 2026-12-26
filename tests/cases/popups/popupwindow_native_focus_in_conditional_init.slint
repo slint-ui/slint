@@ -38,10 +38,8 @@ slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(t
 instance.invoke_show_popup();
 
 let inner = slint_testing::WindowInner::from_pub(instance.window());
-let popups = inner.active_popups();
-let slint_testing::PopupWindowLocation::TopLevel(adapter) = &popups[0].location else {
-    panic!("the popup should have its own window");
-};
+let popups = inner.sub_windows();
+let adapter = popups[0].native_adapter().expect("the popup should have its own window");
 let popup_window = adapter.window();
 assert_eq!(popup_window.size(), slint::PhysicalSize::new(300, 100));
 

@@ -277,7 +277,7 @@ impl Drop for Instance {
         // Same order as `i_slint_core::item_tree::unregister_item_tree`:
         // deinit each item (a focused TextInput resets
         // `text-input-focused`), free the renderer caches, notify the
-        // adapter, then close popups whose parent item just went away.
+        // adapter, then close the popups and windows that lost their parent.
         for item in &items {
             item.as_ref().deinit(&adapter);
         }
@@ -285,15 +285,7 @@ impl Drop for Instance {
         if let Some(internal) = adapter.internal(i_slint_core::InternalToken) {
             internal.unregister_item_tree(item_tree_ref, &mut items.iter().copied());
         }
-        let window_inner = i_slint_core::window::WindowInner::from_pub(adapter.window());
-        let to_close_popups = window_inner
-            .active_popups()
-            .iter()
-            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
-            .collect::<Vec<_>>();
-        for popup_id in to_close_popups {
-            window_inner.close_popup(popup_id);
-        }
+        i_slint_core::window::WindowInner::from_pub(adapter.window()).close_orphaned_children();
     }
 }
 
