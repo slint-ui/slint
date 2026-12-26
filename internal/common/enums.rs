@@ -376,6 +376,11 @@ macro_rules! for_each_enums {
                 /// filtering content.
                 #[since("1.17")]
                 Search,
+                /// This identifies the input field as one for an email address.
+                /// Characters are rendered normally and the text isn't validated,
+                /// but a virtual keyboard may show a layout for typing email addresses.
+                #[since("1.20")]
+                Email,
             }
 
             /// Enum representing the `alignment` property of a
