@@ -1376,6 +1376,35 @@ fn test_image_size_from_svg() {
 #[cfg(all(feature = "svg", feature = "image-decoders"))]
 #[test]
 #[cfg_attr(miri, ignore)]
+fn test_svg_linked_images() {
+    // An SVG only draws the images it embeds as data URIs, never linked files.
+    let svg = |href: &str| {
+        std::format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image href="{href}" width="8" height="8"/></svg>"#
+        )
+    };
+    let is_drawn = |image: Image| {
+        image.to_rgba8().unwrap().as_bytes().iter().skip(3).step_by(4).any(|a| *a != 0)
+    };
+    let from_data = |href: &str| is_drawn(Image::load_from_svg_data(svg(href).as_bytes()).unwrap());
+
+    let logo =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../logo/slint-logo-square-light-128x128.png");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.svg");
+    std::fs::write(&path, svg(logo)).unwrap();
+    assert!(!is_drawn(Image::load_from_path(&path).unwrap()));
+    // This would never return if it was read.
+    #[cfg(unix)]
+    assert!(!from_data("/dev/zero"));
+    assert!(from_data(
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8'/%3E%3C/svg%3E"
+    ));
+}
+
+#[cfg(all(feature = "svg", feature = "image-decoders"))]
+#[test]
+#[cfg_attr(miri, ignore)]
 fn test_image_path_of_svg() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../demos/printerdemo/ui/images/back.svg");
