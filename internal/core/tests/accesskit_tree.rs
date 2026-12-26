@@ -596,7 +596,8 @@ fn an_email_input_is_a_text_input() {
     let mut f = Fixture::of(EmailTest::new().unwrap());
     let first = f.tree.build_new_tree();
 
-    // As above, let the item evaluate the bindings that the builder only reads.
+    // The builder reads `single-line` and `input-type` without evaluating their bindings, so let
+    // the item evaluate them before building the tree that is checked.
     let (field_id, _) = node_by_label(&first, "Address");
     let Some(DeferredAccessKitAction::SetFocus(field_item)) =
         f.tree.handle_request(request(Action::Focus, field_id, None))

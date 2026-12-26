@@ -549,18 +549,9 @@ impl JavaHelper {
             let text = JString::new(env, text.as_str())?;
 
             let input_type = match data.input_type {
-                InputType::Text | InputType::Search | InputType::Email => {
-                    let is_email = data.input_type == InputType::Email;
-                    let variation = if is_email {
-                        AndroidInputType::TYPE_TEXT_VARIATION_EMAIL_ADDRESS(env)?
-                    } else {
-                        0 as jint
-                    };
+                InputType::Text | InputType::Search => {
                     let hints = &data.input_method_hints;
-                    // An email field ignores capitalization and auto-correction: they are on by
-                    // default, which can't be told apart from a choice of the app.
                     let capitalization_flag = match hints.capitalization {
-                        _ if is_email => 0 as jint,
                         CapitalizationMode::None => 0 as jint,
                         CapitalizationMode::Sentences => {
                             AndroidInputType::TYPE_TEXT_FLAG_CAP_SENTENCES(env)?
@@ -573,7 +564,7 @@ impl JavaHelper {
                         }
                         _ => 0 as jint,
                     };
-                    let auto_correct_flag = if hints.auto_correct && !is_email {
+                    let auto_correct_flag = if hints.auto_correct {
                         AndroidInputType::TYPE_TEXT_FLAG_AUTO_CORRECT(env)?
                     } else {
                         0 as jint
@@ -591,7 +582,6 @@ impl JavaHelper {
                         AndroidInputType::TYPE_TEXT_FLAG_MULTI_LINE(env)?
                     };
                     AndroidInputType::TYPE_CLASS_TEXT(env)?
-                        | variation
                         | capitalization_flag
                         | auto_correct_flag
                         | no_suggestions_flag
@@ -601,6 +591,10 @@ impl JavaHelper {
                     AndroidInputType::TYPE_TEXT_VARIATION_PASSWORD(env)?
                         | AndroidInputType::TYPE_TEXT_FLAG_NO_SUGGESTIONS(env)?
                         | AndroidInputType::TYPE_CLASS_TEXT(env)?
+                }
+                InputType::Email => {
+                    AndroidInputType::TYPE_CLASS_TEXT(env)?
+                        | AndroidInputType::TYPE_TEXT_VARIATION_EMAIL_ADDRESS(env)?
                 }
                 InputType::Number => AndroidInputType::TYPE_CLASS_NUMBER(env)?,
                 InputType::Decimal => {
