@@ -28,6 +28,7 @@
 use alloc::vec::Vec;
 
 use euclid::num::{One, Zero};
+use unicode_segmentation::GraphemeCursor;
 
 use crate::items::{
     TextCursorAffinity, TextHorizontalAlignment, TextOverflow, TextVerticalAlignment, TextWrap,
@@ -171,6 +172,44 @@ pub struct PositionedGlyph<Length> {
     pub text_byte_offset: usize,
 }
 
+/// Chooses what `overflow: elide-start` and `overflow: elide-middle` keep of a line that is too
+/// wide. `widths` are the widths of the clusters the line can be cut between, from left to right,
+/// and `available_width` is the width without the ellipsis.
+/// Returns how many clusters to keep at the left and at the right of the ellipsis.
+fn kept_clusters<Length>(
+    mut widths: impl DoubleEndedIterator<Item = Length>,
+    available_width: Length,
+    overflow: TextOverflow,
+    is_rtl: bool,
+) -> (usize, usize)
+where
+    Length: Copy + Zero + PartialOrd + core::ops::Add<Output = Length>,
+{
+    let (mut left, mut right) = (0, 0);
+    let (mut left_width, mut right_width) = (Length::zero(), Length::zero());
+    loop {
+        let take_left = if overflow == TextOverflow::ElideStart {
+            is_rtl
+        } else {
+            // Keep the halves about equally wide, and start with the start of the line.
+            left_width < right_width || (left_width == right_width && !is_rtl)
+        };
+        let width = if take_left { widths.next() } else { widths.next_back() };
+        let Some(width) = width else { break };
+        if left_width + right_width + width > available_width {
+            break;
+        }
+        if take_left {
+            left += 1;
+            left_width = left_width + width;
+        } else {
+            right += 1;
+            right_width = right_width + width;
+        }
+    }
+    (left, right)
+}
+
 pub struct TextParagraphLayout<'a, Font: AbstractFont> {
     pub string: &'a str,
     pub layout: TextLayout<'a, Font>,
@@ -201,7 +240,7 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
         selection: Option<core::ops::Range<usize>>,
     ) -> Font::Length {
         let wrap = self.wrap != TextWrap::NoWrap;
-        let elide = self.overflow == TextOverflow::Elide;
+        let elide = self.overflow != TextOverflow::Clip;
         let elide_glyph = if elide {
             self.layout.font.glyph_for_char('…').filter(|glyph| glyph.glyph_id.is_some())
         } else {
@@ -261,13 +300,14 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
             let elide_last_line = elide
                 && line.glyph_range.end < glyphs.len()
                 && (y + line_height * two > self.max_height || reached_line_limit);
+            let elide_start_or_middle = elide_long_line && self.overflow != TextOverflow::Elide;
 
             // On a vertically truncated line the ellipsis is anchored right after the text by
             // ignoring trailing whitespace, so it reads "please…" rather than "please   …". The
             // line breaker already excludes trailing whitespace from `byte_range`, so the glyphs
             // past its end are exactly that whitespace to trim. This trimmed range is what gets
             // measured (for alignment) and drawn; other lines keep the full range.
-            let glyph_range = if elide_last_line {
+            let glyph_range = if elide_last_line || elide_start_or_middle {
                 let trailing_whitespace_glyphs = glyphs[line.glyph_range.clone()]
                     .iter()
                     .rev()
@@ -278,7 +318,17 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
                 line.glyph_range.clone()
             };
 
+            let kept_sides = elide_start_or_middle.then(|| {
+                self.cut_start_or_middle(glyphs, glyph_range.clone(), max_width_without_elision)
+            });
+
             let text_width = || {
+                if let Some((left, right)) = &kept_sides {
+                    return glyphs[left.clone()]
+                        .iter()
+                        .chain(&glyphs[right.clone()])
+                        .fold(elide_width, |width, glyph| width + glyph.advance);
+                }
                 if elide_long_line || elide_last_line {
                     let mut text_width = Font::Length::zero();
                     for glyph in &glyphs[glyph_range.clone()] {
@@ -302,7 +352,8 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
                 }
             };
 
-            let mut elide_glyph = elide_glyph.as_ref();
+            let ellipsis = elide_glyph.as_ref();
+            let mut elide_glyph = ellipsis;
 
             let selection = selection
                 .as_ref()
@@ -386,7 +437,30 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
                 output.into_iter().flatten()
             });
 
-            line_callback(&mut positioned_glyph_it, x, y, line, selection)?;
+            if let Some((left, right)) = kept_sides {
+                let ellipsis = ellipsis.map(|ellipsis| Glyph {
+                    text_byte_offset: glyphs
+                        .get(left.end)
+                        .map_or(line.byte_range.end, |glyph| glyph.text_byte_offset),
+                    ..ellipsis.clone()
+                });
+                let kept_glyphs = glyphs[left].iter().chain(&ellipsis).chain(&glyphs[right]);
+                let mut glyph_x = Font::Length::zero();
+                let mut kept_glyph_it = kept_glyphs.filter_map(|glyph| {
+                    let x = glyph_x;
+                    glyph_x += glyph.advance;
+                    glyph.glyph_id.map(|glyph_id| PositionedGlyph {
+                        x,
+                        y: Font::Length::zero(),
+                        advance: glyph.advance,
+                        glyph_id,
+                        text_byte_offset: glyph.text_byte_offset,
+                    })
+                });
+                line_callback(&mut kept_glyph_it, x, y, line, selection)?;
+            } else {
+                line_callback(&mut positioned_glyph_it, x, y, line, selection)?;
+            }
             y += line_height;
             line_index += 1;
 
@@ -408,6 +482,42 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
         }
 
         baseline_y
+    }
+
+    /// Cuts the line of `glyph_range`, which is too wide, for `overflow: elide-start` and
+    /// `overflow: elide-middle`. Returns the glyphs to keep at the left and at the right of the
+    /// ellipsis.
+    fn cut_start_or_middle(
+        &self,
+        glyphs: &[Glyph<Font::Length>],
+        glyph_range: core::ops::Range<usize>,
+        available_width: Font::Length,
+    ) -> (core::ops::Range<usize>, core::ops::Range<usize>) {
+        // The glyphs that the line can be cut before.
+        let mut edges = alloc::vec![glyph_range.start];
+        edges.extend((glyph_range.start + 1..glyph_range.end).filter(|&index| {
+            let previous_offset = glyphs[index - 1].text_byte_offset;
+            let offset = glyphs[index].text_byte_offset;
+            // The glyphs of a cluster share its offset. The glyphs of a right-to-left run are in
+            // visual order, so the offset of the character that follows in the text is the larger.
+            offset != previous_offset
+                && GraphemeCursor::new(offset.max(previous_offset), self.string.len(), true)
+                    .is_boundary(self.string, 0)
+                    .unwrap_or(true)
+        }));
+        edges.push(glyph_range.end);
+
+        let (left, right) = kept_clusters(
+            edges.windows(2).map(|edges| {
+                glyphs[edges[0]..edges[1]]
+                    .iter()
+                    .fold(Font::Length::zero(), |width, glyph| width + glyph.advance)
+            }),
+            available_width,
+            self.overflow,
+            false,
+        );
+        (glyph_range.start..edges[left], edges[edges.len() - 1 - right]..glyph_range.end)
     }
 
     /// How many lines of `line_height` fit within `self.max_height`, rounded down. A line
@@ -779,6 +889,115 @@ fn render_lines(paragraph: &TextParagraphLayout<'_, FixedTestFont>) -> Vec<std::
         None,
     );
     lines
+}
+
+#[cfg(test)]
+fn elided_paragraph(
+    string: &str,
+    max_width: f32,
+    max_height: f32,
+) -> TextParagraphLayout<'_, FixedTestFont> {
+    TextParagraphLayout {
+        string,
+        layout: TextLayout { font: &FixedTestFont, letter_spacing: None, line_height: None },
+        max_width,
+        max_height,
+        horizontal_alignment: TextHorizontalAlignment::Left,
+        vertical_alignment: TextVerticalAlignment::Top,
+        wrap: TextWrap::NoWrap,
+        overflow: TextOverflow::Elide,
+        single_line: false,
+        max_lines: None,
+    }
+}
+
+/// Returns the lines drawn with `elide`, `elide-start`, and `elide-middle`.
+#[cfg(test)]
+fn render_elided(
+    mut paragraph: TextParagraphLayout<'_, FixedTestFont>,
+) -> [Vec<std::string::String>; 3] {
+    [TextOverflow::Elide, TextOverflow::ElideStart, TextOverflow::ElideMiddle].map(|overflow| {
+        paragraph.overflow = overflow;
+        render_lines(&paragraph)
+    })
+}
+
+#[test]
+fn test_elide_start_and_middle() {
+    let render =
+        |text, width| render_elided(elided_paragraph(text, width, 10.)).map(|lines| lines.concat());
+    // The start gets one more letter than the end.
+    assert_eq!(render("0123456789", 60.), ["01234…", "…56789", "012…89"]);
+    assert_eq!(render("0123456789", 50.), ["0123…", "…6789", "01…89"]);
+    // Spaces at the end neither overflow nor count as the end of the text.
+    assert_eq!(render("0123456789", 100.), ["0123456789"; 3]);
+    assert_eq!(render("01234567   ", 80.), ["01234567 "; 3]);
+    assert_eq!(render("01234567   ", 50.), ["0123…", "…4567", "01…67"]);
+    // The ellipsis is drawn even if there's no room for it.
+    assert_eq!(render("0123456789", 20.), ["0…", "…9", "0…"]);
+    assert_eq!(render("0123456789", 10.), ["…"; 3]);
+    assert_eq!(render("0123456789", 5.), ["…"; 3]);
+}
+
+#[test]
+fn test_elide_start_and_middle_with_line_breaks() {
+    // Each line is cut on its own. The ellipsis for dropped lines goes to the end of the last
+    // visible line, unless that line has one because it's too wide.
+    let render = |height, max_lines| {
+        let paragraph = elided_paragraph("01234567\n01\n01234567", 50., height);
+        render_elided(TextParagraphLayout { max_lines, ..paragraph })
+    };
+    let all = [["0123…", "01", "0123…"], ["…4567", "01", "…4567"], ["01…67", "01", "01…67"]];
+    let two = [["0123…", "01…"], ["…4567", "01…"], ["01…67", "01…"]];
+    assert_eq!(render(30., None), all);
+    assert_eq!(render(20., None), two);
+    assert_eq!(render(30., Some(2)), two);
+    assert_eq!(render(10., None), [["0123…"], ["…4567"], ["01…67"]]);
+}
+
+#[test]
+fn test_elide_start_and_middle_of_wrapped_text() {
+    // The missing text is below the last visible line, so every mode cuts that line at its end.
+    let render = |width, height| {
+        let paragraph = elided_paragraph("one two six", width, height);
+        render_elided(TextParagraphLayout { wrap: TextWrap::WordWrap, ..paragraph })
+    };
+    assert_eq!(render(40., 30.), [["one ", "two ", "six"]; 3]);
+    assert_eq!(render(40., 20.), [["one ", "two…"]; 3]);
+    assert_eq!(render(30., 20.), [["one ", "tw…"]; 3]);
+}
+
+#[test]
+fn test_elide_start_and_middle_keep_graphemes_and_align() {
+    // Each letter has two combining marks, which this font draws next to it.
+    // Two clusters and the ellipsis take 70 of the 90 pixels.
+    let text = "a\u{301}\u{301}b\u{301}\u{301}c\u{301}\u{301}d\u{301}\u{301}";
+    for (horizontal_alignment, start) in [
+        (TextHorizontalAlignment::Left, 0.),
+        (TextHorizontalAlignment::Center, 10.),
+        (TextHorizontalAlignment::Right, 20.),
+    ] {
+        for (overflow, expected) in [
+            (TextOverflow::ElideStart, "…c\u{301}\u{301}d\u{301}\u{301}"),
+            (TextOverflow::ElideMiddle, "a\u{301}\u{301}…d\u{301}\u{301}"),
+        ] {
+            let paragraph = TextParagraphLayout {
+                horizontal_alignment,
+                overflow,
+                ..elided_paragraph(text, 90., 10.)
+            };
+            assert_eq!(render_lines(&paragraph), [expected]);
+            let mut positions = Vec::new();
+            paragraph.layout_lines(
+                &mut |glyphs, line_x, _, _, _| {
+                    positions.extend(glyphs.map(|glyph| line_x + glyph.x));
+                    core::ops::ControlFlow::Continue(())
+                },
+                None,
+            );
+            assert_eq!(positions, [0f32, 10., 20., 30., 40., 50., 60.].map(|x| start + x));
+        }
+    }
 }
 
 #[test]

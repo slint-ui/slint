@@ -1,0 +1,67 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// A Text that can be elided shrinks down to the width of the ellipsis, wherever that goes.
+// Its preferred width is the one of the whole text.
+// Every glyph of the fixed test font is 10px wide.
+
+component Label inherits Text {
+    text: "Hello World";
+    font-family: "FixedTestFont";
+    font-size: 10px;
+}
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 200px;
+
+    clipped := Label { overflow: clip; }
+    elided := Label { overflow: elide; }
+    elided-start := Label { overflow: elide-start; }
+    elided-middle := Label { overflow: elide-middle; }
+    wrapped := Label { overflow: elide-middle; wrap: word-wrap; }
+    empty := Label { overflow: elide-start; text: ""; }
+
+    HorizontalLayout {
+        width: 50px;
+        start-label := Label { overflow: elide-start; }
+        middle-label := Label { overflow: elide-middle; }
+    }
+
+    out property <bool> min-ok: clipped.min-width == 110px
+        && elided.min-width == 10px
+        && elided-start.min-width == 10px
+        && elided-middle.min-width == 10px
+        && wrapped.min-width == 10px
+        && empty.min-width == 0px;
+    out property <bool> preferred-ok: elided.preferred-width == 110px
+        && elided-start.preferred-width == 110px
+        && elided-middle.preferred-width == 110px;
+    out property <bool> squeezed-ok: start-label.width == 25px && middle-label.width == 25px;
+    out property <bool> test: min-ok && preferred-ok && squeezed-ok;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_min_ok());
+assert!(instance.get_preferred_ok());
+assert!(instance.get_squeezed_ok());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_min_ok());
+assert(instance.get_preferred_ok());
+assert(instance.get_squeezed_ok());
+```
+
+```js
+let instance = new slint.TestCase({});
+assert(instance.min_ok);
+assert(instance.preferred_ok);
+assert(instance.squeezed_ok);
+```
+
+*/

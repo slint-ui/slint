@@ -4,6 +4,7 @@
 mod common;
 
 use i_slint_core::input::{InternalKeyEvent, KeyEventType};
+use i_slint_core::items::TextOverflow;
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, SoftwareRenderer, TargetPixel,
 };
@@ -461,10 +462,10 @@ fn overflow_change_does_not_reshape() {
     slint::slint! {
         #[edition = "1.20"]
         export component TestComponent inherits Window {
-            in property <bool> use-elide: false;
+            in property <TextOverflow> overflow: clip;
             Text {
                 text: "Hello World";
-                overflow: use-elide ? TextOverflow.elide : TextOverflow.clip;
+                overflow: root.overflow;
             }
         }
     }
@@ -477,14 +478,15 @@ fn overflow_change_does_not_reshape() {
         render_and_get_miss_count(renderer);
     });
 
-    // Change overflow to elide
-    ui.set_use_elide(true);
+    for overflow in [TextOverflow::Elide, TextOverflow::ElideStart, TextOverflow::ElideMiddle] {
+        ui.set_overflow(overflow);
 
-    let mut miss_count = 0u64;
-    assert!(window.draw_if_needed(|renderer| {
-        miss_count = render_and_get_miss_count(renderer);
-    }));
-    assert_eq!(miss_count, 0, "Overflow change should not cause reshaping");
+        let mut miss_count = 0u64;
+        assert!(window.draw_if_needed(|renderer| {
+            miss_count = render_and_get_miss_count(renderer);
+        }));
+        assert_eq!(miss_count, 0, "Overflow change should not cause reshaping");
+    }
 }
 
 #[test]

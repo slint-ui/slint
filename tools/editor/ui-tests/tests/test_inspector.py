@@ -1326,7 +1326,7 @@ def test_each_text_wrap_writes_exact_source(
         element(window, "Inspector text", role=slint_testing.AccessibleRole.Text)
 
 
-@pytest.mark.parametrize("overflow", ("clip", "elide"))
+@pytest.mark.parametrize("overflow", ("clip", "elide", "elide-start", "elide-middle"))
 def test_each_text_overflow_writes_exact_source(
     editor_binary: Path,
     editor_environment: dict[str, str],

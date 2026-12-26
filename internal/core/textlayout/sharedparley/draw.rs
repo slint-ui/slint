@@ -322,7 +322,7 @@ impl TextParagraph {
                                 default_stroke_brush,
                                 origin,
                                 glyph_x_range,
-                                &mut elision.glyphs(&glyph_run).filter(&mut is_printable),
+                                &mut elision.glyphs(this_run, &glyph_run, &mut is_printable),
                                 selection.map(|selection| &selection.foreground),
                                 line_spans.unwrap_or_default(),
                             );

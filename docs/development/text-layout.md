@@ -81,7 +81,9 @@ It calls Parley's line-breaking and alignment APIs, then computes paragraph posi
 | `TextWrap::CharWrap` | Uses Parley's break-all policy |
 | `max-lines` | Limits visible lines across paragraphs |
 | `TextOverflow::Clip` | Clips drawing to the item's bounds |
-| `TextOverflow::Elide` | Adds an ellipsis when text is truncated |
+| `TextOverflow::Elide` | Replaces the end of truncated text with an ellipsis |
+| `TextOverflow::ElideStart` | Replaces the start of a line that's too wide with an ellipsis |
+| `TextOverflow::ElideMiddle` | Replaces the middle of a line that's too wide with an ellipsis |
 | Horizontal/vertical alignment | Positions lines and the paragraph block within the available size |
 
 Layout uses physical pixels internally.
@@ -91,6 +93,22 @@ The line-height factor scales the requested font's natural line-height ratio.
 The builder passes this to Parley as a font-size-relative line height, so styled font sizes scale with it.
 Fallback fonts don't independently enlarge the requested line box.
 Glyph bounds can still affect measured height when line spacing is compressed.
+
+### Elision
+
+Elision cuts lines that are already shaped and broken; the kept glyphs aren't shaped again.
+`Layout::line_elision` in `sharedparley/layout.rs` decides where to cut, and `draw.rs` skips the cut glyphs.
+
+- `elide` cuts the line at its end.
+- `elide-start` and `elide-middle` keep whole grapheme clusters, which `kept_clusters` in `internal/core/textlayout.rs` selects.
+  `elide-middle` fills both sides evenly.
+  The kept parts move together around the ellipsis, and the horizontal alignment places the result.
+  Spaces at the end of the line don't count, while `elide` counts them as text when wrapping is off.
+- The paragraph direction decides which side is the start.
+  A line of mixed directions is cut in visual order.
+- The last visible line also gets an ellipsis when the height or `max-lines` drops lines below it.
+  If that line fits the width, the ellipsis goes to its end in every mode, so wrapped text is always cut at its end.
+- When not even the ellipsis fits, it's drawn alone.
 
 ### Drawing and Geometry Queries
 
@@ -212,6 +230,7 @@ The software renderer converts `line-height-factor` to an absolute height before
 It tracks trailing whitespace separately so alignment can exclude it.
 
 `TextParagraphLayout` adds the string, bounds, alignment, wrapping, overflow, and line limits.
+It elides like the Parley path, but doesn't know the paragraph direction, so the start is always the left side.
 Its `layout_lines()` callback receives positioned glyphs and selection ranges for each line.
 `cursor_pos_for_byte_offset()` and `byte_offset_for_position()` provide cursor geometry for this path.
 
