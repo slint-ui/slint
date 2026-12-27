@@ -389,6 +389,53 @@ pub fn spawn_local<F: core::future::Future + 'static>(
         .map_err(|_| EventLoopError::NoEventLoopProvider)?
 }
 
+/// Sets the callback that receives each file macOS asks the application to open,
+/// such as when the user double-clicks it in Finder or picks "Open With".
+/// A new call replaces the previous callback.
+///
+/// This function only exists on macOS.
+/// Other platforms pass these files on the command line.
+///
+/// Call it on the main thread before running the event loop,
+/// or you'll miss the file that launched the application.
+/// It creates the default platform backend if none is set yet.
+///
+/// macOS only delivers files whose type the application bundle declares
+/// in `CFBundleDocumentTypes` of its `Info.plist`.
+///
+/// The callback lives until the thread exits, so hold components through a [`Weak`] handle.
+///
+/// It works by adding `application:openURLs:` to the application delegate the backend installed,
+/// and fails if the delegate already responds to that message.
+/// AppKit then sends every URL the application opens to this method.
+/// URLs other than `file:` URLs are ignored,
+/// and AppKit stops calling `application:openFile:` and `application:openFiles:`.
+///
+/// # Example
+///
+/// ```no_run
+/// # #[cfg(target_os = "macos")]
+/// slint::set_open_file_handler(|path| {
+///     println!("Opening {}", path.display());
+/// })
+/// .unwrap();
+/// ```
+#[cfg(all(feature = "std", any(doc, target_os = "macos")))]
+pub fn set_open_file_handler(
+    handler: impl Fn(std::path::PathBuf) + 'static,
+) -> Result<(), PlatformError> {
+    #[cfg(target_os = "macos")]
+    i_slint_core::open_files::main_thread()?;
+    i_slint_backend_selector::with_global_context(|_| {})?;
+    #[cfg(target_os = "macos")]
+    return i_slint_core::open_files::set_open_file_handler(handler);
+    #[cfg(not(target_os = "macos"))]
+    {
+        drop(handler);
+        unreachable!("only documented on this platform")
+    }
+}
+
 #[i_slint_core_macros::slint_doc]
 /// Include the code generated with the slint-build crate from the build script. After calling `slint_build::compile`
 /// in your `build.rs` build script, the use of this macro includes the generated Rust code and makes the exported types
