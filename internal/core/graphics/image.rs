@@ -1398,7 +1398,7 @@ fn test_svg_linked_images() {
     #[cfg(unix)]
     assert!(!from_data("/dev/zero"));
     assert!(from_data(
-        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8'/%3E%3C/svg%3E"
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8'/%3E%3C/svg%3E" // cspell:disable-line
     ));
 }
 
