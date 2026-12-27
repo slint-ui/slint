@@ -13,6 +13,24 @@ export component TestCase inherits Window {
         width: 10 * self.height; // Test that there is no height for width dependency (loop)
     }
 
+    out property <bool> row-clicked;
+    TouchArea {
+        y: edit2.y;
+        height: edit2.height;
+        clicked => { root.row-clicked = true; }
+    }
+
+    edit2 := LineEdit {
+        x: 0px;
+        y: 100px;
+        width: 180px;
+        text: "a👋b";
+        enabled: root.enabled;
+        read-only: root.read-only;
+    }
+    out property <string> second-text: edit2.text;
+    out property <bool> second-focused: edit2.has-focus;
+
     in-out property <string> text <=> edit1.text;
     in-out property <bool> read-only <=> edit1.read-only;
     in-out property <bool> enabled <=> edit1.enabled;
@@ -181,6 +199,63 @@ instance.invoke_cut();
 assert_eq!(instance.get_text(), "");
 instance.set_read_only(false);
 
+```
+
+```rust press_in_lineedit_padding
+use slint::{LogicalPosition, platform::{PointerEventButton, WindowEvent}};
+
+let instance = TestCase::new().unwrap();
+// Stay inside the padding even with the smaller margins of the native Qt style.
+let position = LogicalPosition::new(1., 115.);
+let button = PointerEventButton::Left;
+instance.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+assert!(instance.get_second_focused());
+instance.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+assert!(!instance.get_row_clicked());
+slint_testing::send_keyboard_string_sequence(&instance, "L");
+assert_eq!(instance.get_second_text(), "La👋b");
+
+slint_testing::send_mouse_click(&instance, 179., 115.);
+assert!(!instance.get_row_clicked());
+slint_testing::send_keyboard_string_sequence(&instance, "R");
+assert_eq!(instance.get_second_text(), "La👋bR");
+
+slint_testing::send_mouse_click(&instance, 25., 15.);
+instance.set_read_only(true);
+slint_testing::send_mouse_click(&instance, 1., 115.);
+assert!(instance.get_second_focused());
+slint_testing::send_keyboard_string_sequence(&instance, "X");
+assert_eq!(instance.get_second_text(), "La👋bR");
+assert!(!instance.get_row_clicked());
+
+instance.set_read_only(false);
+if let Some(icon) = slint_testing::ElementHandle::find_by_element_type_name(&instance, "LineEditClearIcon").next() {
+    icon.mock_single_click(PointerEventButton::Left);
+    assert_eq!(instance.get_second_text(), "");
+}
+
+slint_testing::send_mouse_click(&instance, 25., 15.);
+instance.set_enabled(false);
+slint_testing::send_mouse_click(&instance, 1., 115.);
+assert!(!instance.get_second_focused());
+
+```
+
+```rust padding_during_composition
+use i_slint_core::input::{InternalKeyEvent, KeyEventType};
+use slint::platform::WindowEvent;
+
+let instance = TestCase::new().unwrap();
+slint_testing::send_mouse_click(&instance, 179., 115.);
+let mut event = InternalKeyEvent::default();
+event.event_type = KeyEventType::UpdateComposition;
+event.preedit_text = "東京".into();
+instance.window().dispatch_event(WindowEvent::internal(event));
+
+// A padding press must not move the pending composition to the other end.
+slint_testing::send_mouse_click(&instance, 1., 115.);
+slint_testing::send_mouse_click(&instance, 25., 15.);
+assert_eq!(instance.get_second_text(), "a👋b東京");
 ```
 
 */

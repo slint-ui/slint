@@ -29,6 +29,12 @@ export component LineEdit {
         height: 100%;
     }
 
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        pointer-event(event) => { inner.padding-pressed(event, self.mouse-x > self.width / 2); }
+    }
+
     layout := HorizontalLayout {
         padding-left: native.native-padding-left;
         padding-right: native.native-padding-right;

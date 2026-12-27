@@ -42,6 +42,24 @@ export component LineEditBase inherits Rectangle {
     callback key-pressed(event: KeyEvent) -> EventResult;
     callback key-released(event: KeyEvent) -> EventResult;
 
+    public function padding-pressed(event: PointerEvent, at-end: bool) {
+        if event.kind != PointerEventKind.down || event.button != PointerEventButton.left {
+            return;
+        }
+        text-input.focus();
+        // Moving the caret would also move an unfinished IME composition.
+        if !text-input.preedit-text.is-empty {
+            return;
+        }
+        if at-end {
+            // Collapsing the selection at the end works for any UTF-8 byte length.
+            text-input.select-all();
+            text-input.clear-selection();
+        } else {
+            text-input.set-selection-offsets(0, 0);
+        }
+    }
+
     public function set-selection-offsets(anchor: int, focus: int) {
         text-input.set-selection-offsets(anchor, focus);
     }
