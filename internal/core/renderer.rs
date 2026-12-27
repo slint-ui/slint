@@ -309,9 +309,11 @@ pub trait RendererSealed {
     /// This function can be used to register a custom TrueType font with Slint,
     /// for use with the `font-family` property. The provided slice must be a valid TrueType
     /// font.
+    /// `writing_systems` lists the writing systems of each font in the file, by face index.
     fn register_font_from_memory(
         &self,
         _data: &'static [u8],
+        _writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
     ) -> Result<(), Box<dyn std::error::Error>> {
         Err("This renderer does not support registering custom fonts.".into())
     }
@@ -321,13 +323,16 @@ pub trait RendererSealed {
     /// for use with the `font-family` property. The provided slice must be a valid TrueType
     /// font.
     ///
+    /// `writing_systems` lists the writing systems of each font in the file, by face index.
+    ///
     /// The default implementation registers the font with the shared fontique collection.
     fn register_font_from_memory(
         &self,
         data: &'static [u8],
+        writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
-        ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.font_context().borrow_mut().register_static_font(data, writing_systems);
         ctx.mark_fonts_dirty();
         Ok(())
     }
@@ -336,9 +341,11 @@ pub trait RendererSealed {
     /// This function can be used to register a custom TrueType font with Slint,
     /// for use with the `font-family` property. The provided path must refer to a valid TrueType
     /// font.
+    /// `writing_systems` lists the writing systems of each font in the file, by face index.
     fn register_font_from_path(
         &self,
         _path: &std::path::Path,
+        _writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
     ) -> Result<(), Box<dyn std::error::Error>> {
         Err("This renderer does not support registering custom fonts.".into())
     }
@@ -348,15 +355,18 @@ pub trait RendererSealed {
     /// for use with the `font-family` property. The provided path must refer to a valid TrueType
     /// font.
     ///
+    /// `writing_systems` lists the writing systems of each font in the file, by face index.
+    ///
     /// The default implementation registers the font with the shared fontique collection.
     fn register_font_from_path(
         &self,
         path: &std::path::Path,
+        writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
     ) -> Result<(), Box<dyn std::error::Error>> {
         let requested_path = path.canonicalize().unwrap_or_else(|_| path.into());
         let contents = std::fs::read(requested_path)?;
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
-        ctx.font_context().borrow_mut().register_fonts(contents.into());
+        ctx.font_context().borrow_mut().register_fonts(contents.into(), writing_systems);
         ctx.mark_fonts_dirty();
         Ok(())
     }

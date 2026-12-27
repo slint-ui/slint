@@ -260,6 +260,10 @@ pub struct CompilerConfiguration {
     /// C++ namespace
     pub cpp_namespace: Option<String>,
 
+    /// Pass the writing systems of custom fonts to the font registration in the generated code,
+    /// so that the application doesn't detect them at run time.
+    pub register_font_writing_systems: bool,
+
     /// When true, fail the build when a binding loop is detected with a window layout property
     /// (otherwise this is a compatibility warning)
     pub error_on_binding_loop_with_window_layout: bool,
@@ -380,6 +384,14 @@ impl CompilerConfiguration {
 
         let debug_info = std::env::var_os("SLINT_EMIT_DEBUG_INFO").is_some();
 
+        let register_font_writing_systems = match output_format {
+            #[cfg(feature = "rust")]
+            OutputFormat::Rust => true,
+            #[cfg(feature = "cpp")]
+            OutputFormat::Cpp(_) => true,
+            _ => false,
+        };
+
         #[cfg(feature = "slint-sc")]
         let slint_sc = matches!(output_format, OutputFormat::SlintSc);
 
@@ -416,6 +428,7 @@ impl CompilerConfiguration {
             default_translation_context: DefaultTranslationContext::ComponentName,
             no_native_menu: false,
             cpp_namespace,
+            register_font_writing_systems,
             error_on_binding_loop_with_window_layout: false,
             debug_info,
             coverage: false,

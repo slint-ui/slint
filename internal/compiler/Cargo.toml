@@ -26,6 +26,7 @@ default = ["std"]
 # a compilation unit deserialized with `llr::serialize`.
 std = [
   "i-slint-common/color-parsing",
+  "i-slint-common/font-coverage",
   "i-slint-common/markdown",
   "dep:num_enum",
   "dep:icu_normalizer",

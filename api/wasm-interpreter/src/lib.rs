@@ -316,6 +316,8 @@ pub struct WrappedCompiledComp(slint_interpreter::ComponentDefinition);
 /// The families it declares become available to the components compiled afterwards,
 /// under the names the font itself carries,
 /// so a page that registers JetBrains Mono can then use `font-family: "JetBrains Mono"`.
+/// The font is also a fallback for the writing systems it supports,
+/// so a page that registers a Japanese font can show Japanese text with any `font-family`.
 ///
 /// The browser build has no system fonts to query,
 /// so this is the only way to draw a component in a font of the host page's choosing.
@@ -335,7 +337,7 @@ pub fn register_font_from_memory(data: Vec<u8>) -> Result<(), JsValue> {
     let blob = fontique::Blob::new(std::sync::Arc::new(data));
 
     let registered = i_slint_core::with_existing_context(|ctx| {
-        let registered = ctx.font_context().borrow_mut().register_fonts(blob);
+        let registered = ctx.font_context().borrow_mut().detect_and_register_fonts(blob);
         ctx.mark_fonts_dirty();
         registered
     })?;

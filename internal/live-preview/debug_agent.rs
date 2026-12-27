@@ -111,7 +111,7 @@ impl DebugAgent {
                 // Wrap the already-Arc-backed bytes in a Blob without copying.
                 let blob = fontique::Blob::new(Arc::new(contents));
                 i_slint_backend_selector::with_global_context(|context| {
-                    context.font_context().borrow_mut().register_fonts(blob);
+                    context.font_context().borrow_mut().detect_and_register_fonts(blob);
                 })
                 .ok();
                 tracing::debug!("Registered font {url} ({len} bytes)");

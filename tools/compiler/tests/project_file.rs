@@ -138,7 +138,7 @@ fn fonts_from_the_project_file_are_registered() {
     assert!(
         generated
             .lines()
-            .any(|line| line.contains("register_font_from_path(") && line.contains("Font.ttf\")")),
+            .any(|line| line.contains("register_font_from_path(") && line.contains("Font.ttf\"")),
         "{generated}"
     );
 }

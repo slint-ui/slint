@@ -3549,6 +3549,7 @@ mod tests {
         fn register_font_from_memory(
             &self,
             _data: &'static [u8],
+            _writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
         ) -> Result<(), std::prelude::v1::Box<dyn std::error::Error>> {
             unimplemented!("Not required in this test");
         }
@@ -3556,6 +3557,7 @@ mod tests {
         fn register_font_from_path(
             &self,
             _path: &std::path::Path,
+            _writing_systems: &[&[i_slint_common::font_coverage::WritingSystem]],
         ) -> Result<(), std::prelude::v1::Box<dyn std::error::Error>> {
             unimplemented!("Not required in this test");
         }

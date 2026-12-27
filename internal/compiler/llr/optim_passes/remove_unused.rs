@@ -622,7 +622,7 @@ mod visitor {
                 arguments,
                 ..
             } => {
-                if let [Expression::NumberLiteral(resource_id)] = arguments.as_mut_slice() {
+                if let [Expression::NumberLiteral(resource_id), ..] = arguments.as_mut_slice() {
                     let mut idx = EmbeddedResourcesIdx(*resource_id as usize);
                     visitor.visit_embedded_resource_idx(&mut idx);
                     *resource_id = idx.0 as f64;
@@ -924,7 +924,7 @@ export component App inherits Window { Holder { } }
                     arguments,
                     ..
                 } = expr
-                    && let [crate::llr::Expression::NumberLiteral(id)] = arguments.as_slice()
+                    && let [crate::llr::Expression::NumberLiteral(id), ..] = arguments.as_slice()
                 {
                     font_ids.push(*id as usize);
                 }

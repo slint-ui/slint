@@ -329,11 +329,14 @@ public:
 
     /// Registers a font by the specified path. The path must refer to an existing
     /// TrueType font.
+    /// `writing_systems` lists the writing systems the fonts support.
     /// \returns an empty optional on success, otherwise an error string
-    inline std::optional<SharedString> register_font_from_path(const SharedString &path)
+    inline std::optional<SharedString> register_font_from_path(const SharedString &path,
+                                                               const SharedString &writing_systems)
     {
         SharedString maybe_err;
-        cbindgen_private::slint_register_font_from_path(&inner, &path, &maybe_err);
+        cbindgen_private::slint_register_font_from_path(&inner, &path, &writing_systems,
+                                                        &maybe_err);
         if (!maybe_err.empty()) {
             return maybe_err;
         } else {
@@ -342,11 +345,14 @@ public:
     }
 
     /// Registers a font by the data. The data must be valid TrueType font data.
+    /// `writing_systems` lists the writing systems the fonts support.
     /// \returns an empty optional on success, otherwise an error string
-    inline std::optional<SharedString> register_font_from_data(const uint8_t *data, std::size_t len)
+    inline std::optional<SharedString> register_font_from_data(const uint8_t *data, std::size_t len,
+                                                               const SharedString &writing_systems)
     {
         SharedString maybe_err;
-        cbindgen_private::slint_register_font_from_data(&inner, make_slice(data, len), &maybe_err);
+        cbindgen_private::slint_register_font_from_data(&inner, make_slice(data, len),
+                                                        &writing_systems, &maybe_err);
         if (!maybe_err.empty()) {
             return maybe_err;
         } else {

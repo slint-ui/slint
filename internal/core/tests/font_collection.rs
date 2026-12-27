@@ -130,7 +130,7 @@ fn fonts_registered_in_bind_context_stay_registered() {
         let _prefetch = i_slint_core::font_collection::prefetch();
         i_slint_core::platform::set_platform(Box::new(TestPlatform {
             on_bind: Some(|context| {
-                context.font_context().borrow_mut().register_static_font(REGISTERED_FONT);
+                context.font_context().borrow_mut().register_static_font(REGISTERED_FONT, &[]);
             }),
         }))
         .unwrap();

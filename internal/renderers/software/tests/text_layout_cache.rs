@@ -108,7 +108,7 @@ fn font_registration_reshapes_cached_text() {
 
     static FONT: &[u8] = include_bytes!("../../../common/sharedfontique/Inter-VariableFont.ttf");
     let ctx = i_slint_core::window::WindowInner::from_pub(ui.window()).context();
-    ctx.font_context().borrow_mut().register_static_font(FONT);
+    ctx.font_context().borrow_mut().register_static_font(FONT, &[]);
     ctx.mark_fonts_dirty();
 
     ui.set_fresh_text("Hello World".into());

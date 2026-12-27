@@ -64,6 +64,7 @@ blogicb
 boing
 boolprop
 bootsel
+Bopomofo
 boxlayout
 BRDA
 briefcasex
@@ -95,6 +96,7 @@ CLIB
 clippy
 clru
 cmakelists
+cmap
 cmark
 cmath
 cmdline
@@ -284,6 +286,7 @@ grcov
 Grimme
 Grotesk
 gstreamer
+GSUB
 GWLP
 Hani
 hdmipi
@@ -683,6 +686,8 @@ subelement
 subfolders
 submod
 subprinters
+subtable
+subtags
 surfman
 svgz
 Swapchain
@@ -758,6 +763,8 @@ usecases
 userconfig
 usize
 usvg
+varint
+varints
 vbus
 vecmodel
 vello

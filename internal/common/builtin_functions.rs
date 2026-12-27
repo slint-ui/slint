@@ -234,8 +234,8 @@ macro_rules! for_each_builtin_function {
             ItemAbsolutePosition: pure fn item_absolute_position(element: ItemRc => ElementReference) -> LogicalPosition {
                 logical_position_to_api(element.map_to_window(element.geometry().origin))
             }
-            RegisterCustomFontByPath: impure fn(path: SharedString) -> ()
-            RegisterCustomFontByMemory: impure fn(resource: i32) -> ()
+            RegisterCustomFontByPath: impure fn(path: SharedString, writing_systems: SharedString) -> ()
+            RegisterCustomFontByMemory: impure fn(resource: i32, writing_systems: SharedString) -> ()
             RegisterBitmapFont: impure fn(resource: i32) -> ()
             Translate: pure fn(original: SharedString, context: SharedString, domain: SharedString, arguments: [SharedString]) -> SharedString
             UpdateTimers: impure fn() -> ()
