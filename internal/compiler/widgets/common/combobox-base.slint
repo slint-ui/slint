@@ -64,7 +64,7 @@ export component ComboBoxBase {
             root.current-index = root.current-index.clamp(0, root.model.length - 1);
         }
         // Update the current value immediately, instead of in the next event loop
-        // via the changed handler of current-index
+        // via the changed handler of current-row-value
         root.update-current-value();
     }
 
@@ -78,10 +78,6 @@ export component ComboBoxBase {
 
     changed model => {
         root.reset-current();
-    }
-
-    changed current-index => {
-        root.update-current-value();
     }
 
     // The writes to `current-value` remove its default binding, so follow the current row here:
@@ -120,7 +116,7 @@ export component ComboBoxBase {
             }
             root.current-index = found-index;
             // Update the current value immediately, instead of in the next event loop
-            // via the changed handler of current-index.
+            // via the changed handler of current-row-value.
             root.update-current-value();
         }
     }
