@@ -173,6 +173,7 @@ fn is_text_input_role(role: Role) -> bool {
             | Role::MultilineTextInput
             | Role::PasswordInput
             | Role::SearchInput
+            | Role::EmailInput
             | Role::NumberInput
     )
 }
@@ -746,6 +747,7 @@ impl AccessKitTree {
                                     | crate::items::InputType::Number => Role::NumberInput,
                                     crate::items::InputType::Password => Role::PasswordInput,
                                     crate::items::InputType::Search => Role::SearchInput,
+                                    crate::items::InputType::Email => Role::EmailInput,
                                     crate::items::InputType::Text => Role::TextInput,
                                 }
                             }
@@ -854,6 +856,7 @@ impl AccessKitTree {
                 | Role::NumberInput
                 | Role::PasswordInput
                 | Role::SearchInput
+                | Role::EmailInput
                 | Role::RadioButton
                 | Role::Slider
                 | Role::SpinButton
