@@ -3,6 +3,7 @@
 
 use super::*;
 use i_slint_compiler::parser::{SyntaxKind, SyntaxToken};
+use i_slint_core::animations::Instant;
 
 pub(super) struct Session {
     pub(super) target: ElementSelection,
@@ -26,6 +27,18 @@ struct Target {
 
 pub(super) fn setup(editor: &ui::EditorUi) {
     let global = editor.global::<ui::InlineTextEdit>();
+    let context = i_slint_core::window::WindowInner::from_pub(editor.window()).context().clone();
+    let first_press = Rc::new(std::cell::Cell::new(None));
+    global.on_record_first_press({
+        let context = context.clone();
+        let first_press = first_press.clone();
+        move || first_press.set(Some(Instant::now(&context)))
+    });
+    global.on_within_click_interval(move || {
+        first_press.take().is_some_and(|start| {
+            Instant::now(&context) - start < context.platform().click_interval()
+        })
+    });
     global.on_begin(begin);
     global.on_commit(commit);
 }

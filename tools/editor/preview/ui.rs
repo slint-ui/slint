@@ -3567,6 +3567,96 @@ mod tests {
     }
 
     #[test]
+    fn unselected_text_uses_platform_double_click_interval() {
+        use i_slint_backend_testing::{TestingBackend, TestingBackendOptions, mock_elapsed_time};
+        use slint::platform::{Platform, PlatformError, WindowAdapter};
+        use std::{rc::Rc, time::Duration};
+
+        struct SlowDoubleClick(TestingBackend);
+
+        impl Platform for SlowDoubleClick {
+            fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+                self.0.create_window_adapter()
+            }
+
+            fn duration_since_start(&self) -> Duration {
+                self.0.duration_since_start()
+            }
+
+            fn click_interval(&self) -> Duration {
+                Duration::from_micros(750_500)
+            }
+        }
+
+        let backend =
+            TestingBackend::new(TestingBackendOptions { mock_time: true, ..Default::default() });
+        slint::platform::set_platform(Box::new(SlowDoubleClick(backend))).unwrap();
+
+        for (delay, expected) in [(750, true), (751, false)] {
+            let editor = super::create_ui().unwrap();
+            super::super::inline_text_edit::setup(&editor);
+            editor
+                .global::<super::Diagnostics>()
+                .set_preview_availability(super::PreviewAvailability::Current);
+            let api = editor.global::<super::Api>();
+            let geometry = Rc::new(VecModel::from(vec![super::SelectionRectangle {
+                x: 40.,
+                y: 40.,
+                width: 180.,
+                height: 30.,
+                describes_element: true,
+                ..Default::default()
+            }]));
+            let text = super::HoveredElement {
+                valid: true,
+                type_name: "Text".into(),
+                source_uri: "file:///test.slint".into(),
+                geometry: geometry.clone().into(),
+                ..Default::default()
+            };
+            api.on_highlight_positions(move |uri, _| {
+                if uri.is_empty() { Default::default() } else { geometry.clone().into() }
+            });
+            let hover = editor.global::<super::Hover>();
+            hover.set_element(text.clone());
+            hover.on_element_at(move |_, _, _| text.clone());
+            editor
+                .global::<super::InlineTextEdit>()
+                .on_begin(|| super::InlineTextEditStart { success: true, ..Default::default() });
+            editor.show().unwrap();
+            let target = find_element(&editor, "Hovered Text");
+            let pos = target.absolute_position();
+            let size = target.size();
+            let position = LogicalPosition::new(pos.x + size.width / 2., pos.y + size.height / 2.);
+            let button = PointerEventButton::Left;
+            let click = |hold| {
+                editor.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+                mock_elapsed_time(hold);
+                editor.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+            };
+            editor.window().dispatch_event(WindowEvent::PointerMoved { position });
+            click(20);
+            hover.on_element_at(|_, _, _| Default::default());
+            hover.set_element(Default::default());
+            api.set_current_element(super::ElementInformation {
+                type_name: "Text".into(),
+                source_uri: "file:///test.slint".into(),
+                ..Default::default()
+            });
+            api.set_selection(super::Selection { highlight_index: 0, ..Default::default() });
+            mock_elapsed_time(delay - 20);
+            click(80);
+            let editing = i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                &editor,
+                "Inline text editor",
+            )
+            .next()
+            .is_some();
+            assert_eq!(editing, expected, "delay {delay}ms");
+        }
+    }
+
+    #[test]
     fn inline_text_preserves_input_before_the_first_timer_tick() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::create_ui().unwrap();
