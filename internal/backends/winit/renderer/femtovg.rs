@@ -3,7 +3,7 @@
 
 // cSpell: ignore glcontext glprobe webglcontextlost webglcontextrestored
 use std::rc::Rc;
-#[cfg(supports_opengl)]
+#[cfg(any(supports_opengl, feature = "renderer-femtovg-wgpu"))]
 use std::rc::Weak;
 use std::sync::Arc;
 
@@ -216,6 +216,16 @@ fn wgpu_backends_to_avoid() -> i_slint_core::graphics::wgpu_31::wgpu::Backends {
 pub struct WGPUFemtoVGRenderer {
     renderer: FemtoVGRenderer<i_slint_renderer_femtovg::wgpu::WGPUBackend>,
     requested_graphics_api: Option<RequestedGraphicsAPI>,
+    /// The window and adapter of the last `resume`, to set wgpu up again after a device loss.
+    surface_window: std::cell::RefCell<
+        Option<(
+            Arc<dyn winit::window::Window>,
+            Weak<crate::winitwindowadapter::WinitWindowAdapter>,
+        )>,
+    >,
+    transparent: std::cell::Cell<bool>,
+    /// Set when the current device is lost. Each device gets its own flag.
+    device_lost: std::cell::RefCell<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 #[cfg(feature = "renderer-femtovg-wgpu")]
@@ -233,7 +243,64 @@ impl WGPUFemtoVGRenderer {
             renderer: FemtoVGRenderer::<i_slint_renderer_femtovg::wgpu::WGPUBackend>::new_suspended(
             ),
             requested_graphics_api: shared_backend_data.requested_graphics_api.clone(),
+            surface_window: Default::default(),
+            transparent: Default::default(),
+            device_lost: Default::default(),
         }))
+    }
+
+    /// Creates the wgpu instance, adapter, device, and surface for `winit_window`,
+    /// asynchronously on wasm.
+    fn init_wgpu(
+        &self,
+        winit_window: Arc<dyn winit::window::Window>,
+        window_adapter_weak: Weak<crate::winitwindowadapter::WinitWindowAdapter>,
+    ) -> Result<(), PlatformError> {
+        let context = {
+            let window_adapter = window_adapter_weak.upgrade().ok_or_else(|| {
+                PlatformError::from("Cannot initialize wgpu: window adapter is destroyed")
+            })?;
+            use i_slint_core::platform::WindowAdapter;
+            i_slint_core::window::WindowInner::from_pub(window_adapter.window()).context().clone()
+        };
+
+        let device_lost = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        *self.device_lost.borrow_mut() = device_lost.clone();
+
+        let window_handle = Box::new(winit_window.clone())
+            as Box<dyn i_slint_core::graphics::wgpu_31::wgpu::DisplayAndWindowHandle>;
+        let transparent = self.transparent.get();
+
+        i_slint_core::graphics::wgpu_31::init_instance_adapter_device_queue_surface_then(
+            &context,
+            window_handle,
+            self.requested_graphics_api.clone(),
+            wgpu_backends_to_avoid(),
+            move |instance, adapter, device, queue, surface| {
+                // The callback outlives the device on wasm, so it mustn't keep the window alive.
+                let window_weak = Arc::downgrade(&winit_window);
+                device.set_device_lost_callback(move |_reason, message| {
+                    i_slint_core::debug_log!("Slint: WGPU device lost: {message}");
+                    device_lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                    if let Some(window) = window_weak.upgrade() {
+                        window.request_redraw();
+                    }
+                });
+                finalize_wgpu_init(
+                    &window_adapter_weak,
+                    &winit_window,
+                    instance,
+                    adapter,
+                    device,
+                    queue,
+                    surface,
+                    transparent,
+                )?;
+                #[cfg(target_arch = "wasm32")]
+                i_slint_core::debug_log!("Slint: Using FemtoVG WGPU renderer");
+                Ok(())
+            },
+        )
     }
 }
 
@@ -241,11 +308,30 @@ impl WGPUFemtoVGRenderer {
 impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
     #[cfg(target_os = "macos")]
     fn set_transparent(&self, transparent: bool) -> Result<(), PlatformError> {
+        self.transparent.set(transparent);
         self.renderer.set_transparent(transparent);
         Ok(())
     }
 
     fn render(&self, window: &i_slint_core::api::Window) -> Result<DrawOutcome, PlatformError> {
+        self.renderer.poll_device();
+        if self.device_lost.borrow().load(std::sync::atomic::Ordering::Relaxed) {
+            // Every resource of the lost device is unusable, so start over like `resume`.
+            self.renderer.clear_graphics_context()?;
+            if matches!(
+                self.requested_graphics_api,
+                Some(RequestedGraphicsAPI::WGPU31(
+                    i_slint_core::graphics::wgpu_31::api::WGPUConfiguration::Manual { .. }
+                ))
+            ) {
+                return Err("The WGPU device provided by the application was lost".into());
+            }
+            let surface_window = self.surface_window.borrow().clone();
+            if let Some((winit_window, window_adapter_weak)) = surface_window {
+                self.init_wgpu(winit_window, window_adapter_weak)?;
+            }
+            return Ok(DrawOutcome::Skipped);
+        }
         // Use the Ext entry point so we get the `DrawOutcome` back without changing
         // `FemtoVGRenderer::render`'s public `Result<(), _>` signature.
         self.renderer.render_transformed(0., (0., 0.), window.size())
@@ -258,6 +344,7 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
     fn suspend(&self) -> Result<(), PlatformError> {
         // Also releases the winit window the callback holds on to.
         self.renderer.set_pre_present_callback(None);
+        self.surface_window.borrow_mut().take();
         self.renderer.clear_graphics_context()
     }
 
@@ -272,43 +359,12 @@ impl WinitCompatibleRenderer for WGPUFemtoVGRenderer {
         window_attributes: winit::window::WindowAttributes,
         window_adapter_weak: std::rc::Weak<crate::winitwindowadapter::WinitWindowAdapter>,
     ) -> Result<Arc<dyn winit::window::Window>, PlatformError> {
-        let transparent = window_attributes.transparent;
+        self.transparent.set(window_attributes.transparent);
         let winit_window = super::create_window(active_event_loop, window_attributes, "FemtoVG")?;
 
-        let requested_graphics_api = self.requested_graphics_api.clone();
-        let window_handle = Box::new(winit_window.clone())
-            as Box<dyn i_slint_core::graphics::wgpu_31::wgpu::DisplayAndWindowHandle>;
-        let winit_window_for_size = winit_window.clone();
-
-        let context = {
-            let window_adapter = window_adapter_weak.upgrade().ok_or_else(|| {
-                PlatformError::from("Cannot initialize wgpu: window adapter is destroyed")
-            })?;
-            use i_slint_core::platform::WindowAdapter;
-            i_slint_core::window::WindowInner::from_pub(window_adapter.window()).context().clone()
-        };
-
-        i_slint_core::graphics::wgpu_31::init_instance_adapter_device_queue_surface_then(
-            &context,
-            window_handle,
-            requested_graphics_api,
-            wgpu_backends_to_avoid(),
-            move |instance, adapter, device, queue, surface| {
-                finalize_wgpu_init(
-                    &window_adapter_weak,
-                    &winit_window_for_size,
-                    instance,
-                    adapter,
-                    device,
-                    queue,
-                    surface,
-                    transparent,
-                )?;
-                #[cfg(target_arch = "wasm32")]
-                i_slint_core::debug_log!("Slint: Using FemtoVG WGPU renderer");
-                Ok(())
-            },
-        )?;
+        *self.surface_window.borrow_mut() =
+            Some((winit_window.clone(), window_adapter_weak.clone()));
+        self.init_wgpu(winit_window.clone(), window_adapter_weak)?;
 
         self.renderer.set_pre_present_callback(Some(Box::new({
             let winit_window = winit_window.clone();
