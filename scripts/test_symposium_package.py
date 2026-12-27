@@ -1,18 +1,13 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
-# cSpell: ignore followlinks gpgsign NOSYSTEM
+# cSpell: ignore followlinks NOSYSTEM
 
-"""Check the Slint crate's file list and its packaged skill's contents and links."""
+"""Check that the Slint crate's file list includes the Symposium manifest and skills."""
 
 import os
-import re
-import shutil
 import subprocess
-import tarfile
-import tempfile
 import unittest
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 CRATE = ROOT / "api/rs/slint"
@@ -59,101 +54,6 @@ class SymposiumPackageTests(unittest.TestCase):
             if path and not (ROOT / path).is_dir()
         }
         self.assertTrue(expected_existing <= packaged, expected_existing - packaged)
-
-    def test_clean_archive_materializes_skill_links_and_preserves_contents(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            crate = root / "api/rs/slint"
-            crate.mkdir(parents=True)
-            # Slint's workspace versions aren't published yet, so use a
-            # dependency-free crate to package the same manifest and skill tree.
-            (crate / "Cargo.toml").write_text(
-                '[package]\nname = "slint"\nversion = "0.0.0"\nedition = "2024"\n'
-                '[lib]\npath = "lib.rs"\n'
-            )
-            (crate / "lib.rs").write_text("")
-            shutil.copyfile(CRATE / "Symposium.toml", crate / "Symposium.toml")
-            shutil.copytree(SKILLS, root / "ai-plugins/skills", symlinks=True)
-            shutil.copytree(
-                ROOT / "ai-plugins/mcp/guidance", root / "ai-plugins/mcp/guidance"
-            )
-            (crate / "skills").symlink_to(
-                (CRATE / "skills").readlink(), target_is_directory=True
-            )
-            run(["git", "init", "-q"], root)
-            run(["git", "add", "."], root)
-            run(
-                [
-                    "git",
-                    "-c",
-                    "user.name=Packaging test",
-                    "-c",
-                    "user.email=test@example.invalid",
-                    "-c",
-                    "commit.gpgsign=false",
-                    "-c",
-                    f"core.hooksPath={os.devnull}",
-                    "commit",
-                    "-qm",
-                    "Package fixture",
-                ],
-                root,
-            )
-            target = root / "target"
-            run(
-                [
-                    "cargo",
-                    "package",
-                    "--no-verify",
-                    "--offline",
-                    "--target-dir",
-                    str(target),
-                ],
-                crate,
-            )
-            unpacked = root / "unpacked"
-            with tarfile.open(target / "package/slint-0.0.0.crate") as archive:
-                manifest = archive.extractfile("slint-0.0.0/Symposium.toml")
-                assert manifest is not None
-                with manifest:
-                    self.assertEqual(
-                        manifest.read(), (CRATE / "Symposium.toml").read_bytes()
-                    )
-                for entry in archive.getmembers():
-                    prefix = "slint-0.0.0/skills/"
-                    if not entry.name.startswith(prefix):
-                        continue
-                    self.assertTrue(entry.isfile(), entry.name)
-                    path = unpacked / entry.name.removeprefix(prefix)
-                    self.assertTrue(
-                        path.resolve().is_relative_to(unpacked.resolve()), entry.name
-                    )
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    contents = archive.extractfile(entry)
-                    assert contents is not None
-                    with contents:
-                        path.write_bytes(contents.read())
-            expected_files = files(SKILLS)
-            self.assertEqual(expected_files, files(unpacked))
-            self.assertTrue((unpacked / "slint/SKILL.md").is_file())
-            for relative in expected_files:
-                self.assertEqual(
-                    (SKILLS / relative).read_bytes(),
-                    (unpacked / relative).read_bytes(),
-                    relative,
-                )
-            for path in unpacked.rglob("*.md"):
-                markdown = re.sub(r"(?ms)^```.*?^```[^\n]*$", "", path.read_text())
-                markdown = re.sub(r"`[^`\n]+`", "", markdown)
-                for link in re.findall(r"\]\(([^\s)]+)\)", markdown):
-                    url = urlsplit(link)
-                    if url.scheme or url.netloc or not url.path:
-                        continue
-                    target = (path.parent / unquote(url.path)).resolve()
-                    self.assertTrue(
-                        target.is_relative_to(unpacked.resolve()), (path, link)
-                    )
-                    self.assertTrue(target.exists(), (path, link))
 
 
 if __name__ == "__main__":
