@@ -150,6 +150,37 @@ assert_eq(slint::private_api::model_length(instance.get_empty_ints()), 0);
 instance.invoke_insert_one_empty();
 assert_eq(slint::private_api::model_length(empty_model), 0);
 assert_eq(slint::private_api::model_length(instance.get_empty_ints()), 0);
+
+auto floats = std::make_shared<slint::VectorModel<float>>(std::vector<float>{1.0f, 2.0f});
+instance.set_floats(floats);
+instance.invoke_push_float();
+instance.invoke_insert_float();
+assert_eq(floats->row_count(), 4);
+assert_eq(floats->row_data(1).value(), 1.5f);
+assert_eq(floats->row_data(3).value(), 3.5f);
+instance.invoke_push_int_to_float(4);
+instance.invoke_insert_int_to_float(2, 6);
+assert_eq(floats->row_count(), 8);
+assert_eq(floats->row_data(2).value(), 6.0f);
+assert_eq(floats->row_data(3).value(), 6.5f);
+assert_eq(floats->row_data(6).value(), 4.0f);
+assert_eq(floats->row_data(7).value(), 5.0f);
+
+auto strings = std::make_shared<slint::VectorModel<slint::SharedString>>(
+    std::vector<slint::SharedString>{"a", "b"});
+instance.set_strings(strings);
+instance.invoke_push_string("c");
+instance.invoke_insert_string(1, "x");
+assert_eq(strings->row_count(), 4);
+assert_eq(strings->row_data(1).value(), "x");
+assert_eq(strings->row_data(3).value(), "c");
+
+auto structs = instance.get_structs();
+instance.invoke_push_struct(2);
+instance.invoke_insert_struct(0, 0);
+assert_eq(structs->row_count(), 3);
+assert_eq(structs->row_data(0).value().a, 0);
+assert_eq(structs->row_data(2).value().a, 2);
 ```
 
 
