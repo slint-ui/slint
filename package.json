@@ -3,7 +3,6 @@
   "version": "1.20.0",
   "description": "",
   "devDependencies": {
-    "cookie": "2.0.2",
     "cspell": "catalog:",
     "knip": "6.58.0"
   },
