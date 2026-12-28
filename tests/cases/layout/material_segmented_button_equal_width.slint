@@ -46,7 +46,8 @@ let width = |label: &str| {
 };
 
 let segment = instance.get_compact_width() / 3.;
-assert!(segment > 74.);
+// The padding on both sides, the check mark, and the spacing next to it, plus the text
+assert!(segment > 2. * 24. + 18. + 8.);
 assert_eq!(instance.get_compact_height(), 40.);
 for index in 0..3 {
     instance.set_current_index(index);

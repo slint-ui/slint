@@ -71,8 +71,8 @@ export component SegmentedButton {
     callback index_changed(index: int);
 
     // Reserves space for the check mark, so that the width doesn't depend on the selection.
-    property <length> content_width: labels.preferred_width + MaterialStyleMetrics.icon_size_18
-        + (labels.preferred_width > 0 ? MaterialStyleMetrics.spacing_8 : 0);
+    property <length> content_width: text_measure.preferred_width + MaterialStyleMetrics.icon_size_18
+        + (text_measure.preferred_width > 0 ? MaterialStyleMetrics.spacing_8 : 0);
 
     min_width: max(2 * MaterialStyleMetrics.size_40, root.items.length * (root.content_width + 2 * MaterialStyleMetrics.padding_12));
     min_height: max(MaterialStyleMetrics.size_40, layout.min_height);
@@ -82,7 +82,7 @@ export component SegmentedButton {
     accessible-role: list;
     accessible-item-count: root.items.length;
 
-    labels := VerticalLayout {
+    text_measure := VerticalLayout {
         visible: false;
 
         for item in root.items : MaterialText {
