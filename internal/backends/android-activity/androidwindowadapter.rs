@@ -50,7 +50,8 @@ pub struct AndroidWindowAdapter {
     pub(crate) show_cursor_handles: Cell<bool>,
     /// Hides a lone cursor handle after a while.
     cursor_handle_timer: Timer,
-    /// Where the finger last went down, until a text input takes the focus.
+    cursor_handle_dragged: Cell<bool>,
+    /// Where the finger went down, until it lifts or a text input takes the focus.
     #[cfg(feature = "native-activity")]
     touch_position: Cell<Option<LogicalPosition>>,
 
@@ -245,6 +246,7 @@ impl AndroidWindowAdapter {
 
     /// Keeps the cursor handle while it is dragged.
     pub(crate) fn set_cursor_handle_dragged(&self, dragged: bool) {
+        self.cursor_handle_dragged.set(dragged);
         if dragged {
             self.cursor_handle_timer.stop();
         } else if self.show_cursor_handles.get() {
@@ -258,6 +260,15 @@ impl AndroidWindowAdapter {
         &self,
         props: &i_slint_core::window::InputMethodProperties,
     ) -> bool {
+        let has_selection = props.anchor_position.is_some_and(|a| a != props.cursor_position);
+        if self.show_cursor_handles.get()
+            && !has_selection
+            && !self.cursor_handle_dragged.get()
+            && !self.cursor_handle_timer.running()
+        {
+            // The timer fired while there was a selection, which has collapsed since.
+            self.show_cursor_handles_for_a_while();
+        }
         self.show_cursor_handles.get() && !(props.text.is_empty() && props.preedit_text.is_empty())
     }
 
@@ -314,6 +325,7 @@ impl AndroidWindowAdapter {
             offset: Default::default(),
             show_cursor_handles: Cell::new(false),
             cursor_handle_timer: Timer::default(),
+            cursor_handle_dragged: Cell::new(false),
             #[cfg(feature = "native-activity")]
             touch_position: Cell::new(None),
             long_press: RefCell::default(),
@@ -543,6 +555,8 @@ impl AndroidWindowAdapter {
                                     },
                                 ));
                             }
+                            #[cfg(feature = "native-activity")]
+                            self.touch_position.take();
                             if self.show_menu_on_release.get() {
                                 self.cancel_menu_on_release();
                                 self.java_helper
@@ -648,6 +662,8 @@ impl AndroidWindowAdapter {
                         }
                         MotionAction::Cancel | MotionAction::Outside => {
                             self.long_press.take();
+                            #[cfg(feature = "native-activity")]
+                            self.touch_position.take();
                             self.cancel_menu_on_release();
                             for p in motion_event.pointers() {
                                 self.window.dispatch_event(WindowEvent::internal(

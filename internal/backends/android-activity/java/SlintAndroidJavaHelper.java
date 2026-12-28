@@ -725,6 +725,14 @@ class SlintInputView extends View {
 
     public void hideCursorHandle() {
         hideHandle(mCursorHandle);
+        if (mNumHandles != 1) {
+            return;
+        }
+        mNumHandles = 0;
+        mSelectionRect.bottom = mSelectionRect.top + mCursorHeight;
+        if (mCurrentActionMode != null) {
+            mCurrentActionMode.invalidateContentRect();
+        }
     }
 
     public void hideCursor() {
