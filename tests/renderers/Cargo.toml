@@ -20,7 +20,7 @@ femtovg = ["dep:i-slint-renderer-femtovg", "dep:wgpu-31", "dep:i-slint-backend-t
 
 [dependencies]
 i-slint-core = { workspace = true, features = ["std"] }
-i-slint-renderer-skia = { workspace = true, features = ["svg"], optional = true }
+i-slint-renderer-skia = { workspace = true, optional = true }
 i-slint-renderer-femtovg = { workspace = true, optional = true, features = ["unstable-wgpu-31"] }
 wgpu-31 = { package = "wgpu", version = "31.0.1", optional = true }
 i-slint-backend-testing = { workspace = true, features = ["internal"], optional = true }
