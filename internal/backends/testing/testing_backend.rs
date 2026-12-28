@@ -41,6 +41,31 @@ fn ensure_all_tracked_trees_instantiated() {
     }
 }
 
+std::thread_local! {
+    static LIVE_WINDOW_COUNT: Cell<usize> = const { Cell::new(0) }
+}
+
+/// Counts the [`TestingWindow`]s, including native popup windows, while it exists.
+struct LiveWindowToken;
+
+impl LiveWindowToken {
+    fn new() -> Self {
+        LIVE_WINDOW_COUNT.with(|count| count.set(count.get() + 1));
+        Self
+    }
+}
+
+impl Drop for LiveWindowToken {
+    fn drop(&mut self) {
+        LIVE_WINDOW_COUNT.try_with(|count| count.set(count.get() - 1)).ok();
+    }
+}
+
+/// Returns the number of testing windows that still exist, including native popup windows.
+pub fn live_window_count() -> usize {
+    LIVE_WINDOW_COUNT.with(Cell::get)
+}
+
 /// Advance the mocked time by the given number of milliseconds, updating
 /// animations, firing timers, running change handlers, and instantiating
 /// pending repeaters and conditionals on every live testing window.
@@ -228,6 +253,7 @@ impl i_slint_core::platform::Platform for TestingBackend {
             renderer_name: self.renderer_name.clone(),
             #[cfg(supports_headless)]
             renderer,
+            _live: LiveWindowToken::new(),
         });
         ALL_TESTING_WINDOWS.with(|list| {
             let mut list = list.borrow_mut();
@@ -339,6 +365,7 @@ pub struct TestingWindow {
     /// it. `None` keeps the mock renderer with its fixed test font metrics.
     #[cfg(supports_headless)]
     renderer: Option<Box<dyn Renderer>>,
+    _live: LiveWindowToken,
 }
 
 impl Drop for TestingWindow {
@@ -506,6 +533,7 @@ impl WindowAdapterInternal for TestingWindow {
                 renderer_name: self.renderer_name.clone(),
                 #[cfg(supports_headless)]
                 renderer,
+                _live: LiveWindowToken::new(),
             });
             Some(window)
         } else {

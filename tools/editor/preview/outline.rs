@@ -1,17 +1,19 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use crate::preview::{self, DragItem, ui};
+use crate::preview::{self, DragItem, ui, workspace_edit};
 use core::cell::RefCell;
 use core::num::NonZeroUsize;
 use i_slint_compiler::element_type::ElementType;
 use i_slint_compiler::object_tree;
 use i_slint_compiler::parser::{self, TextSize, syntax_nodes};
 use i_slint_core::DataTransfer;
+use i_slint_editor_preview::DocumentCache;
 use lsp_types::Url;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, ToSharedString as _};
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use smol_str::SmolStr;
+use std::collections::HashMap;
+use std::path::Path;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum TreeNodeChange {
@@ -132,38 +134,33 @@ impl<T: Tree> Model for TreeAdapterModel<T> {
 }
 
 struct OutlineModel {
-    root_component: Rc<object_tree::Component>,
-    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
-    project_directory: Option<PathBuf>,
+    root: syntax_nodes::Component,
+    definitions: HashMap<SmolStr, (SharedString, SharedString)>,
 }
 
-impl OutlineModel {
-    pub fn new(
-        root_component: Rc<object_tree::Component>,
-        document_cache: Rc<i_slint_editor_preview::DocumentCache>,
-        project_directory: Option<&Path>,
-    ) -> Self {
-        let project_directory = project_directory.map(Path::to_path_buf);
-        Self { root_component, document_cache, project_directory }
-    }
-
-    fn definition(
-        &self,
-        element: &syntax_nodes::Element,
-        type_name: &str,
-    ) -> Option<(SharedString, SharedString)> {
-        let document = self.document_cache.get_document_for_source_file(&element.source_file)?;
-        let ElementType::Component(component) =
-            document.local_registry.lookup_element(type_name).ok()?
-        else {
-            return None;
-        };
-        let path = component.node.as_ref()?.source_file.path();
-        if !path.as_native_path()?.starts_with(self.project_directory.as_ref()?) {
-            return None;
-        }
-        Some((component.id.to_shared_string(), path.to_url()?.to_shared_string()))
-    }
+fn project_definitions(
+    root: &syntax_nodes::Component,
+    document_cache: &DocumentCache,
+    project_directory: Option<&Path>,
+) -> HashMap<SmolStr, (SharedString, SharedString)> {
+    let (Some(directory), Some(document)) =
+        (project_directory, document_cache.get_document_for_source_file(&root.source_file))
+    else {
+        return HashMap::new();
+    };
+    document
+        .local_registry
+        .all_elements()
+        .into_iter()
+        .filter_map(|(alias, element)| {
+            let ElementType::Component(component) = element else { return None };
+            let path = component.node.as_ref()?.source_file.path();
+            if !path.as_native_path()?.starts_with(directory) {
+                return None;
+            }
+            Some((alias, (component.id.to_shared_string(), path.to_url()?.to_shared_string())))
+        })
+        .collect()
 }
 
 impl Tree for OutlineModel {
@@ -177,17 +174,14 @@ impl Tree for OutlineModel {
     fn children(&self, parent: Option<&Self::Id>) -> impl Iterator<Item = Self::Id> {
         match parent {
             None => {
-                let root = self.root_component.node.as_ref().map(|n| {
-                    let elem = n.Element();
-                    let base_type = elem.QualifiedName().map(|base| base.text().to_shared_string());
-                    let name = n.DeclaredIdentifier().text().to_string().trim().to_shared_string();
-                    let icon_kind = super::element_catalog::kind_for_type(
-                        base_type.as_deref().unwrap_or_default(),
-                    );
-                    let data = create_node(&elem, 0, name, Default::default(), icon_kind);
-                    (elem, data)
-                });
-                itertools::Either::Left(root.into_iter())
+                let element = self.root.Element();
+                let base_type = element.QualifiedName().map(|base| base.text().to_shared_string());
+                let name =
+                    self.root.DeclaredIdentifier().text().to_string().trim().to_shared_string();
+                let icon_kind =
+                    super::element_catalog::kind_for_type(base_type.as_deref().unwrap_or_default());
+                let data = create_node(&element, 0, name, Default::default(), icon_kind);
+                itertools::Either::Left(std::iter::once((element, data)))
             }
             Some(parent) => {
                 let indent_level = parent.1.indent_level + 1;
@@ -218,11 +212,11 @@ impl Tree for OutlineModel {
                             .map(|x| x.to_shared_string())
                             .unwrap_or_default();
                         let icon_kind = super::element_catalog::kind_for_type(base.as_str());
-                        let definition = self.definition(&elem, base.as_str());
+                        let definition = self.definitions.get(base.as_str());
                         let mut node = create_node(&elem, indent_level, base, id, icon_kind);
                         if let Some((name, uri)) = definition {
-                            node.definition_name = name;
-                            node.definition_uri = uri;
+                            node.definition_name = name.clone();
+                            node.definition_uri = uri.clone();
                         }
                         Some((elem, node))
                     })
@@ -284,20 +278,14 @@ fn create_node(
     }
 }
 
-pub fn reset_outline(
-    api: &ui::Api<'_>,
-    root_component: Option<Rc<object_tree::Component>>,
-    document_cache: Rc<i_slint_editor_preview::DocumentCache>,
+pub fn model(
+    root: Option<syntax_nodes::Component>,
+    document_cache: &DocumentCache,
     project_directory: Option<&Path>,
-) {
-    match root_component {
-        Some(root) => api.set_outline(ModelRc::new(TreeAdapterModel::new(OutlineModel::new(
-            root,
-            document_cache,
-            project_directory,
-        )))),
-        None => api.set_outline(Default::default()),
-    }
+) -> ModelRc<ui::OutlineTreeNode> {
+    let Some(root) = root else { return ModelRc::default() };
+    let definitions = project_definitions(&root, document_cache, project_directory);
+    ModelRc::new(TreeAdapterModel::new(OutlineModel { root, definitions }))
 }
 
 pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
@@ -352,15 +340,15 @@ pub fn setup(api: &ui::Api<'_>, api_weak: slint::Weak<ui::Api<'static>>) {
     });
     api.on_outline_drop(|data, target_uri, target_offset, location| {
         let Ok(drag_item) = DragItem::try_from(data) else { return };
-        let is_new = matches!(drag_item, DragItem::NewComponent { .. });
-        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location)
-            && preview::send_workspace_edit("Drop element".to_string(), edit, true)
-            && is_new
-        {
-            super::element_selection::select_element_at_source_code_position(
-                inserted,
-                None,
-                preview::SelectionNotification::AfterUpdate,
+        if let Some((edit, inserted)) = drop_edit(drag_item, target_uri, target_offset, location) {
+            workspace_edit::send_with_post_edit(
+                "Drop element".to_string(),
+                edit,
+                true,
+                workspace_edit::PostEdit {
+                    callback: Some(preview::select_after_edit(inserted, false)),
+                    ..Default::default()
+                },
             );
         }
     });
@@ -519,8 +507,8 @@ fn can_drop(
                 target_offset,
                 location,
             ) {
-                preview::drop_location::workspace_edit_compiles(&document_cache, &edit)
-                    == preview::CompilationResult::ChangeCompiles
+                workspace_edit::compiles(&document_cache, &edit)
+                    == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
             };
@@ -536,19 +524,16 @@ mod tests {
     use i_slint_editor_preview::test::{
         compile_test_with_sources, main_test_file_name, test_file_name, test_file_prefix,
     };
-    use std::collections::HashMap;
 
     fn definitions(
-        document_cache: &Rc<i_slint_editor_preview::DocumentCache>,
+        document_cache: &DocumentCache,
         project_directory: &Path,
     ) -> Vec<(String, String, String)> {
         let main_url = main_test_file_name().to_url().unwrap();
         let root = document_cache.component(&main_url, None).unwrap();
-        let model = OutlineModel::new(root, document_cache.clone(), Some(project_directory));
-        let root_row = model.children(None).next().unwrap();
-        std::iter::once(root_row.clone())
-            .chain(model.children(Some(&root_row)))
-            .map(|(_, node)| {
+        model(root.node.clone(), document_cache, Some(project_directory))
+            .iter()
+            .map(|node| {
                 (
                     node.element_type.to_string(),
                     node.definition_name.to_string(),
@@ -578,7 +563,7 @@ export component Main inherits Window {{
 "#,
             test_file_name("controls.slint")
         );
-        let document_cache = Rc::new(compile_test_with_sources(
+        let document_cache = compile_test_with_sources(
             "fluent",
             HashMap::from([
                 (main_url.clone(), main_source),
@@ -588,7 +573,7 @@ export component Main inherits Window {{
                 ),
             ]),
             false,
-        ));
+        );
         let row = |element_type: &str, name: &str, url: Option<&Url>| {
             (
                 element_type.to_string(),

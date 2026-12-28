@@ -3,7 +3,7 @@
 
 // Check that a popup whose content can shrink below its preferred size (for example wrapped text)
 // is sized to its preferred size clamped to [min, max], and not just to its minimum size.
-// This must hold both for a simulated (ChildWindow) popup and for a native (TopLevel) popup.
+// This must hold both for an embedded popup and for a native popup.
 
 export global Properties {
     in-out property <length> popup-width: -1px;
@@ -49,7 +49,7 @@ export component TestCase {
 /*
 
 ```rust
-// Simulated popup (PopupWindowLocation::ChildWindow)
+// Popup drawn inside the window
 use slint::*;
 
 let instance = TestCase::new().unwrap();
@@ -57,13 +57,10 @@ let inner = slint_testing::WindowInner::from_pub(&instance.window());
 
 instance.invoke_show_popup();
 
-assert_eq!(inner.active_popups().len(), 1);
+assert_eq!(inner.sub_windows().len(), 1);
 assert!(
-    matches!(
-        inner.active_popups().first().unwrap().location,
-        slint_testing::PopupWindowLocation::ChildWindow(..)
-    ),
-    "The popup is expected to be a ChildWindow"
+    inner.sub_windows().first().unwrap().embedded_position().is_some(),
+    "The popup is expected to be embedded in the window"
 );
 
 // The popup must be sized to its preferred size (150x80), not its minimum size (50x40).
@@ -72,7 +69,7 @@ assert_eq!(instance.global::<Properties<'_>>().get_popup_height(), 80.);
 ```
 
 ```rust
-// Native popup (PopupWindowLocation::TopLevel)
+// Native popup
 use slint::*;
 
 let instance = TestCase::new().unwrap();
@@ -81,12 +78,9 @@ slint_testing::access_testing_window(instance.window(), |w| w.use_native_popup(t
 
 instance.invoke_show_popup();
 
-assert_eq!(inner.active_popups().len(), 1);
+assert_eq!(inner.sub_windows().len(), 1);
 assert!(
-    matches!(
-        inner.active_popups().first().unwrap().location,
-        slint_testing::PopupWindowLocation::TopLevel(..)
-    ),
+    inner.sub_windows().first().unwrap().native_adapter().is_some(),
     "The popup is expected to be a TopLevel window"
 );
 

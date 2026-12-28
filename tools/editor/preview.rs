@@ -24,7 +24,7 @@ use i_slint_core::platform::Clipboard;
 use i_slint_editor_preview::{
     ElementRcNode,
     component_catalog::{self, ComponentInformation},
-    editing::{rename_component, text_edit},
+    editing::rename_component,
     util,
 };
 use i_slint_live_preview::protocol::{
@@ -65,6 +65,8 @@ mod snapping;
 pub(super) mod test_sync;
 pub mod ui;
 mod undo_redo;
+mod workspace_edit;
+use workspace_edit::{CompilationResult, EditCallback, EditOutcome, PostEdit};
 
 use settings::{Project, SETTINGS_FILE, VisualEditorSettings};
 
@@ -157,6 +159,19 @@ pub fn lsp_to_preview(message: LspToPreviewMessage) {
             set_user_settings(name, contents);
         }
         M::ShowPreview(preview_component) => {
+            // The session echoes RequestPreview when we report the resolved component.
+            if PREVIEW_STATE.with_borrow(|state| {
+                state.current_previewed_component.as_ref() == Some(&preview_component)
+                    && state.component_instance().is_some_and(|instance| {
+                        preview_component.component.as_deref() == Some(instance.definition().name())
+                    })
+                    && state.editor_ui.as_ref().is_some_and(|editor| {
+                        editor.global::<ui::Diagnostics>().get_preview_availability()
+                            == ui::PreviewAvailability::Current
+                    })
+            }) {
+                return;
+            }
             tracing::debug!(
                 "Preview: opening url={}, component={:?}",
                 preview_component.url,
@@ -266,21 +281,19 @@ struct SourceCodeCacheEntry {
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
-const WORKSPACE_EDIT_TIMEOUT_MS: u64 = 5_000;
-
 #[derive(Default)]
 pub struct PreviewState {
     pub editor_ui: Option<ui::EditorUi>,
     pub api: slint::Weak<ui::Api<'static>>,
     pub properties: slint::Weak<ui::Properties<'static>>,
-    property_range_declarations: Option<ui::PropertyDeclarations>,
+    inspector_selection: Option<inspector::Selection>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
     preview_factory_generation: Rc<()>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
     selected: Option<element_selection::ElementSelection>,
-    notify_editor_about_selection_after_update: bool,
+    select_root_element: bool,
     history: undo_redo::History,
     pending_documents: HashSet<Url>,
     workspace_edit_timeout: slint::Timer,
@@ -333,6 +346,10 @@ impl PreviewState {
                             .is_none_or(|instance| instance.definition().name() != *name)
                 })
         }) {
+            if self.current_previewed_component.as_ref().is_some_and(|old| old.url != component.url)
+            {
+                self.history.cancel();
+            }
             self.replace_preview();
             self.dependencies.clear();
         }
@@ -383,11 +400,11 @@ impl PreviewState {
     }
 
     fn reset_previewed_component(&mut self) {
-        self.property_range_declarations = None;
+        self.inspector_selection = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
         self.selected = None;
-        self.notify_editor_about_selection_after_update = false;
+        self.select_root_element = true;
         self.known_components.clear();
         self.initial_live_data.clear();
         self.current_live_data.clear();
@@ -406,48 +423,6 @@ impl PreviewState {
         }
     }
 
-    pub fn rename_current_component(&mut self, url: &Url, old_name: &str, new_name: &str) {
-        use i_slint_compiler::parser::normalize_identifier;
-        if let Some(pc) = &mut self.current_previewed_component
-            && pc.url == *url
-            && pc.component.as_deref().map(normalize_identifier)
-                == Some(normalize_identifier(old_name))
-        {
-            pc.component = Some(normalize_identifier(new_name).to_string());
-        }
-    }
-
-    fn received_document(&mut self, url: &Url) -> bool {
-        if !self.pending_documents.remove(url) {
-            return false;
-        }
-        if self.pending_documents.is_empty() {
-            self.workspace_edit_timeout.stop();
-        } else {
-            self.workspace_edit_timeout.restart();
-        }
-        undo_redo::update_controls(self);
-        true
-    }
-
-    fn wait_for_documents<'a>(&mut self, documents: impl Iterator<Item = &'a Url>) {
-        self.pending_documents.extend(documents.cloned());
-        undo_redo::update_controls(self);
-        self.workspace_edit_timeout.start(
-            slint::TimerMode::SingleShot,
-            std::time::Duration::from_millis(WORKSPACE_EDIT_TIMEOUT_MS),
-            || {
-                PREVIEW_STATE.with_borrow_mut(|state| {
-                    project_file::setup_timed_out(state);
-                    state.pending_documents.clear();
-                    state.history.cancel();
-                    undo_redo::update_controls(state);
-                });
-                inline_text_edit::release_for_retry();
-            },
-        );
-    }
-
     pub fn format(&self) -> i_slint_editor_preview::ByteFormat {
         self.document_cache
             .borrow()
@@ -462,37 +437,6 @@ pub(in crate::preview) fn set_file_tree_controller(
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
         preview_state.file_tree_controller = Some(controller);
     });
-}
-
-fn file_edit_pending() -> bool {
-    PREVIEW_STATE.with_borrow(undo_redo::edit_pending)
-}
-
-fn send_file_edit(operation: lsp_types::ResourceOp) -> Result<(), String> {
-    send_file_operations(vec![lsp_types::DocumentChangeOperation::Op(operation)])
-}
-
-fn send_file_operations(operations: Vec<lsp_types::DocumentChangeOperation>) -> Result<(), String> {
-    PREVIEW_STATE.with_borrow(|state| {
-        if undo_redo::edit_pending(state) {
-            return Err(tr::tr!("Wait for the pending edit to finish"));
-        }
-        let edit = lsp_types::WorkspaceEdit {
-            document_changes: Some(lsp_types::DocumentChanges::Operations(operations)),
-            ..Default::default()
-        };
-        state
-            .to_lsp
-            .borrow()
-            .as_ref()
-            .ok_or_else(|| tr::tr!("No editor available"))?
-            .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                label: None,
-                edit,
-                fingerprints: Default::default(),
-            })
-            .map_err(|error| error.to_string())
-    })
 }
 
 thread_local! {pub static PREVIEW_STATE: std::cell::RefCell<PreviewState> = Default::default();}
@@ -551,7 +495,7 @@ fn reset_project_state(root: Option<Url>) {
             "Preview: resetting project state"
         );
         state.clear_preview();
-        state.history = Default::default();
+        state.history.reset();
         state.pending_documents.clear();
         state.workspace_edit_timeout.stop();
         state.text_edit_session = None;
@@ -567,6 +511,7 @@ fn reset_project_state(root: Option<Url>) {
         state.project_generation = state.project_generation.wrapping_add(1);
         (state.api.upgrade(), state.editor_ui.as_ref().map(|editor_ui| editor_ui.clone_strong()))
     });
+    undo_redo::finish_edit();
     project_file::reset();
     inline_text_edit::refresh();
     inline_text_edit::notify_finished(false);
@@ -908,13 +853,10 @@ fn request_preview(component: PreviewComponent) -> bool {
 }
 
 fn property_declaration_ranges(name: slint::SharedString) -> ui::PropertyDeclaration {
-    let name = name.to_string();
     PREVIEW_STATE
-        .with_borrow(|preview_state| {
-            preview_state
-                .property_range_declarations
-                .as_ref()
-                .and_then(|d| d.get(name.as_str()).cloned())
+        .with_borrow(|state| {
+            let selection = state.inspector_selection.as_ref()?;
+            Some(selection.properties.get(name.as_str())?.declaration.clone())
         })
         .unwrap_or_default()
 }
@@ -963,23 +905,16 @@ fn add_new_component() {
 
     if let Some((edit, inserted)) =
         drop_location::add_new_component(&document_cache, &component_name, document)
-        && send_workspace_edit(format!("Add {component_name}"), edit, true)
     {
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.set_current_component(PreviewComponent {
-                url: preview_state
-                    .current_component()
-                    .map(|target| target.url)
-                    .unwrap_or_else(|| preview_component.url.clone()),
-                component: Some(component_name),
-            });
-            preview_state.selected = Some(ElementSelection {
-                location: inserted,
-                instance_index: 0,
-                editing_text: false,
-            });
-            preview_state.notify_editor_about_selection_after_update = true;
-        });
+        workspace_edit::send_with_post_edit(
+            format!("Add {component_name}"),
+            edit,
+            true,
+            PostEdit {
+                component_to_show: Some(component_name),
+                callback: Some(select_after_edit(inserted, false)),
+            },
+        );
     }
 }
 
@@ -1043,11 +978,19 @@ fn rename_component(
         return;
     };
 
-    if send_workspace_edit(format!("Rename component {old_name} to {new_name}"), edit, true) {
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
-            preview_state.rename_current_component(&old_url, &old_name, &new_name);
-        });
-    }
+    let component_to_show = PREVIEW_STATE.with_borrow(|state| {
+        let current = state.current_previewed_component.as_ref()?;
+        (current.url == old_url
+            && i_slint_compiler::parser::normalize_identifier(current.component.as_deref()?)
+                == old_name)
+            .then(|| i_slint_compiler::parser::normalize_identifier(&new_name).to_string())
+    });
+    workspace_edit::send_with_post_edit(
+        format!("Rename component {old_name} to {new_name}"),
+        edit,
+        true,
+        PostEdit { component_to_show, ..Default::default() },
+    );
 }
 
 fn evaluate_bindings(
@@ -1099,7 +1042,7 @@ fn test_code_binding(
         return false;
     };
 
-    drop_location::workspace_edit_compiles(&document_cache, &edit) != CompilationResult::ChangeFails
+    workspace_edit::compiles(&document_cache, &edit) != CompilationResult::ChangeFails
 }
 
 fn set_code_binding(
@@ -1138,7 +1081,7 @@ fn set_code_bindings(
     else {
         return false;
     };
-    send_workspace_edit("Edit properties".to_string(), edit, true)
+    workspace_edit::send("Edit properties".to_string(), edit, true)
 }
 
 /// Turns whitespace into `-` and drops every character that would make the text an invalid Slint identifier.
@@ -1192,7 +1135,7 @@ fn set_element_id(
     }) else {
         return;
     };
-    send_workspace_edit(
+    workspace_edit::send(
         "Rename element".to_string(),
         i_slint_editor_preview::editing::create_workspace_edit(element_url, element_version, edits),
         true,
@@ -1559,22 +1502,32 @@ fn project_image(image: &Path, project_root: &Path) -> Option<std::path::PathBuf
     })?
 }
 
+fn select_after_edit(location: ElementLocation, editing_text: bool) -> EditCallback {
+    Box::new(move |outcome| {
+        if matches!(outcome, EditOutcome::Applied) {
+            set_selected_element(
+                Some(ElementSelection { location, instance_index: 0, editing_text }),
+                SelectionNotification::Now,
+            );
+        }
+    })
+}
+
 fn submit_component_drop(
     edit: lsp_types::WorkspaceEdit,
     inserted: ElementLocation,
     component_name: String,
     kind: ui::ElementKind,
 ) {
-    if send_workspace_edit(format!("Add element {component_name}"), edit, false) {
-        set_selected_element(
-            Some(ElementSelection {
-                location: inserted,
-                instance_index: 0,
-                editing_text: kind == ui::ElementKind::Text,
-            }),
-            SelectionNotification::AfterUpdate,
-        );
-    }
+    workspace_edit::send_with_post_edit(
+        format!("Add element {component_name}"),
+        edit,
+        false,
+        PostEdit {
+            callback: Some(select_after_edit(inserted, kind == ui::ElementKind::Text)),
+            ..Default::default()
+        },
+    );
 }
 
 fn placeholder_node_text(selected: &i_slint_editor_preview::ElementRcNode) -> String {
@@ -1619,7 +1572,7 @@ fn delete_selected_element() {
         vec![lsp_types::TextEdit { range, new_text }],
     );
 
-    send_workspace_edit("Delete element".to_string(), edit, true);
+    workspace_edit::send("Delete element".to_string(), edit, true);
 }
 
 fn wrap_selected_element_in_layout(layout: SharedString) {
@@ -1642,12 +1595,12 @@ fn wrap_selected_element_in_layout(layout: SharedString) {
         return;
     };
 
-    if send_workspace_edit(format!("Wrap in {layout}"), edit, true) {
-        set_selected_element(
-            Some(ElementSelection { location: inserted, instance_index: 0, editing_text: false }),
-            SelectionNotification::AfterUpdate,
-        );
-    }
+    workspace_edit::send_with_post_edit(
+        format!("Wrap in {layout}"),
+        edit,
+        true,
+        PostEdit { callback: Some(select_after_edit(inserted, false)), ..Default::default() },
+    );
 }
 
 fn copy_selected_element() -> bool {
@@ -1699,37 +1652,28 @@ fn paste_element(at_pointer: bool, x: f32, y: f32) {
     let Some((edit, inserted)) = paste_edit else {
         return;
     };
-    if drop_location::workspace_edit_compiles(&document_cache, &edit)
-        != CompilationResult::ChangeCompiles
-    {
+    if workspace_edit::compiles(&document_cache, &edit) != CompilationResult::ChangeCompiles {
         return;
     }
 
-    element_selection::select_element_at_source_code_position(
-        inserted,
-        None,
-        SelectionNotification::AfterUpdate,
+    workspace_edit::send_with_post_edit(
+        "Paste element".to_string(),
+        edit,
+        false,
+        PostEdit { callback: Some(select_after_edit(inserted, false)), ..Default::default() },
     );
-    send_workspace_edit("Paste element".to_string(), edit, false);
 }
 
 fn resize_selected_element(x: f32, y: f32, width: f32, height: f32) {
-    let Some(element_selection) = &selected_element() else {
-        return;
-    };
-    let Some(element_node) = element_selection.as_element_node() else {
-        return;
-    };
-
+    let Some(selection) = selected_element() else { return };
     let Some((edit, label)) = resize_selected_element_impl(
-        &element_node,
-        element_selection.instance_index,
+        &selection,
         LogicalRect::new(LogicalPoint::new(x, y), CoreLogicalSize::new(width, height)),
     ) else {
         return;
     };
 
-    send_workspace_edit(label, edit, true);
+    workspace_edit::send(label, edit, true);
 }
 
 fn persist_selected_element_geometry() -> bool {
@@ -1744,28 +1688,25 @@ fn persist_selected_element_geometry() -> bool {
         return false;
     };
 
-    send_workspace_edit(label, edit, true)
+    let sent = workspace_edit::send(label, edit, true);
+    if !sent {
+        PREVIEW_STATE.with_borrow_mut(|state| state.reset_preview_overrides());
+    }
+    sent
 }
 
 fn rotate_selected_element(angle: f32) {
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-
-    let Some((edit, label)) =
-        rotate_selected_element_impl(&element_node, element_selection.instance_index, angle)
-    else {
-        return;
-    };
-
-    send_workspace_edit(label, edit, true);
+    let Some(selection) = selected_element() else { return };
+    let Some((edit, label)) = rotate_selected_element_impl(&selection, angle) else { return };
+    workspace_edit::send(label, edit, true);
 }
 
 fn rotate_selected_element_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     angle: f32,
 ) -> Option<(lsp_types::WorkspaceEdit, String)> {
-    let rotation = override_selected_element_rotation_impl(element_node, instance_index, angle)?;
+    let element_node = selection.as_element_node()?;
+    let rotation = override_selected_element_rotation_impl(selection, angle)?;
 
     let ElementLocation { path, offset } = element_node.location();
     let url = path.to_url()?;
@@ -1788,32 +1729,21 @@ fn rotate_selected_element_impl(
 }
 
 fn override_selected_element_rotation(angle: f32) {
-    let Some(element_selection) = &selected_element() else { return };
-    let Some(element_node) = element_selection.as_element_node() else { return };
-    let _ = override_selected_element_rotation_impl(
-        &element_node,
-        element_selection.instance_index,
-        angle,
-    );
+    let Some(selection) = selected_element() else { return };
+    let _ = override_selected_element_rotation_impl(&selection, angle);
 }
 
 /// Returns the applied parent-relative rotation in degrees, which the caller can commit to the
 /// source, or `None` when the element has no rotation debug hook to override.
 fn override_selected_element_rotation_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     angle: f32,
 ) -> Option<f64> {
     tracing::trace!("Setting rotation preview angle: {angle}");
 
     let component_instance = component_instance()?;
 
-    // `transform-rotation` is relative to the element's parent, so subtract the parent's
-    // absolute rotation. Like `parent_origin` for the geometry override, the parent's rotation
-    // rides along on the selected instance's geometry, so we don't have to guess which parent
-    // instance the element belongs to.
-    let Some(geometry) = element_node.geometries(&component_instance).get(instance_index).cloned()
-    else {
+    let Some(geometry) = selection.geometry(&component_instance) else {
         tracing::debug!("Selected element does not have geometry, refusing to override rotation");
         return None;
     };
@@ -1827,7 +1757,7 @@ fn override_selected_element_rotation_impl(
 
     PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
-        let id = element_node.property("transform-rotation");
+        let id = selection.location.property("transform-rotation");
         let Some(rotation_override) = overrides.lookup(&id) else {
             tracing::debug!(
                 "Element does not have a transform-rotation debug hook, cannot override rotation"
@@ -1856,18 +1786,14 @@ fn geometry_result(geometry: Option<LogicalRect>) -> ui::GeometryResult {
 }
 
 fn root_geometry_to_parent_geometry(geometry: ui::Geometry) -> ui::GeometryResult {
-    geometry_result((|| {
-        let element_selection = selected_element()?;
-        let element_node = element_selection.as_element_node()?;
-        let component_instance = component_instance()?;
-        let current_geometry = element_node.geometries(&component_instance);
-        let current_geometry = current_geometry.get(element_selection.instance_index)?;
+    geometry_result(selected_element().and_then(|selection| {
+        let current_geometry = selection.geometry(&component_instance()?)?;
         parent_relative_rect(
-            current_geometry,
+            &current_geometry,
             LogicalPoint::new(geometry.x, geometry.y),
             CoreLogicalSize::new(geometry.width, geometry.height),
         )
-    })())
+    }))
 }
 
 fn override_selected_element_geometry(
@@ -1877,16 +1803,13 @@ fn override_selected_element_geometry(
     height: f32,
     coordinate_space: ui::CoordinateSpace,
 ) -> ui::GeometryResult {
-    geometry_result((|| {
-        let element_selection = selected_element()?;
-        let element_node = element_selection.as_element_node()?;
+    geometry_result(selected_element().and_then(|selection| {
         override_selected_element_geometry_impl(
-            &element_node,
-            element_selection.instance_index,
+            &selection,
             LogicalRect::new(LogicalPoint::new(x, y), CoreLogicalSize::new(width, height)),
             coordinate_space,
         )
-    })())
+    }))
 }
 
 /// Maps the selection frame's root-space rectangle back into the element's parent coordinate
@@ -1932,18 +1855,14 @@ fn parent_relative_rect(
 }
 
 fn override_selected_element_geometry_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     rect: LogicalRect,
     coordinate_space: ui::CoordinateSpace,
 ) -> Option<LogicalRect> {
     tracing::trace!("Setting geometry preview: {rect:?} in {coordinate_space:?}");
     let component_instance = component_instance()?;
 
-    // The parent frame rides along on the selected instance's geometry, so we don't have to
-    // guess which parent instance contains the dragged point (which breaks once the element is
-    // dragged outside of its parent).
-    let geometry = element_node.geometries(&component_instance).get(instance_index).cloned()?;
+    let geometry = selection.geometry(&component_instance)?;
     if !geometry.renders_as_rectangle {
         tracing::debug!("Refusing to override geometry of a sheared element");
         return None;
@@ -1973,13 +1892,13 @@ fn override_selected_element_geometry_impl(
         })
         .collect::<Vec<_>>();
 
-    let location = element_node.location();
     PREVIEW_STATE.with_borrow(|preview_state| {
         let overrides = &preview_state.debug_hook_overrides;
         let property_overrides = values
             .into_iter()
             .map(|(name, value)| {
-                let property_override = overrides.interpreter_hook(&location.property(name))?;
+                let property_override =
+                    overrides.interpreter_hook(&selection.location.property(name))?;
                 Some((property_override, value))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -1990,7 +1909,7 @@ fn override_selected_element_geometry_impl(
     })?;
 
     component_instance.window().request_redraw();
-    element_node.geometries(&component_instance).get(instance_index).map(|geometry| geometry.rect)
+    Some(selection.geometry(&component_instance)?.rect)
 }
 
 fn corner_radius_property(corner: ui::CanvasCorner) -> &'static str {
@@ -2008,14 +1927,16 @@ fn override_selected_element_border_radius(
     single_corner: bool,
 ) {
     let Some(selection) = selected_element() else { return };
-    let Some(node) = selection.as_element_node() else { return };
     let Some(instance) = component_instance() else { return };
+    if selection.geometry(&instance).is_none() {
+        return;
+    }
 
     PREVIEW_STATE.with_borrow(|state| {
         for name in inspector::CORNERS {
             let value = (!single_corner || name == corner_radius_property(corner))
                 .then_some(slint_interpreter::Value::Number(length.into()));
-            state.debug_hook_overrides.set_override(&node.property(name), value);
+            state.debug_hook_overrides.set_override(&selection.location.property(name), value);
         }
     });
     instance.window().request_redraw();
@@ -2081,23 +2002,16 @@ fn persist_selected_element_border_radius() {
         return;
     };
 
-    send_workspace_edit("Changing border radius".to_string(), updates, false);
+    workspace_edit::send("Changing border radius".to_string(), updates, false);
 }
 
 fn resize_selected_element_impl(
-    element_node: &ElementRcNode,
-    instance_index: usize,
+    selection: &ElementSelection,
     rect: LogicalRect,
 ) -> Option<(lsp_types::WorkspaceEdit, String)> {
-    // apply as override, then commit.
-    override_selected_element_geometry_impl(
-        element_node,
-        instance_index,
-        rect,
-        ui::CoordinateSpace::Root,
-    )?;
-
-    persist_selected_element_geometry_impl(element_node)
+    let element_node = selection.as_element_node()?;
+    override_selected_element_geometry_impl(selection, rect, ui::CoordinateSpace::Root)?;
+    persist_selected_element_geometry_impl(&element_node)
 }
 
 fn persist_selected_element_geometry_impl(
@@ -2140,95 +2054,6 @@ fn persist_selected_element_geometry_impl(
         geometry_changes,
     )
     .map(|edit| (edit, "Repositioning element".to_owned()))
-}
-
-#[derive(Debug, Clone, Eq, PartialEq)]
-enum CompilationResult {
-    ChangeCompiles,
-    ChangeFails,
-    NoChange,
-}
-
-fn workspace_edit_source_file(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    source_code: &SourceCodeCache,
-    url: &lsp_types::Url,
-) -> Option<i_slint_compiler::diagnostics::SourceFile> {
-    let path = SourcePath::from_url(url);
-    if path.as_native_path().is_some_and(i_slint_compiler::project_file::is_project_file) {
-        let source = source_code.get(url)?;
-        Some(std::sync::Arc::new(i_slint_compiler::diagnostics::SourceFileInner::new(
-            path,
-            source.code.to_string(),
-        )))
-    } else {
-        Some(document_cache.get_document(url)?.node.as_ref()?.source_file.clone())
-    }
-}
-
-fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit: bool) -> bool {
-    let Some(document_cache) = document_cache() else {
-        return false;
-    };
-    let mut fingerprints = std::collections::BTreeMap::new();
-    let result = PREVIEW_STATE.with_borrow(|state| {
-        let sources = text_edit::EditIterator::new(&edit)
-            .map(|(document, _)| document.uri)
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .map(|url| {
-                let source = workspace_edit_source_file(&document_cache, &state.source_code, &url)?;
-                fingerprints.insert(url.clone(), crate::fingerprint(source.source()?.as_bytes()));
-                Some((url, source))
-            })
-            .collect::<Option<HashMap<_, _>>>()?;
-        text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |url| {
-            sources.get(url).cloned()
-        })
-        .ok()
-    });
-    let Some(result) = result else { return false };
-    if result.is_empty() {
-        return false;
-    }
-    let proposed = PREVIEW_STATE.with_borrow(|state| {
-        let url = state.current_component()?.url;
-        let edited = result.iter().find(|edited| edited.url == url)?;
-        Some((url, Rc::<str>::from(edited.contents.as_str())))
-    });
-    let documents: Vec<_> = result.iter().map(|edited| edited.url.clone()).collect();
-
-    if test_edit {
-        let test_result = drop_location::edited_text_compiles(&document_cache, result);
-        match test_result {
-            CompilationResult::ChangeCompiles => {}
-            CompilationResult::ChangeFails => return false,
-            CompilationResult::NoChange => return true,
-        }
-    }
-
-    PREVIEW_STATE.with_borrow_mut(|preview_state| {
-        if !undo_redo::text_edit_ready(preview_state) {
-            tracing::debug!(%label, "Preview: waiting for current source before editing");
-            return false;
-        }
-        if let Some((url, contents)) = proposed {
-            preview_state.history.stage(&url, contents);
-        }
-        preview_state.wait_for_documents(documents.iter());
-        preview_state
-            .to_lsp
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit {
-                label: Some(label),
-                edit,
-                fingerprints,
-            })
-            .unwrap();
-        true
-    })
 }
 
 fn change_style() {
@@ -2309,7 +2134,7 @@ fn previewed_component_changed() {
 
         apply_live_preview_data();
 
-        PREVIEW_STATE.with_borrow_mut(|preview_state| {
+        let root_element = PREVIEW_STATE.with_borrow_mut(|preview_state| {
             preview_state.known_components = components;
 
             let document_cache = Rc::new(document_cache);
@@ -2333,20 +2158,38 @@ fn previewed_component_changed() {
                 }
                 ui::ui_set_uses_widgets(&api, uses_widgets);
                 ui::ui_set_project_components(&api, &preview_state.known_components);
-                let component =
-                    document_cache.component(&previewed_url, preview_component.as_deref());
+                let root = document_cache
+                    .component(&previewed_url, preview_component.as_deref())
+                    .and_then(|component| component.node.clone());
+                let root_element = root.as_ref().map(|node| ElementLocation::of(&node.Element()));
                 let project_directory = previewed_url.to_file_path().ok().and_then(|file| {
                     project_directory(preview_state.current_project_root.as_ref(), &file)
                 });
-                outline::reset_outline(
-                    &api,
-                    component,
-                    document_cache.clone(),
+                api.set_outline(outline::model(
+                    root,
+                    &document_cache,
                     project_directory.as_deref(),
-                );
+                ));
                 ui::ui_set_preview_data(&api, preview_data, preview_component.clone());
+                return root_element;
             }
+            None
         });
+
+        let select_root_element = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+            let select = preview_state.select_root_element
+                && preview_state.selected.is_none()
+                && preview_state.text_edit_session.is_none();
+            preview_state.select_root_element = false;
+            select
+        });
+        if select_root_element && let Some(root_element) = root_element {
+            element_selection::select_element_at_source_code_position(
+                root_element,
+                None,
+                SelectionNotification::Never,
+            );
+        }
     }
 }
 
@@ -2500,44 +2343,18 @@ async fn reload_timer_function(project_generation: u64) {
 }
 
 fn preview_instance_ready() {
-    let (selection, notify_editor) = PREVIEW_STATE.with_borrow_mut(|state| {
-        (
-            state
-                .text_edit_session
-                .as_ref()
-                .map(|session| session.target.clone())
-                .or_else(|| state.selected.clone()),
-            std::mem::take(&mut state.notify_editor_about_selection_after_update),
-        )
+    let selection = PREVIEW_STATE.with_borrow(|state| {
+        state
+            .text_edit_session
+            .as_ref()
+            .map(|session| session.target.clone())
+            .or_else(|| state.selected.clone())
     });
     if let Some(selection) = selection {
         element_selection::restore_selection(selection, SelectionNotification::Never);
     }
     inline_text_edit::refresh();
-    if notify_editor {
-        notify_restored_selection();
-    }
-}
-
-fn notify_restored_selection() {
-    let lsp = PREVIEW_STATE.with_borrow(|state| state.to_lsp.borrow().clone());
-    let Some(lsp) = lsp else { return };
-    let Some(selection) = selected_element() else {
-        lsp.send(&PreviewToLspMessage::ClearHighlight).ok();
-        return;
-    };
-    let Some(element_node) = selection.as_element_node() else { return };
-    let format = PREVIEW_STATE.with_borrow(|state| state.format());
-    let (path, position) = element_node.with_element_node(|node| {
-        let source_file = &node.source_file;
-        (
-            source_file.path().to_url(),
-            util::text_size_to_lsp_position(source_file, selection.location.offset, format),
-        )
-    });
-    if let Some(url) = path {
-        lsp.ask_editor_to_show_document(url, lsp_types::Range::new(position, position), false).ok();
-    }
+    undo_redo::finish_edit();
 }
 
 fn hovered_element_changed(source_uri: SharedString, offset: i32) {
@@ -2728,7 +2545,15 @@ fn record_compilation(
             return;
         }
         if let Some(source) = inputs.get(&component.url) {
-            state.history.record(&component.url, source.code.clone());
+            // An unrelated reload can finish while the host is still writing the file.
+            if !state.pending_documents.contains(&component.url)
+                && state
+                    .source_code
+                    .get(&component.url)
+                    .is_some_and(|latest| latest.code == source.code)
+            {
+                state.history.record(&component.url, source.code.clone(), compiled.is_some());
+            }
             if let Some(compiled) = compiled {
                 state.history.save_snapshot(&component.url, compiled, inputs, source_file_versions);
             }
@@ -2777,6 +2602,13 @@ async fn reload_preview_impl(
         i_slint_editor_preview::ByteFormat::Utf16
     };
 
+    let target = source
+        .as_deref()
+        .and_then(|contents| {
+            PREVIEW_STATE
+                .with_borrow(|state| state.history.component_to_show(&component.url, contents))
+        })
+        .or_else(|| component.component.clone());
     let compile_inputs = Rc::downgrade(&inputs);
     let (mut diagnostics, compiled, open_import_callback, source_file_versions, no_component) =
         parse_source(
@@ -2785,7 +2617,7 @@ async fn reload_preview_impl(
             version,
             source,
             style,
-            component.component.clone(),
+            target,
             move |path| {
                 let inputs = compile_inputs.upgrade();
                 Box::pin(async move {
@@ -2847,11 +2679,17 @@ async fn reload_preview_impl(
             if current != &component {
                 return false;
             }
-            current.component = Some(loaded_component_name);
+            current.component = Some(loaded_component_name.clone());
             true
         });
         if current_preview_loaded {
             record_current_project();
+            if component.component.as_ref() != Some(&loaded_component_name) {
+                request_preview(PreviewComponent {
+                    url: component.url,
+                    component: Some(loaded_component_name),
+                });
+            }
         }
     }
 
@@ -3074,7 +2912,6 @@ fn set_drop_image(drop_image: Option<(slint::Image, LogicalRect)>) {
 pub enum SelectionNotification {
     Never,
     Now,
-    AfterUpdate,
 }
 
 fn set_selected_element(
@@ -3103,9 +2940,6 @@ fn set_selected_element(
     };
 
     let element_node = selection.as_ref().and_then(|s| s.as_element_node());
-    let notify_editor_about_selection_after_update =
-        editor_notification == SelectionNotification::AfterUpdate;
-
     let (lsp, format, selection_cleared) = PREVIEW_STATE.with_borrow_mut(move |preview_state| {
         let had_selection = preview_state.selected.is_some() || selection.is_some();
         let is_in_layout = parent_layout_kind != ui::LayoutKind::None;
@@ -3159,30 +2993,29 @@ fn set_selected_element(
                     ui::LayoutKind::Flexbox => properties::LayoutKind::FlexboxLayout,
                 };
                 if let Some(editor_ui) = &preview_state.editor_ui {
-                    preview_state.property_range_declarations = Some(ui::ui_set_properties(
-                        &api,
-                        &properties_api,
-                        editor_ui.window(),
-                        &document_cache,
-                        properties::query_properties(&uri, version, &selection, in_layout).ok(),
-                    ));
+                    preview_state.inspector_selection = Some(inspector::Selection {
+                        location: selection.location(),
+                        version,
+                        properties: ui::ui_set_properties(
+                            &api,
+                            &properties_api,
+                            editor_ui.window(),
+                            &document_cache,
+                            properties::query_properties(&uri, version, &selection, in_layout).ok(),
+                        ),
+                    });
                 }
-            } else if selection.is_none()
-                || (!notify_editor_about_selection_after_update
-                    && preview_state.pending_documents.is_empty())
-            {
+            } else if selection.is_none() || preview_state.pending_documents.is_empty() {
                 api.set_current_element(Default::default());
                 properties_api.set_properties(Default::default());
                 api.set_selection(ui::Selection { highlight_index: -1, ..Default::default() });
-                preview_state.property_range_declarations = None;
+                preview_state.inspector_selection = None;
                 selection = None;
             }
         }
 
         let selection_cleared = had_selection && selection.is_none();
         preview_state.selected = selection;
-        preview_state.notify_editor_about_selection_after_update =
-            notify_editor_about_selection_after_update;
 
         (preview_state.to_lsp.borrow().clone().unwrap(), preview_state.format(), selection_cleared)
     });
@@ -3435,7 +3268,7 @@ pub mod test {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use i_slint_editor_preview::PreviewToLsp;
+    use i_slint_editor_preview::{PreviewToLsp, editing::text_edit};
     use i_slint_live_preview::protocol::PreviewToLspMessage;
     use slint::Model;
     use std::assert_matches;
@@ -4183,53 +4016,7 @@ mod tests {
     }
 
     #[test]
-    fn project_display_edits_use_the_raw_manifest() {
-        let editor = availability_test_editor();
-        apply_availability_test_source(
-            &editor,
-            "export component Main inherits Rectangle {}",
-            true,
-        );
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("slint-project.json");
-        let url = Url::from_file_path(&path).unwrap();
-        let original = r#"{"edition":"1.20","main":"main.slint",/* keep */"metadata":{"visual-editor":{"old":"🦊"}}}"#;
-        std::fs::write(&path, original).unwrap();
-        set_contents(&VersionedUrl::new(url.clone(), Some(1)), original.into());
-        let messages = Rc::new(RefCell::new(Vec::new()));
-        PREVIEW_STATE.with_borrow_mut(|state| {
-            *state.to_lsp.borrow_mut() =
-                Some(Rc::new(CapturePreviewToLsp { messages: messages.clone() }));
-        });
-        let document_cache = document_cache().unwrap();
-        let source_file = PREVIEW_STATE.with_borrow(|state| {
-            workspace_edit_source_file(&document_cache, &state.source_code, &url).unwrap()
-        });
-        let edit = project_file::update_displays_edit(
-            &source_file,
-            Some(1),
-            &[ui::Display { width: 720, height: 1280, name: "Tablet".into() }],
-            document_cache.format,
-        )
-        .unwrap();
-        assert!(send_workspace_edit("Displays".into(), edit.clone(), true));
-        assert!(!send_workspace_edit("Successive displays".into(), edit.clone(), true));
-        let result =
-            text_edit::apply_workspace_edit_with_source(&edit, document_cache.format, |_| {
-                Some(source_file.clone())
-            })
-            .unwrap();
-        assert!(result[0].contents.contains("Tablet"));
-        assert!(result[0].contents.contains("/* keep */"));
-        assert_eq!(inspector_test_workspace_edit(&messages.borrow()), edit);
-        set_contents(&VersionedUrl::new(url, None), result[0].contents.clone());
-        preview_instance_ready();
-        assert!(!editor.global::<ui::Api>().get_undo_enabled());
-        reset_preview_state(Default::default());
-    }
-
-    #[test]
-    fn adding_component_sends_the_edit_before_clearing_and_reloads_its_source() {
+    fn adding_component_keeps_the_current_preview_until_its_source_arrives() {
         let editor = availability_test_editor();
         apply_availability_test_source(
             &editor,
@@ -4244,6 +4031,7 @@ mod tests {
                 Some(Rc::new(CapturePreviewToLsp { messages: messages.clone() }));
         });
 
+        let original_selection = selected_element().unwrap();
         add_new_component();
 
         let messages = messages.borrow();
@@ -4255,14 +4043,15 @@ mod tests {
             panic!("Expected one edited file");
         };
         PREVIEW_STATE.with_borrow(|state| {
-            assert!(state.component_instance().is_none());
+            assert!(state.component_instance().is_some());
             assert!(state.dependencies.contains(&url));
+            assert_eq!(state.current_component().unwrap().component.as_deref(), Some("Main"));
             assert_eq!(
-                state.current_component().unwrap().component.as_deref(),
+                state.history.component_to_show(&url, &edited.contents).as_deref(),
                 Some("MyComponent")
             );
-            assert!(state.selected.is_some());
-            assert!(state.notify_editor_about_selection_after_update);
+            assert!(state.history.component_to_show(&url, "export component Other {}").is_none());
+            assert_eq!(state.selected.as_ref(), Some(&original_selection));
         });
         set_contents(&VersionedUrl::new(url, Some(25)), edited.contents.clone());
         assert_eq!(
@@ -4302,13 +4091,8 @@ mod tests {
 
     #[test]
     fn unselect_respects_selection_notification() {
-        for notification in [
-            SelectionNotification::Never,
-            SelectionNotification::Now,
-            SelectionNotification::AfterUpdate,
-        ] {
+        for notification in [SelectionNotification::Never, SelectionNotification::Now] {
             let notify_now = notification == SelectionNotification::Now;
-            let notify_after_update = notification == SelectionNotification::AfterUpdate;
             let messages = Rc::new(RefCell::new(Vec::new()));
             reset_preview_state(messages.clone());
             PREVIEW_STATE.with_borrow_mut(|state| {
@@ -4326,7 +4110,6 @@ mod tests {
 
             PREVIEW_STATE.with_borrow(|state| {
                 assert!(state.selected.is_none());
-                assert_eq!(state.notify_editor_about_selection_after_update, notify_after_update);
             });
             if notify_now {
                 assert_matches!(
@@ -4383,16 +4166,43 @@ mod tests {
         }
 
         #[test]
-        fn a_source_position_outside_the_preview_selects_nothing() {
+        fn a_source_position_outside_the_preview_keeps_the_selection() {
             let editor = availability_test_editor();
             apply_availability_test_source(&editor, SOURCE_POSITION_TEST, true);
             let other = Url::from_file_path(std::env::temp_dir().join("outside.slint")).unwrap();
+            let selected = selected_element();
 
             show_source_position(other, INSIDE_TEXT);
 
-            assert_eq!(selected_element(), None);
+            assert_eq!(selected_element(), selected);
             reset_preview_state(Default::default());
         }
+    }
+
+    #[test]
+    fn loading_a_preview_selects_its_root_element() {
+        let editor = availability_test_editor();
+        let source = "export component Main inherits Rectangle {\n    Rectangle { width: 10px; height: 10px; }\n}";
+        apply_availability_test_source(&editor, source, true);
+
+        assert_eq!(
+            selected_element().map(|selection| u32::from(selection.location.offset)),
+            source.find("Rectangle {").map(|offset| offset as u32)
+        );
+        reset_preview_state(Default::default());
+    }
+
+    #[test]
+    fn reloading_a_preview_keeps_an_empty_selection() {
+        let editor = availability_test_editor();
+        let source = "export component Main inherits Rectangle {\n    Rectangle { width: 10px; height: 10px; }\n}";
+        apply_availability_test_source(&editor, source, true);
+        element_selection::unselect_element(SelectionNotification::Never);
+
+        apply_availability_test_source(&editor, source, true);
+
+        assert_eq!(selected_element(), None);
+        reset_preview_state(Default::default());
     }
 
     #[test]
@@ -4822,19 +4632,18 @@ export component Main {
         instance: &ComponentInstance,
         id: &str,
     ) -> slint_interpreter::highlight::HighlightedRect {
-        let location = ElementLocation {
-            path: i_slint_editor_preview::test::main_test_file_name(),
-            offset: element_offset(id).into(),
-        };
-        *instance.component_positions(&location).first().expect("geometry")
+        selection_of(id).geometry(instance).expect("geometry")
     }
 
-    fn element_node_of(id: &str) -> ElementRcNode {
-        let path = i_slint_editor_preview::test::main_test_file_name();
-        document_cache()
-            .expect("document cache")
-            .element_at_offset(&path.to_url().unwrap(), element_offset(id).into())
-            .expect("element node")
+    fn selection_of(id: &str) -> ElementSelection {
+        ElementSelection {
+            location: ElementLocation {
+                path: i_slint_editor_preview::test::main_test_file_name(),
+                offset: element_offset(id).into(),
+            },
+            instance_index: 0,
+            editing_text: false,
+        }
     }
 
     /// Wires `instance` into the preview state the way `set_preview_factory` does, so that the
@@ -4870,7 +4679,7 @@ export component Main {
         let cache = document_cache().unwrap();
         PREVIEW_STATE.with_borrow(|state| {
             text_edit::apply_workspace_edit_with_source(edit, cache.format, |url| {
-                workspace_edit_source_file(&cache, &state.source_code, url)
+                workspace_edit::source_file(&cache, &state.source_code, url)
             })
             .unwrap()
         })
@@ -4928,7 +4737,7 @@ export component Main {
         assert!(inspector::commit_properties());
 
         set_contents(&VersionedUrl::new(url, None), ROTATED_SOURCE.into());
-        assert!(file_edit_pending());
+        assert!(workspace_edit::is_pending());
         reset_preview_state(Default::default());
     }
 
@@ -4938,6 +4747,8 @@ export component Main {
         inspector_test_target(&editor, ROTATED_SOURCE);
         let url = PREVIEW_STATE.with_borrow(|state| state.current_component().unwrap().url);
         let messages = inspector_test_messages();
+        // A live edit needs the document cache only when it commits to source.
+        let cache = PREVIEW_STATE.with_borrow(|state| state.document_cache.take());
         for (name, value) in [
             ("transform-rotation", inspector_number(45., "deg")),
             ("border-width", inspector_number(3., "px")),
@@ -4945,6 +4756,7 @@ export component Main {
         ] {
             assert!(inspector::preview_property(name.into(), value));
         }
+        PREVIEW_STATE.with_borrow(|state| state.document_cache.replace(cache));
         let instance = component_instance().unwrap();
         assert_eq!(
             instance.component_positions(&ElementLocation {
@@ -5060,7 +4872,7 @@ export component Main {
         }
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
         assert!(inspector::commit_properties());
-        assert!(file_edit_pending());
+        assert!(workspace_edit::is_pending());
         let undo_while_pending = api.get_undo_enabled();
         assert_eq!(properties_api.get_recent_fills().row_count(), 0);
         let edit = inspector_test_workspace_edit(&messages.as_ref().borrow());
@@ -5166,11 +4978,11 @@ export component Main {
             let source = ROTATED_SOURCE.replace("height: 60px;", &format!("height: 60px; {radii}"));
             inspector_test_target(&editor, &source);
             let messages = inspector_test_messages();
-            let node = element_node_of("inner");
+            let location = selected_element().unwrap().location;
             PREVIEW_STATE.with_borrow(|state| {
                 for &(corner, radius) in overrides {
                     state.debug_hook_overrides.set_override(
-                        &node.property(corner_radius_property(corner)),
+                        &location.property(corner_radius_property(corner)),
                         Some(slint_interpreter::Value::Number(radius.into())),
                     );
                 }
@@ -5246,7 +5058,7 @@ export component Main {
             let instance = component_instance().unwrap();
             let before = geometry_of(&instance, "inner").transform_rotation;
             assert!(
-                override_selected_element_rotation_impl(&element_node_of("inner"), 0, 42.)
+                override_selected_element_rotation_impl(&selected_element().unwrap(), 42.)
                     .is_some()
             );
             let previous = geometry_of(&instance, "inner").transform_rotation;
@@ -5280,7 +5092,7 @@ export component Main {
             }
             assert_eq!(geometry_of(&instance, "inner").transform_rotation, previous);
             PREVIEW_STATE.with_borrow(|state| assert!(state.inspector_edit.is_none()));
-            assert!(!file_edit_pending());
+            assert!(!workspace_edit::is_pending());
             assert!(messages.as_ref().borrow().is_empty());
         }
         reset_preview_state(Default::default());
@@ -5297,7 +5109,7 @@ export component Main {
         let messages = inspector_test_messages();
         override_selected_element_border_radius(ui::CanvasCorner::TopRight, 12., true);
         persist_selected_element_border_radius();
-        assert!(!file_edit_pending());
+        assert!(!workspace_edit::is_pending());
         assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
@@ -5308,13 +5120,12 @@ export component Main {
         inspector_test_target(&editor, ROTATED_SOURCE);
         let messages = inspector_test_messages();
         override_selected_element_geometry_impl(
-            &element_node_of("inner"),
-            0,
+            &selected_element().unwrap(),
             LogicalRect::new(LogicalPoint::new(20.1, 30.), CoreLogicalSize::new(40., 60.)),
             ui::CoordinateSpace::Parent,
         );
         assert!(!persist_selected_element_geometry());
-        assert!(!file_edit_pending());
+        assert!(!workspace_edit::is_pending());
         assert!(messages.as_ref().borrow().is_empty());
         reset_preview_state(Default::default());
     }
@@ -5363,11 +5174,10 @@ export component Main {
         let editor = availability_test_editor();
         apply_availability_test_source(&editor, ROTATED_SOURCE, true);
         let instance = component_instance().unwrap();
-        let node = element_node_of("inner");
+        let selection = selection_of("inner");
         let before = geometry_of(&instance, "inner");
         override_selected_element_geometry_impl(
-            &node,
-            0,
+            &selection,
             LogicalRect::new(
                 LogicalPoint::new(before.rect.origin.x + 10., before.rect.origin.y),
                 before.rect.size,
@@ -5377,16 +5187,8 @@ export component Main {
         let overridden = geometry_of(&instance, "inner");
         assert_ne!(overridden.local_rect, before.local_rect);
 
-        let path = i_slint_editor_preview::test::main_test_file_name();
-        element_selection::restore_selection(
-            ElementSelection {
-                location: ElementLocation { path, offset: element_offset("inner").into() },
-                instance_index: 0,
-                editing_text: false,
-            },
-            SelectionNotification::Never,
-        );
-        assert!(override_selected_element_rotation_impl(&node, 0, before.angle + 10.).is_some());
+        element_selection::restore_selection(selection.clone(), SelectionNotification::Never);
+        assert!(override_selected_element_rotation_impl(&selection, before.angle + 10.).is_some());
         assert!(inspector::preview_property(
             "transform-rotation".into(),
             inspector_number(60., "deg")
@@ -5395,7 +5197,7 @@ export component Main {
 
         let dark = i_slint_core::items::ColorScheme::Dark;
         editor.global::<ui::Api>().set_preview_color_scheme(dark);
-        let width = node.property("width");
+        let width = selection.location.property("width");
         PREVIEW_STATE.with_borrow(|state| {
             state
                 .debug_hook_overrides
@@ -5503,16 +5305,19 @@ export component Main {
         let instance = test::interpret_test("fluent", ROTATED_SOURCE);
         install_preview_instance(&instance);
 
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.selected = Some(selection_of("inner"));
+            state.document_cache.replace(None);
+        });
         let before = geometry_of(&instance, "inner");
-        override_selected_element_geometry_impl(
-            &element_node_of("inner"),
-            0,
-            LogicalRect::new(
-                LogicalPoint::new(before.rect.origin.x + 10., before.rect.origin.y),
-                before.local_rect.size,
-            ),
+        let result = override_selected_element_geometry(
+            before.rect.origin.x + 10.,
+            before.rect.origin.y,
+            before.local_rect.width(),
+            before.local_rect.height(),
             ui::CoordinateSpace::Root,
         );
+        assert!(result.valid);
 
         let after = geometry_of(&instance, "inner");
         // The parent turns by 90 degrees, so dragging to the right moves the element up.
@@ -5551,15 +5356,15 @@ export component Main {
         apply_availability_test_source(&editor, SOURCE, true);
         let path = i_slint_editor_preview::test::main_test_file_name();
         let offset = SOURCE.rfind("Rectangle").unwrap() as u32;
-        let node = document_cache()
-            .unwrap()
-            .element_at_offset(&path.to_url().unwrap(), offset.into())
-            .unwrap();
-        let before = node.geometries(&component_instance().unwrap())[0].rect;
+        let selection = ElementSelection {
+            location: ElementLocation { path, offset: offset.into() },
+            instance_index: 0,
+            editing_text: false,
+        };
+        let before = selection.geometry(&component_instance().unwrap()).unwrap().rect;
 
         let (edit, _) = resize_selected_element_impl(
-            &node,
-            0,
+            &selection,
             LogicalRect::new(before.origin, CoreLogicalSize::new(before.width(), 80.)),
         )
         .unwrap();

@@ -9,11 +9,14 @@ use i_slint_core::window::WindowInner;
 use i_slint_core::{MotionPreference, SharedString, SharedVector};
 use std::os::raw::c_void;
 
-struct RootWrapper<'a>(&'a ItemTreeRc);
+struct RootWrapper<'a>(&'a ItemTreeRc, Option<&'a WindowAdapterRc>);
 
 impl ElementRoot for RootWrapper<'_> {
     fn item_tree(&self) -> ItemTreeRc {
-        self.0.clone()
+        self.1.map_or_else(
+            || self.0.clone(),
+            |window_adapter| WindowInner::from_pub(window_adapter.window()).component(),
+        )
     }
 }
 
@@ -84,16 +87,22 @@ pub extern "C" fn slint_testing_use_native_popup(window_adapter: &WindowAdapterR
 
 #[unsafe(no_mangle)]
 pub extern "C" fn slint_testing_active_popup_count(window_adapter: &WindowAdapterRc) -> usize {
-    WindowInner::from_pub(window_adapter.window()).active_popups().len()
+    WindowInner::from_pub(window_adapter.window()).sub_windows().len()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn slint_testing_live_window_count() -> usize {
+    crate::testing_backend::live_window_count()
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn slint_testing_element_visit_elements(
     root: &ItemTreeRc,
+    window_adapter: Option<&WindowAdapterRc>,
     user_data: *mut c_void,
     visitor: unsafe extern "C" fn(*mut c_void, &ElementHandle) -> bool,
 ) -> bool {
-    RootWrapper(root)
+    RootWrapper(root, window_adapter)
         .root_element()
         .query_descendants()
         .match_predicate(move |element| unsafe { visitor(user_data, element) })
@@ -104,31 +113,37 @@ pub unsafe extern "C" fn slint_testing_element_visit_elements(
 #[unsafe(no_mangle)]
 pub extern "C" fn slint_testing_element_find_by_accessible_label(
     root: &ItemTreeRc,
+    window_adapter: Option<&WindowAdapterRc>,
     label: &Slice<u8>,
     out: &mut SharedVector<ElementHandle>,
 ) {
     let Ok(label) = core::str::from_utf8(label.as_slice()) else { return };
-    out.extend(ElementHandle::find_by_accessible_label(&RootWrapper(root), label))
+    out.extend(ElementHandle::find_by_accessible_label(&RootWrapper(root, window_adapter), label))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn slint_testing_element_find_by_element_id(
     root: &ItemTreeRc,
+    window_adapter: Option<&WindowAdapterRc>,
     element_id: &Slice<u8>,
     out: &mut SharedVector<ElementHandle>,
 ) {
     let Ok(element_id) = core::str::from_utf8(element_id.as_slice()) else { return };
-    out.extend(ElementHandle::find_by_element_id(&RootWrapper(root), element_id));
+    out.extend(ElementHandle::find_by_element_id(&RootWrapper(root, window_adapter), element_id));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn slint_testing_element_find_by_element_type_name(
     root: &ItemTreeRc,
+    window_adapter: Option<&WindowAdapterRc>,
     type_name: &Slice<u8>,
     out: &mut SharedVector<ElementHandle>,
 ) {
     let Ok(type_name) = core::str::from_utf8(type_name.as_slice()) else { return };
-    out.extend(ElementHandle::find_by_element_type_name(&RootWrapper(root), type_name));
+    out.extend(ElementHandle::find_by_element_type_name(
+        &RootWrapper(root, window_adapter),
+        type_name,
+    ));
 }
 
 #[unsafe(no_mangle)]

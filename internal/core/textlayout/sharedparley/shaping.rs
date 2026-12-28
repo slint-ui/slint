@@ -17,6 +17,10 @@ use super::*;
 /// that visually marks them as code.
 const INLINE_CODE_FONT_SCALE: f32 = 0.85;
 
+// Proportions of GitHub's Markdown style.
+pub(super) const QUOTE_INDENT_EM: f32 = 1.25;
+pub(super) const QUOTE_BAR_WIDTH_EM: f32 = 0.2;
+
 std::thread_local! {
     static LAYOUT_CONTEXT: RefCell<parley::LayoutContext<Brush>> = Default::default();
 }
@@ -44,6 +48,11 @@ pub(super) struct LayoutWithoutLineBreaksBuilder {
 }
 
 impl LayoutWithoutLineBreaksBuilder {
+    /// The x offset of one block quote level, in whole pixels.
+    pub(super) fn quote_step(&self) -> PhysicalLength {
+        PhysicalLength::new((self.pixel_size * self.scale_factor * QUOTE_INDENT_EM).get().round())
+    }
+
     pub(super) fn new(
         font_request: Option<FontRequest>,
         line_height_factor: Option<f32>,
@@ -365,6 +374,10 @@ impl ParagraphSource<'_> {
         let link_color = self.styled.map(|_| source.link_color);
         source.builder.build(font_context, self.text, formatting, link_color)
     }
+
+    fn quote_depth(&self) -> u8 {
+        self.styled.map_or(0, |styled| styled.quote_depth)
+    }
 }
 
 /// The lengths of the longest prefix and then suffix that `old` and `new` have in common.
@@ -398,7 +411,11 @@ pub(super) fn create_text_paragraphs(
                     (styled.links.clone(), code_ranges)
                 })
                 .unwrap_or_default();
-            TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges)
+            let quote_depth = paragraph.quote_depth();
+            let mut shaped =
+                TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges);
+            shaped.quote_depth = quote_depth;
+            shaped
         });
     for (paragraph, range) in paragraphs.iter_mut().zip(&source.ranges) {
         paragraph.range = range.clone();
@@ -413,8 +430,13 @@ pub(super) fn paragraph_content_widths(
     font_context: &mut FontContext,
     previous: Option<(Vec<parley::ContentWidths>, TextSource)>,
 ) -> Vec<parley::ContentWidths> {
+    let quote_step = source.builder.quote_step();
     source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-        paragraph.build(source, font_context).calculate_content_widths()
+        let mut widths = paragraph.build(source, font_context).calculate_content_widths();
+        let x = (quote_step * paragraph.quote_depth() as f32).get();
+        widths.min += x;
+        widths.max += x;
+        widths
     })
 }
 
@@ -518,6 +540,8 @@ pub(super) struct TextParagraph {
     pub(super) broken_for: Option<(Option<PhysicalLength>, parley::Alignment)>,
     /// The width and height of the lines when broken without a maximum width.
     pub(super) unconstrained_size: Option<PhysicalSize>,
+    /// See [`i_slint_common::styled_text::StyledTextParagraph::quote_depth`].
+    pub(super) quote_depth: u8,
 }
 
 impl TextParagraph {
@@ -540,6 +564,14 @@ impl TextParagraph {
                 .collect(),
             broken_for: None,
             unconstrained_size: None,
+            quote_depth: 0,
         }
+    }
+
+    /// The paragraph's x offset in the layout.
+    /// Cursor and selection geometry ignore it,
+    /// because only `StyledText` has quotes and it has no cursor or selection.
+    pub(super) fn x(&self, quote_step: PhysicalLength) -> PhysicalLength {
+        quote_step * self.quote_depth as f32
     }
 }

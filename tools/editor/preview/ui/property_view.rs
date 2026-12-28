@@ -8,7 +8,7 @@ use lsp_types::Url;
 use smol_str::SmolStr;
 
 use i_slint_compiler::{
-    element_type::ElementType,
+    element_type::{ElementType, PropertyLookupMode},
     expression_tree::Expression,
     expression_types::MouseCursorInner,
     langtype, literals, object_tree,
@@ -394,7 +394,7 @@ pub fn map_properties_to_ui(
     window_adapter: &Rc<dyn slint::platform::WindowAdapter>,
 ) -> Option<(
     ui::ElementInformation,
-    HashMap<SmolStr, ui::PropertyDeclaration>,
+    ui::InspectorProperties,
     Rc<ui::search_model::SearchModel<ui::PropertyGroup>>,
 )> {
     use std::cmp::Ordering;
@@ -408,7 +408,7 @@ pub fn map_properties_to_ui(
 
     let mut property_groups: HashMap<(SmolStr, u32), Vec<ui::PropertyInformation>> = HashMap::new();
 
-    let mut declarations = HashMap::new();
+    let mut inspector_properties = HashMap::new();
 
     fn property_group_from(
         groups: &mut HashMap<(SmolStr, u32), Vec<ui::PropertyInformation>>,
@@ -428,7 +428,15 @@ pub fn map_properties_to_ui(
             Some(window_adapter),
         );
 
-        declarations.insert(pi.name.clone(), declared_at);
+        // A local declaration can shadow a property listed in an inherited group.
+        let ty = properties
+            .element_rc_node
+            .element
+            .borrow()
+            .lookup_property(&pi.name, PropertyLookupMode::ComponentLocal)
+            .property_type;
+        inspector_properties
+            .insert(pi.name.clone(), ui::InspectorProperty { ty, declaration: declared_at });
 
         property_group_from(
             &mut property_groups,
@@ -465,7 +473,7 @@ pub fn map_properties_to_ui(
             source_version,
             offset: u32::from(element.offset) as i32,
         },
-        declarations,
+        inspector_properties,
         Rc::new(ui::search_model::SearchModel::new(
             VecModel::from(
                 keys.iter()

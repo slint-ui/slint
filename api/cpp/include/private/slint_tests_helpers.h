@@ -83,6 +83,11 @@ inline size_t active_popup_count(const Component *component)
     return cbindgen_private::slint_testing_active_popup_count(&component->window().window_handle());
 }
 
+inline size_t live_window_count()
+{
+    return cbindgen_private::slint_testing_live_window_count();
+}
+
 #define assert_eq(A, B)                                                                            \
     slint::private_api::testing::assert_eq_impl(A, B, #A, #B, __FILE__, __LINE__)
 

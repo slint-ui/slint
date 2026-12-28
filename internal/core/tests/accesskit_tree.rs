@@ -13,6 +13,7 @@ use accesskit::{
 use i_slint_core::accessibility::accesskit_tree::{
     AccessKitHost, AccessKitTree, DeferredAccessKitAction,
 };
+use i_slint_core::items::InputType;
 use i_slint_core::window::{WindowAdapter, WindowInner};
 use slint::ComponentHandle;
 use std::cell::Cell;
@@ -255,6 +256,17 @@ slint::slint! {
                 accessible-role: button;
                 accessible-label: "Shown";
             }
+        }
+    }
+
+    export component EmailTest inherits Window {
+        width: 400px;
+        height: 300px;
+
+        TextInput {
+            accessible-label: "Address";
+            input-type: email;
+            text: "123";
         }
     }
 
@@ -575,6 +587,35 @@ fn text_input_has_a_value_and_text_runs() {
     let rebuilt = f.tree.build_new_tree();
     let (_, again) = node_by_label(&rebuilt, "Name");
     assert_eq!(again.children(), field.children());
+}
+
+/// An email input has its own role, and otherwise the value, text runs, and focus of a text input.
+#[test]
+fn an_email_input_is_a_text_input() {
+    i_slint_backend_testing::init_no_event_loop();
+    let mut f = Fixture::of(EmailTest::new().unwrap());
+    let first = f.tree.build_new_tree();
+
+    // The builder reads `single-line` and `input-type` without evaluating their bindings, so let
+    // the item evaluate them before building the tree that is checked.
+    let (field_id, _) = node_by_label(&first, "Address");
+    let Some(DeferredAccessKitAction::SetFocus(field_item)) =
+        f.tree.handle_request(request(Action::Focus, field_id, None))
+    else {
+        panic!("Focus must map to SetFocus");
+    };
+    let text_input = i_slint_core::accessibility::find_text_input(&field_item).unwrap();
+    assert!(text_input.as_pin_ref().single_line());
+    assert_eq!(text_input.as_pin_ref().input_type(), InputType::Email);
+
+    let update = f.tree.build_new_tree();
+    let (_, field) = node_by_label(&update, "Address");
+    assert_eq!(field.role(), Role::EmailInput);
+    assert!(field.supports_action(Action::Focus));
+    // Text that looks like a number stays text.
+    assert_eq!(field.value(), Some("123"));
+    assert_eq!(field.numeric_value(), None);
+    assert!(!field.children().is_empty(), "an email input emits TextRun children");
 }
 
 #[test]

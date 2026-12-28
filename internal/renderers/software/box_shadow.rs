@@ -117,8 +117,9 @@ pub(super) fn process_drop_shadow(
         return;
     }
 
-    // Without a blur, the Gaussian below still anti-aliases the edges by about a pixel.
-    let pad = if blur > 0. { blur } else { 1. };
+    // An edge at a pixel boundary can end up just past it by a floating point error.
+    // Don't draw into that pixel, as a partial repaint may not include it.
+    let pad = blur - 1. / 256.;
     let Some(support) =
         shapes.iter().map(|(rect, ..)| rect.inflate(pad, pad)).reduce(|a, b| a.union(&b))
     else {
@@ -1127,6 +1128,62 @@ fn drop_shadow_stays_within_bounding_rect() {
                 );
             }
             assert!(drawn, "nothing drawn, blur {blur}, spread {spread}, {orientation:?}");
+        }
+    }
+}
+
+/// The shadow of a translucent element with a border draws every pixel its shape touches.
+/// It draws none outside its bounding rectangle, as a partial repaint doesn't clear those.
+#[test]
+fn translucent_drop_shadow_stays_within_bounding_rect() {
+    use euclid::{point2, size2};
+    let screen_size = PhysicalSize::new(90, 60);
+    let translucent = Brush::SolidColor(Color::from_argb_u8(128, 0, 0, 0));
+    // (position, size, border width, blur) in logical pixels, and the scale factor
+    for (origin, size, border, blur, scale_factor) in [
+        (point2(6., 5.), size2(12., 8.), 2., 0., 1.),
+        (point2(6.3, 5.5), size2(12., 8.), 2., 0., 1.),
+        (point2(6.9, 5.1), size2(12., 8.), 2., 0., 1.),
+        // An edge of the blur ends up just past a pixel boundary by a floating point error.
+        (point2(10. + 33. * 0.7, 11. + 33. / 3.), size2(20., 12.), 4., 2., 1.3),
+    ] {
+        let scale_factor = ScaleFactor::new(scale_factor);
+        let geometry = LogicalRect::new(origin, size);
+        let blur = LogicalLength::new(blur);
+        let mut options = with_opaque_source(BoxShadowOptions {
+            width: LogicalLength::new(size.width) * scale_factor,
+            height: LogicalLength::new(size.height) * scale_factor,
+            color: Color::from_rgb_u8(255, 255, 255),
+            blur: blur * scale_factor,
+            ..Default::default()
+        });
+        let (background, layout) = options.source.as_mut().unwrap();
+        *background = translucent.clone();
+        layout.border_color = translucent.clone();
+        layout.border_width = LogicalLength::new(border) * scale_factor;
+        let half_border = layout.border_width.get() / 2.;
+        layout.border_rect = layout.border_rect.inflate(-half_border, -half_border);
+
+        let data = render_drop_shadow(screen_size, &options, origin * scale_factor);
+        let bounds =
+            drop_shadow_bounding_rect(geometry, Default::default(), blur, Default::default());
+        let bounds = (bounds * scale_factor).round_out().cast::<i16>();
+        for (i, pixel) in data.iter().enumerate() {
+            let width = screen_size.width as usize;
+            let p = PhysicalPoint::new((i % width) as i16, (i / width) as i16);
+            assert!(pixel.alpha == 0 || bounds.contains(p), "{p:?} is outside {bounds:?}");
+        }
+
+        let touched = (geometry * scale_factor).round_out().cast::<i16>();
+        let center = touched.center();
+        for p in [
+            PhysicalPoint::new(touched.min_x(), center.y),
+            PhysicalPoint::new(touched.max_x() - 1, center.y),
+            PhysicalPoint::new(center.x, touched.min_y()),
+            PhysicalPoint::new(center.x, touched.max_y() - 1),
+        ] {
+            let pixel = data[p.y as usize * screen_size.width as usize + p.x as usize];
+            assert!(pixel.alpha > 0, "{p:?} isn't drawn, although the shape touches it");
         }
     }
 }

@@ -558,8 +558,8 @@ impl SharedBufferData {
     pub fn height(&self) -> usize {
         match self {
             SharedBufferData::SharedImage(image) => image.height() as usize,
-            SharedBufferData::AlphaMap { data, width, .. } => {
-                data.as_slice().len() / *width as usize
+            SharedBufferData::AlphaMap { data, width, sdf } => {
+                (data.as_slice().len() - *sdf as usize) / *width as usize
             }
             #[cfg(feature = "owned-pre-rendered-resources")]
             SharedBufferData::Texture { texture, .. } => texture.rect.height() as usize,
@@ -623,7 +623,7 @@ impl SharedBufferCommand {
                 extra: self.extra,
             },
             SharedBufferData::AlphaMap { data, width, sdf } => Texture {
-                data: &data.as_slice()[start..end],
+                data: &data.as_slice()[start..end + *sdf as usize],
                 pixel_stride: *width,
                 format: if *sdf {
                     TexturePixelFormat::SignedDistanceField

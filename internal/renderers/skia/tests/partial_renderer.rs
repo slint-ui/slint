@@ -1011,3 +1011,30 @@ fn opacity_layer_child_change_after_scrolling_into_view() {
     ui.set_inner_color(GREEN.into());
     assert_skia_repaints(&window, &[(10, 20, 20, 10)]);
 }
+
+/// An item that only shares a partly covered pixel with a changed item keeps that pixel.
+#[test]
+fn neighbors_keep_their_edges_at_a_fractional_scale_factor() {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component Ui inherits Window {
+            in property <color> center: magenta;
+            background: black;
+            Rectangle { x: 0px; y: 5px; width: 5px; height: 6px; background: lime; }
+            Rectangle { x: 11px; y: 5px; width: 5px; height: 6px; background: blue; }
+            Rectangle { x: 5px; y: 5px; width: 6px; height: 6px; background: root.center; }
+        }
+    }
+
+    let (ui, window) = skia_window::show_in_skia_window(Ui::new, 60, 60);
+    window
+        .window
+        .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    // A new buffer gets a full repaint.
+    *window.render_buffer.pixels.borrow_mut() = None;
+    window.window.request_redraw();
+    assert!(window.draw_if_needed());
+
+    ui.set_center(slint::Color::from_rgb_u8(0, 255, 255));
+    assert_skia_repaints(&window, &[(7, 7, 10, 10)]);
+}

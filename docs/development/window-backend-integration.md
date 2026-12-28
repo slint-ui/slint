@@ -161,6 +161,7 @@ fields group into:
 
 - The weak adapter it belongs to, the shown component, and a strong reference to it kept only
   while the window is visible, together with the `KeepAlive` that keeps the event loop running.
+  Popups don't hold a `KeepAlive`, so closing one never ends the event loop.
 - **Input state**: the mouse input state, the touch state, and a `ClickState` for double-click
   detection.
 - **Focus**: the focused item and a tracker for its visibility, the text cursor blinker, the last
@@ -168,8 +169,8 @@ fields group into:
   `ComponentContainer`'s init code from stealing the focus.
 - **Property tracking**: `WindowPinnedFields`, the pinned block holding `scale_factor`, `active`,
   `text_input_focused`, `menubar_shortcuts` and the redraw / window-properties trackers.
-- **Popups**: the stack of active popups, the id to hand out next, and whether one was open at
-  the last press.
+- **Window tree**: the parent window, the child windows and popups shown from this window,
+  the window's role, the popup id to hand out next, and whether a popup was open at the last press.
 - The menu bar, the `close_requested` callback, the `SlintContext`, and the native drag in flight.
 
 ### Property Tracking
@@ -183,23 +184,49 @@ geometry. See `internal/core/window.rs`.
 
 ## Popup Management
 
-### PopupWindow Structure
+### Window Tree
 
-`PopupWindow` and `PopupWindowLocation` are defined in `internal/core/window.rs`;
+The windows and popups shown from a window form a tree, defined in `internal/core/window.rs`.
+`WindowInner::children` lists them in z-order as `ChildWindow`s:
+
+- `Native` is a window known to the windowing system, such as a native popup,
+  or a window shown with a parent through `show_with_options`.
+- `Embedded` is an `EmbeddedWindow`: a popup drawn at a position inside the nearest native window.
+  It has its own children, such as a popup opened from it.
+
+A native window's children belong to its own `WindowInner`.
+`WindowInner::sub_windows()` returns the sub-windows of one native window, such as popups, in the order they were opened.
+That's also their z-order, across all branches of the tree.
+It includes the native sub-windows shown from it, but not their own sub-windows.
+Each child with a role other than `WindowRole::Window` is a sub-window.
+Its role-independent state lives in `SubWindowData`.
+
+Ownership follows these rules:
+
+- A shown native window owns itself through `strong_component_ref`, which holds its component.
+  That includes native popups.
+  Hiding or closing the window releases the reference.
+- The `children` of a window hold a weak reference to a native window,
+  and own a `EmbeddedWindow`.
+- A native window holds a strong reference to its parent window,
+  so a parent exists at least as long as its children.
+
+Closing a popup closes the popups shown from it first, innermost first.
+Hiding a window hides its child windows and closes its popups.
+
+### Popup Data
+
+`WindowRole` says what a window in the tree is used for: a plain `Window`, or a `Popup`.
+A popup's `PopupData` is its id, the `PopupClosePolicy`, the item it was invoked from,
+and the item that had the focus in the parent window.
+It also holds a `WindowKind`: a tooltip doesn't steal focus and is placed unclamped,
+while a context or popup menu joins the menu chain for hit testing.
+The rest is a closure returning the popup's position relative to the parent,
+a hook keeping the parent's `PopupWindow::is-open` property in sync, and its properties tracker.
+
 `PopupClosePolicy` is defined in `internal/common/enums.rs` and re-exported via
 `crate::items::PopupClosePolicy`.
-
-A `PopupWindow` is its id, its `PopupWindowLocation`, the component providing the content, the
-`PopupClosePolicy`, the item it was invoked from, the item that had the focus in the parent
-window, a `WindowKind` (a tooltip does not steal focus and is placed unclamped, while a context
-or popup menu joins the menu chain for hit testing and cascading close), a closure returning the
-popup's desired position relative to the parent, a hook keeping the parent's
-`PopupWindow::is-open` property in sync, and its own properties tracker.
-
-A `PopupWindowLocation` is either `TopLevel`, its own window known to the windowing system, or
-`ChildWindow` at a position inside the parent.
-
-`PopupClosePolicy` is `CloseOnClick` (any click), `CloseOnClickOutside`, or `NoAutoClose`.
+It's `CloseOnClick` (any click), `CloseOnClickOutside`, or `NoAutoClose`.
 
 ### Popup Placement
 
@@ -428,8 +455,8 @@ let focus = WindowInner::from_pub(&window).focus_item.borrow().clone();
 // Check scale factor
 let scale = WindowInner::from_pub(&window).scale_factor();
 
-// Check active popups
-let popups = WindowInner::from_pub(&window).active_popups();
+// Check open sub-windows, such as popups
+let sub_windows = WindowInner::from_pub(&window).sub_windows();
 ```
 
 ## Testing

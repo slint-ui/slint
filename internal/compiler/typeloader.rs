@@ -255,6 +255,7 @@ impl Snapshotter {
             symbol_counters: type_loader.symbol_counters.clone(),
             json_files: type_loader.json_files.clone(),
             library_projects: type_loader.library_projects.clone(),
+            application_projects: type_loader.application_projects.clone(),
         })
     }
 
@@ -510,6 +511,13 @@ impl Snapshotter {
         .expect("Must be able to upgrade here")
     }
 
+    pub(crate) fn use_element_weak(
+        &self,
+        element: &object_tree::ElementWeak,
+    ) -> object_tree::ElementWeak {
+        element.upgrade().map_or_else(Weak::default, |el| Rc::downgrade(&self.use_element(&el)))
+    }
+
     fn snapshot_element(
         &mut self,
         element: &object_tree::ElementRc,
@@ -563,7 +571,7 @@ impl Snapshotter {
             .iter()
             .map(|s| object_tree::State {
                 id: s.id.clone(),
-                condition: s.condition.clone(),
+                condition: s.condition.as_ref().map(|c| self.snapshot_expression(c)),
                 property_changes: s
                     .property_changes
                     .iter()
@@ -630,7 +638,14 @@ impl Snapshotter {
             elem.layout_info_prop.as_ref().map(|(n1, n2)| (n1.snapshot(self), n2.snapshot(self)));
         target_element.property_analysis = RefCell::new(elem.property_analysis.borrow().clone());
 
-        target_element.change_callbacks = elem.change_callbacks.clone();
+        target_element.change_callbacks = elem
+            .change_callbacks
+            .iter()
+            .map(|(k, v)| {
+                let exprs = v.borrow().iter().map(|e| self.snapshot_expression(e)).collect();
+                (k.clone(), RefCell::new(exprs))
+            })
+            .collect();
         target_element.child_of_layout = elem.child_of_layout;
         target_element.child_of_flexbox = elem.child_of_flexbox;
         target_element.default_fill_parent = elem.default_fill_parent;
@@ -695,7 +710,7 @@ impl Snapshotter {
                         repeated_element,
                         field_access,
                     } => crate::expression_tree::TwoWayBinding::ModelData {
-                        repeated_element: repeated_element.clone(),
+                        repeated_element: self.use_element_weak(repeated_element),
                         field_access: field_access.clone(),
                     },
                 })
@@ -831,26 +846,14 @@ impl Snapshotter {
         match expr {
             Expression::PropertyReference(nr) => Expression::PropertyReference(nr.snapshot(self)),
             Expression::ElementReference(el) => {
-                Expression::ElementReference(if let Some(el) = el.upgrade() {
-                    Rc::downgrade(&el)
-                } else {
-                    Weak::default()
-                })
+                Expression::ElementReference(self.use_element_weak(el))
             }
-            Expression::RepeaterIndexReference { element } => Expression::RepeaterIndexReference {
-                element: if let Some(el) = element.upgrade() {
-                    Rc::downgrade(&el)
-                } else {
-                    Weak::default()
-                },
-            },
-            Expression::RepeaterModelReference { element } => Expression::RepeaterModelReference {
-                element: if let Some(el) = element.upgrade() {
-                    Rc::downgrade(&el)
-                } else {
-                    Weak::default()
-                },
-            },
+            Expression::RepeaterIndexReference { element } => {
+                Expression::RepeaterIndexReference { element: self.use_element_weak(element) }
+            }
+            Expression::RepeaterModelReference { element } => {
+                Expression::RepeaterModelReference { element: self.use_element_weak(element) }
+            }
             Expression::StoreLocalVariable { name, value } => Expression::StoreLocalVariable {
                 name: name.clone(),
                 value: Box::new(self.snapshot_expression(value)),
@@ -1034,6 +1037,24 @@ impl Snapshotter {
                 rhs: Box::new(self.snapshot_expression(rhs)),
                 op: *op,
             },
+            Expression::SlotCollectionMetadata(nr) => {
+                Expression::SlotCollectionMetadata(nr.snapshot(self))
+            }
+            Expression::MouseCursor(cursor) => {
+                use crate::expression_types::MouseCursorInner;
+                Expression::MouseCursor(match cursor {
+                    MouseCursorInner::BuiltIn(e) => {
+                        MouseCursorInner::BuiltIn(Box::new(self.snapshot_expression(e)))
+                    }
+                    MouseCursorInner::CustomMouseCursor { image, hotspot_x, hotspot_y } => {
+                        MouseCursorInner::CustomMouseCursor {
+                            image: Box::new(self.snapshot_expression(image)),
+                            hotspot_x: Box::new(self.snapshot_expression(hotspot_x)),
+                            hotspot_y: Box::new(self.snapshot_expression(hotspot_y)),
+                        }
+                    }
+                })
+            }
             _ => expr.clone(),
         }
     }
@@ -1048,7 +1069,10 @@ struct LibraryProject {
     edition: SlintEdition,
     include_paths: Vec<PathBuf>,
     library_paths: HashMap<String, PathBuf>,
+    fonts: ProjectFonts,
 }
+
+type ProjectFonts = Vec<(crate::project_file::FontEntry, crate::diagnostics::SourceLocation)>;
 
 impl LibraryProject {
     /// Compares the paths as text, since `file` may come from an editor URL.
@@ -1112,6 +1136,8 @@ pub struct TypeLoader {
     /// The library project files by path, or why one failed to load, reported when an import uses
     /// the library.
     library_projects: HashMap<SourcePath, Result<Rc<LibraryProject>, Diagnostic>>,
+    /// The fonts of each of the application's project files that loaded.
+    application_projects: HashMap<SourcePath, ProjectFonts>,
 }
 
 struct BorrowedTypeLoader<'a> {
@@ -1142,6 +1168,7 @@ impl TypeLoader {
             symbol_counters,
             json_files: Default::default(),
             library_projects: HashMap::new(),
+            application_projects: HashMap::new(),
         };
 
         let mut known_styles = fileaccess::styles();
@@ -1171,6 +1198,7 @@ impl TypeLoader {
         make_project_paths_absolute(&mut compiler_config);
         self.compiler_config = compiler_config;
         self.library_projects.clear();
+        self.application_projects.clear();
         self.invalidate_all_documents();
     }
 
@@ -1194,6 +1222,8 @@ impl TypeLoader {
         let dependencies = if self.library_projects.contains_key(path) {
             // The nested library projects of the changed one may have changed too
             self.library_projects.clear();
+            self.invalidate_all_documents()
+        } else if self.application_projects.remove(path).is_some() {
             self.invalidate_all_documents()
         } else {
             let dependencies = self.invalidate_document(path);
@@ -1373,6 +1403,13 @@ impl TypeLoader {
                             .unwrap_or_else(|| SourcePath::new(&import.file))
                     };
                     import.resolved = Some(path);
+                }
+                if crate::fileaccess::is_font_file(&import.file) {
+                    let importing_file = import.import_uri_token.source_file.path();
+                    let warning = state.borrow().tl.font_import_warning(importing_file, &import);
+                    if let Some(warning) = warning {
+                        state.borrow_mut().diag.push_warning(warning, &import.import_uri_token);
+                    }
                 }
                 imports.push(import);
                 continue;
@@ -1650,6 +1687,119 @@ impl TypeLoader {
         }
     }
 
+    /// The deprecation warning for `import`, a font import in `importing_file`,
+    /// if a project file applies to that file.
+    fn font_import_warning(
+        &self,
+        importing_file: &SourcePath,
+        import: &ImportedTypes,
+    ) -> Option<String> {
+        use crate::project_file::normalize_project_file_path as absolute;
+        let importing_file = absolute(importing_file.clone());
+        let project_directory = match self.library_project_of(&importing_file) {
+            Some(library) => library.root.clone(),
+            None => self
+                .compiler_config
+                .project_files
+                .iter()
+                .map(SourcePath::parent)
+                .filter(|directory| is_within(directory, &importing_file))
+                .max_by_key(|directory| directory.to_string().len())?,
+        };
+        let suggestion = import
+            .resolved
+            .clone()
+            .map(absolute)
+            .and_then(|font| font.relative_to(&project_directory))
+            .map_or_else(|| import.file.clone(), |font| font.to_string().replace('\\', "/"));
+        Some(format!(
+            "Importing a font is deprecated. Add \"{suggestion}\" to 'fonts' in {} instead",
+            crate::project_file::FILE_NAME
+        ))
+    }
+
+    /// The font files to register: the fonts of the compiler configuration and of the library
+    /// projects that `documents` belong to, then the fonts that `documents` import,
+    /// each with where to report a problem with it.
+    /// A configured font that doesn't exist is reported to `diag` and left out.
+    pub fn font_files<'a>(
+        &self,
+        documents: impl Iterator<Item = &'a Document>,
+        diag: &mut BuildDiagnostics,
+    ) -> Vec<(SourcePath, crate::diagnostics::SourceLocation)> {
+        let documents: Vec<_> = documents.collect();
+        let mut fonts = self.configured_fonts(&documents, diag);
+        for document in documents {
+            for (path, import_token) in &document.custom_fonts {
+                fonts.push((path.clone(), import_token.to_source_location()));
+            }
+        }
+        let mut seen = HashSet::new();
+        fonts.retain(|(path, _)| seen.insert(path.clone()));
+        fonts
+    }
+
+    fn configured_fonts(
+        &self,
+        documents: &[&Document],
+        diag: &mut BuildDiagnostics,
+    ) -> Vec<(SourcePath, crate::diagnostics::SourceLocation)> {
+        let mut fonts = Vec::new();
+        for project_file in &self.compiler_config.project_files {
+            if let Some(project_fonts) = self.application_projects.get(project_file) {
+                fonts.extend(self.resolve_fonts(project_fonts, None, diag));
+            }
+        }
+        let mut libraries: Vec<&LibraryProject> = Vec::new();
+        for document in documents {
+            let Some(path) = document.node.as_ref().map(|node| node.source_file.path()) else {
+                continue;
+            };
+            if let Some(library) = self.library_project_of(path)
+                && !libraries.iter().any(|known| known.source_path == library.source_path)
+            {
+                libraries.push(library);
+            }
+        }
+        for library in libraries {
+            fonts.extend(self.resolve_fonts(&library.fonts, Some(&library.source_path), diag));
+        }
+        fonts
+    }
+
+    /// Resolves the `fonts` of a project file, an `@library` path in the project of
+    /// `referencing_file`.
+    fn resolve_fonts(
+        &self,
+        fonts: &ProjectFonts,
+        referencing_file: Option<&SourcePath>,
+        diag: &mut BuildDiagnostics,
+    ) -> Vec<(SourcePath, crate::diagnostics::SourceLocation)> {
+        use crate::project_file::FontEntry;
+        let mut resolved = Vec::new();
+        for (font, location) in fonts {
+            let path = match font {
+                FontEntry::Library(library_import) => {
+                    self.find_file_in_library_path(referencing_file, library_import)
+                }
+                FontEntry::File(path) => Some(path.clone()),
+            };
+            let path = path.filter(|path| {
+                self.compiler_config.resource_url_mapper.is_some()
+                    || matches!(path, SourcePath::Url(_))
+                    || crate::fileaccess::find_file(path).is_some()
+            });
+            match path {
+                Some(path) => resolved.push((path, location.clone())),
+                None => diag.push_error(
+                    format!("Font file '{font}' not found. Correct its path in 'fonts'"),
+                    location,
+                ),
+            }
+        }
+        resolved
+    }
+
     /// Returns whether the file was successfully loaded.
     /// If not, the path that was attempted to be loaded is returned (if any).
     #[allow(clippy::await_holding_refcell_ref)] // false positive: explicit drop() before await
@@ -1797,8 +1947,34 @@ impl TypeLoader {
         }
     }
 
-    /// Loads the project files that the library paths name, including those of nested libraries.
+    /// Loads the fonts of the application's project files.
+    async fn load_application_projects<'a>(state: &'a RefCell<BorrowedTypeLoader<'a>>) {
+        let pending: Vec<_> = {
+            let tl = &state.borrow().tl;
+            tl.compiler_config
+                .project_files
+                .iter()
+                .filter(|path| !tl.application_projects.contains_key(path))
+                .cloned()
+                .collect()
+        };
+        for path in pending {
+            let file_loader = state.borrow().tl.compiler_config.open_import_callback.clone();
+            let fonts = crate::project_file::ProjectFile::load_with_file_loader(
+                path.clone(),
+                file_loader.as_ref(),
+            )
+            .await
+            .map(|project| project.fonts())
+            .unwrap_or_default();
+            state.borrow_mut().tl.application_projects.insert(path, fonts);
+        }
+    }
+
+    /// Loads the application's project files, and the project files that the library paths name,
+    /// including those of nested libraries.
     async fn load_library_projects<'a>(state: &'a RefCell<BorrowedTypeLoader<'a>>) {
+        Self::load_application_projects(state).await;
         loop {
             let pending = {
                 let tl = &state.borrow().tl;
@@ -1833,6 +2009,7 @@ impl TypeLoader {
                         edition: project.edition(),
                         include_paths: data.include_paths.unwrap_or_default(),
                         library_paths: data.library_paths.unwrap_or_default(),
+                        fonts: project.fonts(),
                     })
                 });
                 state.borrow_mut().tl.library_projects.insert(path, project);
@@ -2444,6 +2621,14 @@ impl TypeLoader {
             })
             .chain(self.all_documents.dependencies.keys().cloned())
             .chain(self.library_projects.keys().cloned())
+            .chain(
+                self.configured_fonts(
+                    &self.all_documents().collect::<Vec<_>>(),
+                    &mut BuildDiagnostics::discarded(),
+                )
+                .into_iter()
+                .map(|(path, _)| path),
+            )
             .collect()
     }
 
@@ -3441,6 +3626,212 @@ export component Test inherits Window { }
 }
 
 #[test]
+fn configured_fonts_are_registered_with_the_imported_ones() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let fonts_dir = manifest_dir.join("../common/sharedfontique");
+    let project_file = SourcePath::new(manifest_dir.join(crate::project_file::FILE_NAME));
+
+    let compile = |fonts: Vec<PathBuf>| {
+        let mut compiler_config =
+            CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        compiler_config.library_paths = HashMap::from([("fonts".into(), fonts_dir.clone())]);
+        compiler_config.style = Some("fluent".into());
+        compiler_config.embed_resources = crate::EmbedResourcesKind::EmbedAllResources;
+        let project_source = serde_json::json!({ "edition": "1.20", "fonts": fonts }).to_string();
+        let served_project_file = project_file.clone();
+        compiler_config.open_import_callback = Some(Rc::new(move |path| {
+            let source = (path == served_project_file).then(|| Ok(project_source.clone()));
+            Box::pin(async move { source })
+        }));
+        compiler_config.project_files = vec![project_file.clone()];
+
+        let mut test_diags = crate::diagnostics::BuildDiagnostics::default();
+        let doc_node = crate::parser::parse(
+            r#"
+import "@fonts/Inter-VariableFont.ttf";
+export component Test inherits Window { }
+"#
+            .into(),
+            Some(SourcePath::new(manifest_dir.join("test.slint"))),
+            None,
+            &mut test_diags,
+        );
+        crate::poll_ready(crate::compile_syntax_node(doc_node, test_diags, compiler_config))
+    };
+
+    let configured = manifest_dir.join("../../demos/printerdemo/ui/fonts/Inter-24pt-Regular.ttf");
+    let (document, diagnostics, loader) =
+        compile(vec![configured.clone(), "@fonts/Inter-VariableFont.ttf".into()]);
+    assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+    let font_files = loader.font_files(
+        std::iter::once(&document).chain(loader.all_documents()),
+        &mut BuildDiagnostics::discarded(),
+    );
+    let file_names: Vec<_> = font_files
+        .iter()
+        .map(|(path, _)| path.as_native_path().unwrap().file_name().unwrap().to_owned())
+        .collect();
+    assert_eq!(file_names, ["Inter-24pt-Regular.ttf", "Inter-VariableFont.ttf"]);
+    let embedded: Vec<_> = document
+        .embedded_file_resources
+        .borrow()
+        .iter()
+        .filter_map(|resource| resource.path.clone())
+        .collect();
+    assert_eq!(embedded.len(), 2, "{embedded:?}");
+    assert!(embedded.contains(&SourcePath::new(&configured)), "{embedded:?}");
+    assert!(loader.all_files_to_watch().contains(&SourcePath::new(&configured)));
+
+    let (_, diagnostics, _) = compile(vec![fonts_dir.join("no-such-font.ttf")]);
+    let error = diagnostics
+        .iter()
+        .find(|d| d.message().contains("no-such-font.ttf"))
+        .expect("the missing font is reported");
+    assert!(error.message().contains("not found"), "{}", error.message());
+    assert_eq!(error.source_file(), project_file.as_native_path());
+}
+
+#[test]
+fn the_fonts_of_a_used_library_project_are_registered() {
+    let root = std::env::temp_dir().join(format!(
+        "slint-library-fonts-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let write = |path: &str, contents: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        path
+    };
+    write(
+        "lib/slint-project.json",
+        r#"{ "edition": "1.20", "main": "lib.slint", "fonts": ["Lib.ttf", "Missing.ttf"] }"#,
+    );
+    write("lib/lib.slint", "export component Button { }");
+    let library_font = write("lib/Lib.ttf", "");
+    write(
+        "unused/slint-project.json",
+        r#"{ "edition": "1.20", "main": "unused.slint", "fonts": ["Unused.ttf"] }"#,
+    );
+    write("unused/unused.slint", "export component Unused { }");
+    write("unused/Unused.ttf", "");
+    let main = write(
+        "app/main.slint",
+        r#"import { Button } from "@lib"; export component Main inherits Window { Button { } }"#,
+    );
+
+    let mut compiler_config =
+        CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    compiler_config.style = Some("fluent".into());
+    compiler_config.project_roots = vec![SourcePath::new(root.join("app"))];
+    compiler_config.library_paths = HashMap::from([
+        ("lib".into(), root.join("lib/slint-project.json")),
+        ("unused".into(), root.join("unused/slint-project.json")),
+    ]);
+    let main = SourcePath::new(&main);
+    let source = std::fs::read_to_string(main.as_native_path().unwrap()).unwrap();
+    let (diagnostics, loader, _) = crate::poll_ready(crate::load_root_file(
+        &main,
+        source,
+        BuildDiagnostics::default(),
+        compiler_config,
+        false,
+    ));
+
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.level() == crate::diagnostics::DiagnosticLevel::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].message().contains("Missing.ttf"), "{errors:?}");
+    assert_eq!(errors[0].source_file(), Some(root.join("lib/slint-project.json").as_path()));
+    assert_eq!(errors[0].line_column(), (1, 64));
+
+    let font_files: Vec<_> = loader
+        .font_files(loader.all_documents(), &mut BuildDiagnostics::discarded())
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(font_files, [SourcePath::new(&library_font)]);
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn font_imports_are_deprecated_where_a_project_file_applies() {
+    let root = std::env::temp_dir().join(format!(
+        "slint-font-import-warning-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    let write = |path: &str, contents: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, contents).unwrap();
+        path
+    };
+    write("app/slint-project.json", r#"{ "edition": "1.20", "main": "main.slint" }"#);
+    write("app/fonts/App.ttf", "");
+    let main = write(
+        "app/main.slint",
+        r#"import "fonts/App.ttf";
+import { Button } from "@lib";
+export component Main inherits Window { Button { } }"#,
+    );
+    write("lib/slint-project.json", r#"{ "edition": "1.20", "main": "lib.slint" }"#);
+    write("lib/lib.slint", r#"import "../shared/Shared.ttf"; export component Button { }"#);
+    write("shared/Shared.ttf", "");
+
+    let warnings = |project_files: bool, main: &SourcePath| {
+        let mut compiler_config =
+            CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        compiler_config.style = Some("fluent".into());
+        let library = if project_files { "lib/slint-project.json" } else { "lib/lib.slint" };
+        compiler_config.library_paths = HashMap::from([("lib".into(), root.join(library))]);
+        if project_files {
+            compiler_config.project_roots = vec![SourcePath::new(root.join("app"))];
+            compiler_config.project_files =
+                vec![SourcePath::new(root.join("app/slint-project.json"))];
+        }
+        let source = std::fs::read_to_string(main.as_native_path().unwrap()).unwrap();
+        let (diagnostics, _, _) = crate::poll_ready(crate::load_root_file(
+            main,
+            source,
+            BuildDiagnostics::default(),
+            compiler_config,
+            false,
+        ));
+        assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+        diagnostics
+            .iter()
+            .filter(|d| d.message().contains("deprecated"))
+            .map(|d| d.message().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    let main = SourcePath::new(&main);
+    // A tool may pass the root file relative to the working directory.
+    let relative_main =
+        main.relative_to(&SourcePath::new(std::env::current_dir().unwrap())).unwrap();
+    for main in [&main, &relative_main] {
+        let mut with_project_files = warnings(true, main);
+        with_project_files.sort();
+        assert_eq!(
+            with_project_files,
+            [
+                r#"Importing a font is deprecated. Add "../shared/Shared.ttf" to 'fonts' in slint-project.json instead"#,
+                r#"Importing a font is deprecated. Add "fonts/App.ttf" to 'fonts' in slint-project.json instead"#,
+            ],
+            "{main}"
+        );
+        assert_eq!(warnings(false, main), Vec::<String>::new());
+    }
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
 fn test_library_project_files() {
     let cwd = std::env::current_dir().unwrap();
     let files = HashMap::from([
@@ -3830,6 +4221,49 @@ fn test_snapshotting_typed_slot_implementations() {
         ),
     );
     assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+}
+
+#[test]
+fn test_snapshotting_popup_with_children() {
+    let mut config = crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    config.inline_all_elements = false;
+    let mut type_loader = TypeLoader::new(config.clone(), &mut BuildDiagnostics::default());
+    let library_path = SourcePath::new("/tmp/popup-children-library.slint");
+    let mut diag = BuildDiagnostics::default();
+    crate::poll_ready(
+        type_loader.load_file(
+            &library_path,
+            r#"
+        export component Menu {
+            popup := PopupWindow { VerticalLayout { @children } }
+            TouchArea { clicked => { popup.show(); } }
+        }
+        "#
+            .into(),
+            false,
+            &mut diag,
+        ),
+    );
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+
+    let mut copy = snapshot(&type_loader).unwrap();
+    drop(type_loader);
+    let application_path = SourcePath::new("/tmp/popup-children-application.slint");
+    crate::poll_ready(
+        copy.load_root_file(
+            &application_path,
+            r#"
+        import { Menu } from "popup-children-library.slint";
+        export component Host inherits Window { Menu { Text { text: "x"; } } }
+        "#
+            .into(),
+            false,
+            &mut diag,
+        ),
+    );
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+    let doc = copy.get_document(&application_path).unwrap();
+    crate::llr::lower_to_item_tree::lower_to_item_tree(doc, &config);
 }
 
 #[test]

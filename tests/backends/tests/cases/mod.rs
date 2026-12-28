@@ -6,6 +6,7 @@
 pub mod change_handlers;
 pub mod context_menu;
 pub mod menubar;
+pub mod popup_close_during_focus_change;
 pub mod popup_focus_in_conditional_init;
 pub mod popup_nested_close;
 pub mod popupwindow_location;

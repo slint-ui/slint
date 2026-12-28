@@ -209,6 +209,10 @@ pub struct CompilerConfiguration {
     /// It will also be set as a const scale factor on the `slint::Window`.
     pub const_scale_factor: Option<f32>,
 
+    /// Embed images with transparency for the software renderer as `TexturePixelFormat::Bgra`,
+    /// which 2D accelerators such as the ESP32-P4's PPA blend directly.
+    pub bgra_textures: bool,
+
     /// Whether image sizes are known when a compiled component is instantiated.
     /// This is false when the generated code may run on the web, where the browser
     /// decodes images asynchronously and the size updates once an image is loaded,
@@ -236,6 +240,11 @@ pub struct CompilerConfiguration {
     /// such as a library's example.
     /// When it's empty, compiling a root file uses the directory of that file.
     pub project_roots: Vec<source_path::SourcePath>,
+
+    /// The `slint-project.json` files of the application, empty when it has none,
+    /// such as for the `slint!` macro.
+    /// The compiler registers the fonts that they list.
+    pub project_files: Vec<source_path::SourcePath>,
 
     /// The domain used as one of the parameter to the translate function
     pub translation_domain: Option<String>,
@@ -354,6 +363,8 @@ impl CompilerConfiguration {
             .and_then(|x| x.parse::<f32>().ok())
             .filter(|f| *f > 0.);
 
+        let bgra_textures = std::env::var("SLINT_BGRA_TEXTURES").is_ok_and(|var| var == "1");
+
         let const_image_sizes = match std::env::var("CARGO_CFG_TARGET_FAMILY") {
             // Set by cargo when running in a build script (slint-build): the target is known.
             Ok(target_family) => !target_family.split(',').any(|f| f == "wasm"),
@@ -392,6 +403,7 @@ impl CompilerConfiguration {
             resource_url_mapper: None,
             inline_all_elements,
             const_scale_factor,
+            bgra_textures,
             const_image_sizes,
             accessibility: true,
             experimental_features,
@@ -399,6 +411,7 @@ impl CompilerConfiguration {
             edition: None,
             edition_location: None,
             project_roots: Vec::new(),
+            project_files: Vec::new(),
             translation_domain: None,
             default_translation_context: DefaultTranslationContext::ComponentName,
             no_native_menu: false,

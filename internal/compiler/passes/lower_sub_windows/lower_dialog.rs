@@ -28,6 +28,7 @@ pub fn lower_dialog_layout(
         geometry: LayoutGeometry::new(dialog_element),
         dialog_button_roles: None,
         uses_auto: true,
+        column_count: None,
     };
     let metrics = &style_metrics.root_element;
     grid.geometry

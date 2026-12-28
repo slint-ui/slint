@@ -82,10 +82,10 @@ pub enum RenderingRotation {
     Rotate270,
 }
 
-impl TryFrom<&str> for RenderingRotation {
-    type Error = String;
+impl std::str::FromStr for RenderingRotation {
+    type Err = String;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         let angle: usize = value.parse().map_err(|_| {
             format!("Invalid value for rotation. Must be unsigned integral, found {value}")
         })?;
