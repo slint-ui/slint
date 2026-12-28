@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import * as vscode from "vscode";
-import * as fs from "fs-extra";
-import { simpleGit } from "simple-git";
+import { execFile } from "node:child_process";
+import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 // Flow
 // (1) What language? (2) What directory? (3) What name? (4) Open in current window or new window?
@@ -77,21 +80,20 @@ export async function newProject(context: vscode.ExtensionContext) {
     const projectPath = path.join(workspacePath, projectName);
 
     try {
-        await fs.ensureDir(projectPath);
+        await fs.mkdir(projectPath, { recursive: true });
 
-        const git = simpleGit();
-        await git.clone(repoUrl, projectPath);
+        await execFileAsync("git", ["clone", "--", repoUrl, projectPath]);
 
         // Remove git. At a later point we might want to ask if the user wants to add it.
         const gitFolderPath = path.join(projectPath, ".git");
-        await fs.remove(gitFolderPath);
+        await fs.rm(gitFolderPath, { recursive: true, force: true });
 
         const gitignoreFilePath = path.join(projectPath, ".gitignore");
-        await fs.remove(gitignoreFilePath);
+        await fs.rm(gitignoreFilePath, { recursive: true, force: true });
 
         // Ensure the new window opens with the folder of files showing.
         const vscodeFolderPath = path.join(projectPath, ".vscode");
-        await fs.ensureDir(vscodeFolderPath);
+        await fs.mkdir(vscodeFolderPath, { recursive: true });
         const settingsFilePath = path.join(vscodeFolderPath, "settings.json");
         const settingsContent = {
             "workbench.startupEditor": "none",
@@ -101,7 +103,10 @@ export async function newProject(context: vscode.ExtensionContext) {
             "explorer.openEditors.visible": 0,
         };
 
-        await fs.writeJson(settingsFilePath, settingsContent, { spaces: 2 });
+        await fs.writeFile(
+            settingsFilePath,
+            `${JSON.stringify(settingsContent, null, 2)}\n`,
+        );
 
         const uri = vscode.Uri.file(projectPath);
 
