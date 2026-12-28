@@ -1,8 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// The Material ModalBottomSheet and SnackBar use the width of a phone, and stop growing at
-// their maximum width on larger windows.
+// The Material ModalBottomSheet and SnackBar use the width of a phone, the snack bar with 12px
+// margins, and stop growing at their maximum width on larger windows.
 
 import { ModalBottomSheet } from "../../../ui-libraries/material/src/ui/components/bottom_sheet.slint";
 import { SnackBar } from "../../../ui-libraries/material/src/ui/components/snack_bar.slint";
@@ -58,7 +58,9 @@ assert_eq!(geometry(412., true), (0., 412.));
 assert_eq!(geometry(640., true), (0., 640.));
 assert_eq!(geometry(1280., true), (320., 640.));
 
-// (x, width) of the snack bar: 12px margins, between 344px and 600px wide
+// (x, width) of the snack bar: 12px margins, between 344px and 600px wide, but never wider
+// than the window
+assert_eq!(geometry(320., false), (0., 320.));
 assert_eq!(geometry(344., false), (0., 344.));
 assert_eq!(geometry(412., false), (12., 388.));
 assert_eq!(geometry(1280., false), (340., 600.));
