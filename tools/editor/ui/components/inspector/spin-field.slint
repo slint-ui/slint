@@ -47,6 +47,7 @@ export component InspectorSpinField inherits InputSurface {
     }
 
     FocusScope {
+        focus-on-tab-navigation: false;
         capture-key-pressed(event) => {
             if !root.enabled { return reject; }
             let delta = root.step * (event.modifiers.shift ? 10 : 1);

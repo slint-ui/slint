@@ -13,6 +13,10 @@ component ShadowHandle inherits FocusScope {
     in property <ShadowGesture> kind;
     in property <string> label;
     in property <int> focus-generation;
+    private property <bool> focus-visible;
+    focus-changed-event(reason) => {
+        root.focus-visible = root.has-focus && reason == FocusReason.tab-navigation;
+    }
     changed focus-generation => {
         if root.kind == ShadowSession.gesture && ShadowSession.canvas-active { root.focus(); }
     }
@@ -30,10 +34,19 @@ component ShadowHandle inherits FocusScope {
         height: self.width;
         border-radius: self.width / 2;
         background: root.kind == ShadowGesture.spread ? Style.shadow-spread-color : Colors.focus;
-        border-width: root.has-focus ? Metrics.focus-width : Metrics.border-width;
+        border-width: Metrics.border-width;
         border-color: Style.selection-frame.handle-background;
         drop-shadow-blur: Style.gradient-overlay.endpoint-shadow.blur;
         drop-shadow-color: Style.gradient-overlay.endpoint-shadow.color;
+        if root.focus-visible: handle-focus-ring := Rectangle {
+            x: -Metrics.space-small;
+            y: -Metrics.space-small;
+            width: parent.width - 2 * self.x;
+            height: parent.height - 2 * self.y;
+            border-radius: self.width / 2;
+            border-width: Metrics.focus-width;
+            border-color: Colors.focus;
+        }
         Rectangle {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -57,6 +70,7 @@ component ShadowHandle inherits FocusScope {
         pointer-event(event) => {
             if !ShadowSession.canvas-active { return; }
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.focus-visible = false;
                 root.focus();
                 root.started({ x: self.absolute-position.x + self.mouse-x, y: self.absolute-position.y + self.mouse-y });
             } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
@@ -75,6 +89,7 @@ export component ShadowOverlay inherits FocusScope {
     in property <bool> show-guides;
     in property <{x: length, y: length, width: length, height: length}> viewport;
     focus-on-click: false;
+    focus-on-tab-navigation: false;
     private property <ShadowValues> original;
     private property <Point> press;
     private property <int> focus-epoch;

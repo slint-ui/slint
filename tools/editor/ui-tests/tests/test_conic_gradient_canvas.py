@@ -429,7 +429,10 @@ def test_conic_coincident_stops_keep_keyboard_focus(
         window = first_window(editor)
         open_conic(window)
         click(window, "Gradient stop 1")
+        ring = query(window, id="GradientHandle::stop-focus-ring")
+        expect(ring).to_be_hidden()
         press_key(window, keys.Tab)
+        expect(ring).to_be_visible()
         press_key(window, keys.RightArrow)
         assert float(
             control(
