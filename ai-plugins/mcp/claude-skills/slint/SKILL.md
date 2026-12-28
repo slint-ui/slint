@@ -49,6 +49,8 @@ When it's available, set `prepare_preview: true` to show the user an interactive
 Use the live preview as the visual result when it is available.
 Share a screenshot only if the user requests one or the live preview is unavailable.
 Call `get_preview_screenshot` for the preview's current frame after the user interacts with it.
+If it returns `paused`, the preview isn't on screen, so it draws when the user returns to it.
+Don't debug the UI, retry, or publish again; use the first-frame PNG from `check_slint` until then.
 Every preview has Light and Dark buttons in its toolbar, which set `Palette.color-scheme` for the previewed UI.
 Make light and dark colors follow `Palette.color-scheme`, and the toolbar switches them.
 Don't add a light/dark switch to the UI just to show both schemes, and don't publish a second preview for the other scheme.

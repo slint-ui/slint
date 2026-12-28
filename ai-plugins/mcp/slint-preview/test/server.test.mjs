@@ -747,3 +747,66 @@ test("reports the current stage and timings while rendering remains pending", as
     assert.equal(timeout.structuredContent.status, "timeout");
     assert.equal(timeout.structuredContent.stage, "compiling");
 });
+
+// The agent can't bring a preview on screen, so waiting for one would only run into the timeout.
+test("answers at once while a preview is paused, then captures it once it draws", async () => {
+    const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
+    await callTool("publish_preview_capture", { previewId, stage: "started" });
+    const waiting = callTool("get_preview_screenshot", {});
+    await callTool("publish_preview_capture", { previewId, stage: "paused" });
+    for (const paused of [await waiting, await callTool("get_preview_screenshot", {})]) {
+        assert.equal(paused.structuredContent.status, "paused");
+        assert.ok(!paused.isError);
+        assert.match(paused.content[0].text, /Don't retry or publish it again/);
+    }
+
+    await callTool("publish_preview_capture", { previewId, stage: "ready" });
+    const screenshot = callTool("get_preview_screenshot", {});
+    await callTool("publish_preview_capture", {
+        previewId,
+        captureId: await captureRequestId(previewId),
+        png: "cGl4ZWxz",
+        width: 20,
+        height: 20,
+    });
+    assert.equal((await screenshot).structuredContent.status, "ready");
+});
+
+// The user may stay away longer than any timeout, and the preview must still recover when they return.
+test("keeps a preview paused past the timeouts, then gives it time to draw", async () => {
+    const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
+    await callTool("publish_preview_capture", { previewId, stage: "started" });
+    await callTool("publish_preview_capture", { previewId, stage: "paused" });
+    await new Promise((resolve) => setTimeout(resolve, 6500));
+    const paused = await callTool("get_preview_screenshot", { previewId });
+    assert.equal(paused.structuredContent?.status, "paused");
+
+    await callTool("publish_preview_capture", { previewId, stage: "rendering" });
+    const screenshot = callTool("get_preview_screenshot", { previewId });
+    await callTool("publish_preview_capture", { previewId, stage: "ready" });
+    await callTool("publish_preview_capture", {
+        previewId,
+        captureId: await captureRequestId(previewId),
+        png: "cGl4ZWxz",
+        width: 20,
+        height: 20,
+    });
+    assert.equal((await screenshot).structuredContent.status, "ready");
+});
+
+// A host can show the same preview in two cards. One hidden card must not hide the one that draws.
+test("captures a visible card while another card of the preview is paused", async () => {
+    const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
+    await callTool("publish_preview_capture", { previewId, stage: "ready" });
+    await callTool("publish_preview_capture", { previewId, stage: "paused" });
+    await callTool("poll_preview_capture", { previewId });
+    const screenshot = callTool("get_preview_screenshot", { previewId });
+    await callTool("publish_preview_capture", {
+        previewId,
+        captureId: await captureRequestId(previewId),
+        png: "cGl4ZWxz",
+        width: 20,
+        height: 20,
+    });
+    assert.equal((await screenshot).structuredContent.status, "ready");
+});

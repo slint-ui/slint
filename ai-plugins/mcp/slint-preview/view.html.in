@@ -492,8 +492,7 @@
     setFitScale(1);
   }
 
-  async function finishMeasuring() {
-    await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), delay(300)]);
+  function finishMeasuring() {
     designSize = { width: canvas.offsetWidth, height: canvas.offsetHeight };
     canvas.dataset.slintAutoResizeToPreferred = "false";
     canvas.classList.add("fitted");
@@ -726,7 +725,8 @@
       instance ? component.create_with_existing_window(instance) : component.create("preview"),
     );
     await untilPanic(current, instance.show());
-    await finishMeasuring();
+    await untilPanic(current, untilDrawn(previewId));
+    finishMeasuring();
     showStatus(imageFailure ?? "", imageFailure ? "error" : "");
     renderedInput = { source, path, projectRoot, style };
     toolbar.hidden = false;
@@ -755,8 +755,24 @@
   const MAX_CAPTURE_SIZE = 1500;
   const SETTLE_MS = 500;
   const CAPTURE_POLL_INTERVAL_MS = 500;
+  const PAUSED_AFTER_MS = 1000;
+  const OVERDUE_FRAME_MS = 250;
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   let activePreviewId = null;
+
+  async function untilDrawn(previewId) {
+    let paused = false;
+    const reportPaused = () => {
+      paused = true;
+      publish({ previewId, stage: "paused" }).catch(() => {});
+    };
+    let timer = setTimeout(() => {
+      timer = setTimeout(reportPaused, OVERDUE_FRAME_MS);
+    }, PAUSED_AFTER_MS);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    clearTimeout(timer);
+    if (paused) publish({ previewId, stage: "rendering" }).catch(() => {});
+  }
 
   function failureText() {
     if (imageFailure) return imageFailure;
@@ -784,7 +800,7 @@
       await publish({ previewId, runtime: interpreter?.runtime, error });
       return;
     }
-    await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), delay(1000)]);
+    await untilDrawn(previewId);
     await delay(SETTLE_MS);
     // Slint requests images when it draws, and draws them again once they load.
     while (activePreviewId === previewId && pendingImages.size) {

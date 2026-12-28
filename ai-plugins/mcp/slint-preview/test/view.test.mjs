@@ -28,6 +28,7 @@ function startView({
     toolCallError,
     failFirstCallTo,
     callTool = () => ({}),
+    requestAnimationFrame = (callback) => setTimeout(callback, 0),
 } = {}) {
     const captures = [];
     let requestedPreviewId;
@@ -192,7 +193,7 @@ function startView({
         setTimeout,
         clearTimeout,
         queueMicrotask,
-        requestAnimationFrame: (callback) => setTimeout(callback, 0),
+        requestAnimationFrame,
         fetch:
             fetch ??
             (async () => ({ json: async () => ({ version: "1.19.0" }) })),
@@ -430,6 +431,53 @@ test("shows the message of a refused tool call", {
         view.status.textContent,
         "Couldn't capture the preview: Tool 'publish_preview_capture' is not permitted",
     );
+});
+
+// Browsers run no animation frames in a hidden page or an off-screen iframe.
+// Slint can't draw there, so the view must not offer the empty canvas as a screenshot.
+test("reports a paused preview until the browser draws it", {
+    timeout: 5000,
+}, async () => {
+    const waitingFrames = [];
+    let visible = false;
+    let reportPaused;
+    const paused = new Promise((resolve) => (reportPaused = resolve));
+    const stages = [];
+    const view = startView({
+        requestAnimationFrame: (callback) =>
+            visible ? setTimeout(callback, 0) : waitingFrames.push(callback),
+        callTool: ({ name, arguments: { stage } }) => {
+            if (name === "publish_preview_capture" && stage) stages.push(stage);
+            if (stage === "paused") reportPaused();
+            return {};
+        },
+    });
+    await view.preview();
+    await paused;
+    assert.deepEqual(stages, ["started", "loading", "compiling", "rendering", "paused"]);
+    assert.equal(view.captures.length, 0);
+
+    visible = true;
+    for (const callback of waitingFrames.splice(0)) callback();
+    assert.equal((await view.captured).png, "cGl4ZWxz");
+    assert.deepEqual(stages.slice(5), ["rendering", "ready"]);
+});
+
+// A first frame that blocks the page runs shortly after the timer that would report the preview as paused.
+test("doesn't report a visible preview with a slow first frame as paused", {
+    timeout: 5000,
+}, async () => {
+    const stages = [];
+    const view = startView({
+        requestAnimationFrame: (callback) => setTimeout(callback, 550),
+        callTool: ({ name, arguments: { stage } }) => {
+            if (name === "publish_preview_capture" && stage) stages.push(stage);
+            return {};
+        },
+    });
+    await view.preview();
+    await view.captured;
+    assert.ok(!stages.includes("paused"));
 });
 
 test("keeps answering capture requests after a poll fails", {

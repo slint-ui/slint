@@ -173,6 +173,7 @@ const mcpAppTools = [
             "Capture the current state of a publish_preview preview as a PNG, with the Slint version it ran on. " +
             "Pass its previewId to select a preview, or omit it for the latest opened preview. " +
             "Waits for the first render if the preview is still starting, or returns pending with its current stage. " +
+            "Returns paused while the preview isn't on screen: don't retry, it draws when the user returns to it. " +
             "If pending, call again with the same previewId to keep waiting. Stop retrying on timeout. " +
             "Use this for changes after interaction, browser rendering problems, or an explicit screenshot request. Use check_slint's PNG for the initial visual review.",
         inputSchema: {
@@ -217,7 +218,7 @@ const mcpAppTools = [
                 captureId: { type: "string" },
                 stage: {
                     type: "string",
-                    enum: ["started", "reading", "loading", "compiling", "rendering", "ready"],
+                    enum: ["started", "reading", "loading", "compiling", "rendering", "paused", "ready"],
                 },
                 png: { type: "string" },
                 width: { type: "integer" },
@@ -253,6 +254,7 @@ function registerPreview(id, stage = "waiting") {
     const preview = {
         id,
         requestedAt: Date.now(),
+        resumedAt: null,
         lastPolledAt: null,
         stage,
         timings: {},
@@ -268,9 +270,9 @@ setInterval(() => {
     const now = Date.now();
     for (const [id, preview] of previews) {
         const deadline = preview.lastPolledAt === null
-            ? preview.requestedAt + Math.max(PREVIEW_TIMEOUT_MS, PREVIEW_POLL_TIMEOUT_MS)
+            ? (preview.resumedAt ?? preview.requestedAt) + Math.max(PREVIEW_TIMEOUT_MS, PREVIEW_POLL_TIMEOUT_MS)
             : preview.lastPolledAt + PREVIEW_POLL_TIMEOUT_MS;
-        if (preview.failure || now <= deadline) continue;
+        if (preview.failure || preview.stage === "paused" || now <= deadline) continue;
         previews.delete(id);
         preview.failure = {
             error: "The preview stopped polling. It may be suspended or closed. " +
@@ -504,7 +506,7 @@ const toolCalls = {
             );
         }
         const viewDeadline = preview.requestedAt + VIEW_START_TIMEOUT_MS;
-        const overallDeadline = preview.requestedAt + PREVIEW_TIMEOUT_MS;
+        const overallDeadline = () => (preview.resumedAt ?? preview.requestedAt) + PREVIEW_TIMEOUT_MS;
         if (!preview.captureRequest || Date.now() >= preview.captureRequest.deadline) {
             preview.captureRequest = {
                 id: randomUUID(),
@@ -512,10 +514,10 @@ const toolCalls = {
             };
         }
         const request = preview.captureRequest;
-        while (!request.capture && !preview.failure) {
+        while (!request.capture && !preview.failure && preview.stage !== "paused") {
             const deadline = Math.min(
                 request.deadline,
-                preview.stage === "ready" ? Infinity : overallDeadline,
+                preview.stage === "ready" ? Infinity : overallDeadline(),
                 preview.stage === "waiting" ? viewDeadline : Infinity,
             );
             const remaining = deadline - Date.now();
@@ -533,20 +535,31 @@ const toolCalls = {
             );
         }
         const ready = preview.stage === "ready";
+        const paused = preview.stage === "paused" && !capture;
         const structuredContent = {
             status: capture
                 ? (capture.error ? "error" : "ready")
-                : (ready || Date.now() >= overallDeadline ? "timeout" : "pending"),
+                : paused ? "paused" : (ready || Date.now() >= overallDeadline() ? "timeout" : "pending"),
             previewId: id,
             stage: ready && !capture ? "capturing" : capture?.error ? "error" : preview.stage,
             elapsedMs: Date.now() - preview.requestedAt,
             timings: preview.timings,
         };
+        if (paused) {
+            return {
+                ...textResult(
+                    `Preview ${id} is paused because it isn't on screen. This isn't a failure: it draws when the user returns to it. ` +
+                    "Don't retry or publish it again. Use check_slint's PNG until then.",
+                ),
+                structuredContent,
+            };
+        }
         if (!capture) {
             return {
                 ...textResult(
                     structuredContent.status === "timeout"
-                        ? `Preview ${id} timed out (${structuredContent.stage}). Stop retrying automatically.`
+                        ? `Preview ${id} timed out (${structuredContent.stage}). Stop retrying automatically. ` +
+                          "The app may have suspended the preview while the user is elsewhere; it continues when they return."
                         : `Preview ${id} is pending (${preview.stage}). Call get_preview_screenshot again to keep waiting for this preview.`,
                     ready,
                 ),
@@ -579,6 +592,7 @@ const toolCalls = {
         }
         const preview = previews.get(args.previewId) ?? registerPreview(args.previewId, "ready");
         preview.lastPolledAt = Date.now();
+        if (preview.stage === "paused") preview.stage = "ready";
         const active = !preview.failure;
         const request = active ? preview.captureRequest : null;
         return {
@@ -616,6 +630,10 @@ const toolCalls = {
             preview.captureRequest = null;
         } else {
             if (error !== undefined) preview.failure = { error: String(error), runtime };
+            if (preview.stage === "paused" && stage !== "paused") {
+                preview.resumedAt = Date.now();
+                preview.lastPolledAt = null;
+            }
             preview.stage = preview.failure ? "error" : stage ?? preview.stage;
             preview.timings[preview.stage] ??= Date.now() - preview.requestedAt;
         }
