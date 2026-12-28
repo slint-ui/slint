@@ -3,7 +3,7 @@
 
 import { Style, Metrics, Colors } from "../style.slint";
 
-export component ShellTitleBar inherits WindowMoveArea {
+export component ShellTitleBar inherits Rectangle {
     callback zoom-requested();
 
     height: Style.shell.top-bar-height;
@@ -18,8 +18,11 @@ export component ShellTitleBar inherits WindowMoveArea {
         background: Colors.border;
     }
 
-    touch-area := TouchArea {
-        double-clicked => { root.zoom-requested(); }
+    // WindowMoveArea takes over drags that start on its children, so the controls stay outside it.
+    WindowMoveArea {
+        touch-area := TouchArea {
+            double-clicked => { root.zoom-requested(); }
+        }
     }
 
     @children

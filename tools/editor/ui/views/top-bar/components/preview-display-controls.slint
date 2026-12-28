@@ -10,6 +10,7 @@ import { Metrics } from "../../../style.slint";
 import { Api } from "../../../api.slint";
 import { InputSurface, SegmentedControl, TooltipOverlay } from "../../../components/index.slint";
 import { DisplayManager } from "display-manager.slint";
+import { ZoomControl } from "zoom-control.slint";
 
 export component PreviewDisplayControls inherits HorizontalLayout {
     in property <bool> enabled: true;
@@ -109,4 +110,6 @@ export component PreviewDisplayControls inherits HorizontalLayout {
         selected-index: self.scheme == ColorScheme.dark ? 1 : 0;
         chosen(index) => { Api.preview-color-scheme = index == 0 ? ColorScheme.light : ColorScheme.dark; }
     }
+
+    ZoomControl { }
 }

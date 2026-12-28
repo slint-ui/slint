@@ -18,19 +18,17 @@ export component EditorTopBar inherits Rectangle {
         enabled: Diagnostics.preview-usable;
     }
 
-    HorizontalLayout {
-        x: max(viewer.width + Metrics.space-large, displays.x + displays.width + Metrics.space-large);
-        width: max(0px, parent.width - 2 * self.x);
-        alignment: center;
-        cross-axis-alignment: center;
-
-        Text {
-            text: Project.selected-project-file;
-            color: Colors.muted;
-            font-size: Typography.body.size;
-            vertical-alignment: center;
-            overflow: elide;
-        }
+    Text {
+        private property <length> start: displays.x + displays.width + Metrics.space-large;
+        private property <length> end: viewer.x - Metrics.space-large;
+        width: min(self.preferred-width, max(0px, self.end - self.start));
+        x: max(self.start, min((parent.width - self.width) / 2, self.end - self.width));
+        height: parent.height;
+        text: Project.selected-project-file;
+        color: Colors.muted;
+        font-size: Typography.body.size;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
     viewer := ViewerControls {

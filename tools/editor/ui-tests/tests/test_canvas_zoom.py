@@ -600,3 +600,41 @@ def test_navigation_keeps_gradient_picker_open(
         assert moved_again.y == pytest.approx(point.y + 16)
         click(window, "Close Fill")
         original.wait_for_applied(expected, source.name)
+
+
+def drag_slider(
+    window: slint_testing.Window, start: slint_testing.LogicalPosition, x: float
+) -> None:
+    button = slint_testing.PointerEventButton.Left
+    end = slint_testing.LogicalPosition(x=x, y=start.y)
+    window.dispatch_event(slint_testing.PointerPressEvent(start, button))
+    window.dispatch_event(slint_testing.PointerMoveEvent(end))
+    window.dispatch_event(slint_testing.PointerReleaseEvent(end, button))
+
+
+def test_zoom_slider_covers_the_zoom_range(
+    editor_binary, editor_environment, fixture_project
+):
+    source = fixture_project / "Main.slint"
+    original = SourceSnapshot.capture(fixture_project)
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, source.read_bytes())
+        window = first_window(editor)
+        canvas = element(window, "Editor canvas")
+        slider = element(window, "Zoom", role=slint_testing.AccessibleRole.Slider)
+        expect(slider).to_have_value("100")
+        start = center(slider)
+        left = slider.absolute_position.x
+        right = left + slider.size.width
+        drag_slider(window, start, right)
+        expect(canvas).to_have_value("400%")
+        expect(slider).to_have_value("400")
+        press_key(window, keys.LeftArrow)
+        expect(canvas).to_have_value("395%")
+        press_shortcut(window, keys.Control, "-")
+        expect(canvas).to_have_value("300%")
+        drag_slider(window, start, left)
+        expect(canvas).to_have_value("25%")
+        press_shortcut(window, keys.Control, "0")
+        expect(slider).to_have_value("100")
+        original.assert_unchanged()

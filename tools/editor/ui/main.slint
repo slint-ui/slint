@@ -16,7 +16,7 @@ export { Diagnostics, Diagnostic, DiagnosticLevel, FileDiagnosticSummary, Previe
 import { Preview } from "preview.slint";
 import { ProjectSetupDialog } from "views/project-setup/index.slint";
 import { StartupWizard } from "startup-wizard.slint";
-import { CanvasView, ZoomLevel } from "canvas-view.slint";
+import { CanvasView } from "canvas-view.slint";
 import { ElementVisuals } from "element-visuals.slint";
 import {
     DebuggerUi,
@@ -266,13 +266,13 @@ export component EditorUi inherits Window {
             MenuItem {
                 title: @tr("Zoom In");
                 shortcut: @keys(Control + Plus);
-                enabled: root.canvas-zoom-enabled && CanvasView.zoom-level != ZoomLevel.percent-400;
+                enabled: root.canvas-zoom-enabled && CanvasView.zoom < CanvasView.maximum-zoom;
                 activated => { CanvasView.set-zoom(CanvasView.next-zoom-level); }
             }
             MenuItem {
                 title: @tr("Zoom Out");
                 shortcut: @keys(Control + HyphenMinus);
-                enabled: root.canvas-zoom-enabled && CanvasView.zoom-level != ZoomLevel.percent-25;
+                enabled: root.canvas-zoom-enabled && CanvasView.zoom > CanvasView.minimum-zoom;
                 activated => { CanvasView.set-zoom(CanvasView.previous-zoom-level); }
             }
             MenuItem {
@@ -289,7 +289,7 @@ export component EditorUi inherits Window {
                 title: @tr("Actual Size");
                 shortcut: @keys(Control + Digit0);
                 enabled: root.canvas-zoom-enabled;
-                activated => { CanvasView.set-zoom(ZoomLevel.actual-size); }
+                activated => { CanvasView.set-zoom(1); }
             }
         }
         if root.debugger-available: Menu {

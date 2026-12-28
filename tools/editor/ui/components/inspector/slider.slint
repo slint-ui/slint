@@ -4,6 +4,7 @@
 import { Style, Metrics, InspectorSliderStyle } from "../../style.slint";
 
 export component InspectorSlider inherits FocusScope {
+    out property <bool> hovered: touch.has-hover;
     in property <InspectorSliderStyle> style: Style.inspector-slider;
     in property <string> accessible-name;
     in property <float> value;
@@ -32,6 +33,8 @@ export component InspectorSlider inherits FocusScope {
     height: root.style.height;
     min-width: root.style.min-width;
     horizontal-stretch: 1;
+    opacity: root.enabled ? 1 : Metrics.disabled-opacity;
+    accessible-enabled: root.enabled;
     accessible-role: AccessibleRole.slider;
     accessible-label: root.accessible-name;
     accessible-value: "\{root.visual-value}";
@@ -39,7 +42,7 @@ export component InspectorSlider inherits FocusScope {
     accessible-value-maximum: root.clamp-maximum ? root.maximum : max(root.maximum, root.visual-value);
     accessible-value-step: root.step;
     accessible-action-set-value(value) => {
-        if value.is-float() { root.accepted(root.clamped(value.to-float())); }
+        if root.enabled && value.is-float() { root.accepted(root.clamped(value.to-float())); }
     }
     changed commit-key => { root.cancel(); }
     focus-changed-event(reason) => {
@@ -130,6 +133,7 @@ export component InspectorSlider inherits FocusScope {
         }
     }
     touch := TouchArea {
+        enabled: root.enabled;
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
                 root.focus-visible = false;

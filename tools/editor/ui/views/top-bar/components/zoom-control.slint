@@ -1,0 +1,48 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Metrics, Colors, Typography } from "../../../style.slint";
+import { Api, EditorSurfaceMode } from "../../../api.slint";
+import { CanvasView } from "../../../canvas-view.slint";
+import { EditorTooltip } from "../../../components/index.slint";
+import { InspectorSlider } from "../../../components/inspector/index.slint";
+
+export component ZoomControl inherits HorizontalLayout {
+    private property <float> initial-zoom;
+    spacing: Metrics.space-small;
+    cross-axis-alignment: center;
+
+    slider := InspectorSlider {
+        width: 120px;
+        enabled: !Api.startup-wizard-visible && Api.editor-surface-mode == EditorSurfaceMode.component;
+        accessible-name: @tr("Zoom");
+        value: (CanvasView.zoom * 100).round();
+        minimum: CanvasView.minimum-zoom * 100;
+        maximum: CanvasView.maximum-zoom * 100;
+        step: 5;
+        started => { root.initial-zoom = CanvasView.zoom; }
+        preview(value) => {
+            CanvasView.set-zoom(value / 100);
+            return true;
+        }
+        accepted(value) => {
+            CanvasView.set-zoom(value / 100);
+            return true;
+        }
+        canceled => { CanvasView.set-zoom(root.initial-zoom); }
+
+        EditorTooltip {
+            hovered: slider.hovered;
+            text: @tr("Zoom ({}% – {}%)", slider.minimum, slider.maximum);
+        }
+    }
+
+    Text {
+        width: 40px;
+        text: "\{slider.value}%";
+        color: Colors.muted;
+        font-size: Typography.control.size;
+        horizontal-alignment: right;
+        opacity: slider.enabled ? 1 : Metrics.disabled-opacity;
+    }
+}
