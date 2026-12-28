@@ -1,0 +1,8 @@
+/* Copyright © SixtyFPS GmbH <info@slint.dev> */
+/* SPDX-License-Identifier: MIT */
+
+.pele-diagram {
+    --pele-line: var(--sl-color-gray-2);
+    --pele-border: var(--sl-color-gray-3);
+    --pele-muted: var(--sl-color-gray-2);
+}
