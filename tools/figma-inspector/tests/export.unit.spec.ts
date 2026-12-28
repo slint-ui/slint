@@ -4,7 +4,7 @@
 import { requireValue } from "../src/preview/slint-ir";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "vitest";
-import JSZip from "jszip";
+import { strFromU8, unzipSync } from "fflate";
 import { convertCapture } from "../src/preview/convert-capture";
 import { exportZip } from "../src/ui/export-download";
 import { externalizeImages } from "../src/export/generate";
@@ -93,12 +93,8 @@ test.each(["HUG", "FILL"])(
         expect(native).toContain('text: "Native export text"');
         expect(native).toContain("preferred-width: 70px;");
         expect(native).not.toMatch(/(?<!preferred-)\bwidth: 70px;/);
-        const zip = await JSZip.loadAsync(
-            await exportZip(output.exportPackage),
-        );
-        expect(await requireValue(zip.file("main.slint")).async("string")).toBe(
-            native,
-        );
+        const zip = unzipSync(exportZip(output.exportPackage));
+        expect(strFromU8(zip["main.slint"])).toBe(native);
     },
 );
 
@@ -136,31 +132,23 @@ test("one capture produces preview images, native export text, a project file wi
 
 test("ZIP has exact syntax-view code, decodable image bytes and a font checklist, without font placeholders", async () => {
     const output = (await result()).exportPackage;
-    const bytes = await exportZip(output);
-    const zip = await JSZip.loadAsync(bytes);
-    expect(await requireValue(zip.file("main.slint")).async("string")).toBe(
-        output.source,
-    );
-    const fontReadme = await requireValue(zip.file("fonts/README.txt")).async(
-        "string",
-    );
+    const bytes = exportZip(output);
+    const zip = unzipSync(bytes);
+    expect(strFromU8(zip["main.slint"])).toBe(output.source);
+    const fontReadme = strFromU8(zip["fonts/README.txt"]);
     expect(fontReadme).toContain("Example Font / Regular");
     expect(fontReadme).toContain("commented out");
     expect(fontReadme).toContain("slint-project.json");
     expect(fontReadme).toContain("removing the leading //");
-    expect(zip.file("slint-project.json")).not.toBeNull();
-    expect(Object.keys(zip.files).some((name) => name.endsWith(".ttf"))).toBe(
-        false,
-    );
+    expect(zip["slint-project.json"]).toBeDefined();
+    expect(Object.keys(zip).some((name) => name.endsWith(".ttf"))).toBe(false);
     const asset = requireValue(
         output.files.find((f) => f.path.endsWith(".png")),
     );
-    expect(
-        [
-            ...(await requireValue(zip.file(asset.path)).async("uint8array")),
-        ].slice(0, 8),
-    ).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-    expect(await exportZip(output)).toEqual(bytes);
+    expect([...zip[asset.path].slice(0, 8)]).toEqual([
+        137, 80, 78, 71, 13, 10, 26, 10,
+    ]);
+    expect(exportZip(output)).toEqual(bytes);
 });
 
 test("asset extraction deduplicates image expressions but never edits quoted code examples", () => {

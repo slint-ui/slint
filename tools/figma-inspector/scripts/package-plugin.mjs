@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import JSZip from "jszip";
+import { strToU8, zipSync } from "fflate";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -63,42 +63,40 @@ The plugin is self-contained and does not require network access.
 await rm(zipDir, { recursive: true, force: true });
 await mkdir(zipDir, { recursive: true });
 
-const zip = new JSZip();
-zip.file("readme.txt", readme);
-zip.file(
-    `${packageDir}/manifest.json`,
-    JSON.stringify(manifest, null, 4) + "\n",
-);
-zip.file(`${packageDir}/code.js`, code);
-zip.file(`${packageDir}/ui.html`, ui);
-for (const file of ["THIRD_PARTY_NOTICES.txt", "dependencies.json"])
-    zip.file(`${packageDir}/${file}`, await readFile(resolve(distDir, file)));
 const provenance = JSON.parse(
     await readFile(resolve(distDir, "provenance.json"), "utf8"),
 );
 provenance.channel = channel;
-zip.file(
-    `${packageDir}/provenance.json`,
-    JSON.stringify(provenance, null, 4) + "\n",
+const files = {
+    "readme.txt": strToU8(readme),
+    [`${packageDir}/manifest.json`]: strToU8(
+        JSON.stringify(manifest, null, 4) + "\n",
+    ),
+    [`${packageDir}/code.js`]: code,
+    [`${packageDir}/ui.html`]: ui,
+    [`${packageDir}/THIRD_PARTY_NOTICES.txt`]: await readFile(
+        resolve(distDir, "THIRD_PARTY_NOTICES.txt"),
+    ),
+    [`${packageDir}/dependencies.json`]: await readFile(
+        resolve(distDir, "dependencies.json"),
+    ),
+    [`${packageDir}/provenance.json`]: strToU8(
+        JSON.stringify(provenance, null, 4) + "\n",
+    ),
+    [`${packageDir}/LICENSE.txt`]: await readFile(
+        resolve(projectRoot, "../../LICENSES/MIT.txt"),
+    ),
+};
+const hashes = Object.fromEntries(
+    Object.entries(files).map(([name, data]) => [
+        name,
+        createHash("sha256").update(data).digest("hex"),
+    ]),
 );
-zip.file(
-    `${packageDir}/LICENSE.txt`,
-    await readFile(resolve(projectRoot, "../../LICENSES/MIT.txt")),
+files[`${packageDir}/SHA256SUMS.json`] = strToU8(
+    JSON.stringify(hashes, null, 2),
 );
-const hashes = {};
-for (const [name, file] of Object.entries(zip.files))
-    if (!file.dir)
-        hashes[name] = createHash("sha256")
-            .update(await file.async("nodebuffer"))
-            .digest("hex");
-zip.file(`${packageDir}/SHA256SUMS.json`, JSON.stringify(hashes, null, 2));
 
-await writeFile(
-    outputPath,
-    await zip.generateAsync({
-        type: "nodebuffer",
-        compression: "DEFLATE",
-    }),
-);
+await writeFile(outputPath, zipSync(files));
 
 console.log(`Created ${outputPath}`);

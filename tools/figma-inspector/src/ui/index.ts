@@ -75,7 +75,6 @@ const timingLabelElement = timingLabel;
 const timingPhasesElement = timingPhases;
 const pinButtonElement = pinButton;
 const exportButtonElement = exportButton;
-let exporting = false;
 const copyButtonElement = copyButton;
 const copySourceElement = copySource;
 const isFigmaUi = window.parent !== window;
@@ -223,8 +222,7 @@ let pinState: {
 } = { pinned: false, canPin: false };
 
 function renderCopyState(): void {
-    exportButtonElement.disabled =
-        exporting || !successfulOutput?.exportPackage;
+    exportButtonElement.disabled = !successfulOutput?.exportPackage;
     copyButtonElement.disabled = !successfulOutput;
     if (copySourceElement) copySourceElement.disabled = !successfulOutput;
     if (copySnapshot) copySnapshot.disabled = !successfulOutput;
@@ -1104,25 +1102,14 @@ if (DEVELOPMENT) {
             });
     });
 }
-exportButtonElement.addEventListener("click", async () => {
+exportButtonElement.addEventListener("click", () => {
     const output = successfulOutput;
-    if (!output?.exportPackage || exporting) return;
-    exporting = true;
-    exportButtonElement.textContent = "Preparing ZIP…";
-    renderCopyState();
+    if (!output?.exportPackage) return;
     try {
-        await downloadExport(
-            output.exportPackage,
-            output.name,
-            () => successfulOutput === output,
-        );
+        downloadExport(output.exportPackage, output.name);
         exportButtonElement.title = "Export ZIP";
     } catch (error) {
         console.error("Export ZIP failed", error);
         exportButtonElement.title = "Export failed. Click to retry.";
-    } finally {
-        exporting = false;
-        exportButtonElement.textContent = "Export ZIP";
-        renderCopyState();
     }
 });

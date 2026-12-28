@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import JSZip from "jszip";
+import { strFromU8, unzipSync } from "fflate";
 
 const projectRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const { version } = JSON.parse(
@@ -28,17 +28,13 @@ const expectedFiles = [
 ].sort();
 
 const bytes = await readFile(archivePath);
-const archive = await JSZip.loadAsync(bytes);
+const archive = unzipSync(bytes);
+const text = (name) => strFromU8(archive[name]);
 const prefix = `${packageDir}/`;
-const provenance = JSON.parse(
-    await archive.file(`${packageDir}/provenance.json`).async("string"),
-);
+const provenance = JSON.parse(text(`${packageDir}/provenance.json`));
 if (JSON.stringify(provenance).includes(projectRoot))
     throw Error("Packaged provenance must not contain local checkout paths");
-const actualFiles = Object.entries(archive.files)
-    .filter(([, entry]) => !entry.dir)
-    .map(([path]) => path)
-    .sort();
+const actualFiles = Object.keys(archive).sort();
 if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles)) {
     throw new Error(
         `Unexpected ZIP files. Expected ${expectedFiles.join(", ")}; got ${actualFiles.join(", ")}`,
@@ -48,21 +44,19 @@ if (actualFiles.some((path) => path.endsWith("browser.html"))) {
     throw new Error("The distributable ZIP must not contain browser.html");
 }
 
-const manifest = JSON.parse(
-    await archive.file(`${packageDir}/manifest.json`).async("string"),
-);
+const manifest = JSON.parse(text(`${packageDir}/manifest.json`));
 if (
     manifest.main !== "code.js" ||
     manifest.ui !== "ui.html" ||
-    !archive.file(`${packageDir}/${manifest.main}`) ||
-    !archive.file(`${packageDir}/${manifest.ui}`)
+    !archive[`${packageDir}/${manifest.main}`] ||
+    !archive[`${packageDir}/${manifest.ui}`]
 ) {
     throw new Error(
         "Packaged manifest does not reference packaged plugin files",
     );
 }
 
-const readme = await archive.file("readme.txt").async("string");
+const readme = text("readme.txt");
 for (const instruction of [
     "Import plugin from manifest",
     `${packageDir}/manifest.json`,
@@ -77,7 +71,7 @@ for (const instruction of [
 
 console.log("Validated allowlisted Figma plugin ZIP");
 
-const ui = await archive.file(`${packageDir}/ui.html`).async("string");
+const ui = text(`${packageDir}/ui.html`);
 if (ui.includes('id="timing-panel"') || ui.includes('id="copy-trace"'))
     throw Error("Development performance UI leaked into package");
 
@@ -85,9 +79,7 @@ assert.equal(provenance.channel, "nightly");
 assert.equal(provenance.repository, "https://github.com/slint-ui/slint.git");
 assert.equal(provenance.manifest, "api/wasm-interpreter/Cargo.toml");
 assert.equal(provenance.version, version);
-const dependencies = JSON.parse(
-    await archive.file(`${prefix}dependencies.json`).async("string"),
-);
+const dependencies = JSON.parse(text(`${prefix}dependencies.json`));
 assert.equal(
     dependencies.packages.find(
         (pkg) =>
@@ -97,26 +89,15 @@ assert.equal(
 );
 assert.equal(manifest.id, "1474418299182276871");
 assert.deepEqual(manifest.networkAccess.allowedDomains, ["none"]);
-assert.ok(
-    (await archive.file("readme.txt").async("string")).includes(
-        "not a Community release",
-    ),
-);
-const sums = JSON.parse(
-    await archive.file(`${prefix}SHA256SUMS.json`).async("string"),
-);
-const files = Object.values(archive.files)
-    .filter((entry) => !entry.dir)
-    .map((entry) => entry.name);
+assert.ok(text("readme.txt").includes("not a Community release"));
+const sums = JSON.parse(text(`${prefix}SHA256SUMS.json`));
 assert.deepEqual(
     Object.keys(sums).sort(),
-    files.filter((name) => name !== `${prefix}SHA256SUMS.json`).sort(),
+    actualFiles.filter((name) => name !== `${prefix}SHA256SUMS.json`).sort(),
 );
 for (const [name, hash] of Object.entries(sums))
     assert.equal(
-        createHash("sha256")
-            .update(await archive.file(name).async("nodebuffer"))
-            .digest("hex"),
+        createHash("sha256").update(archive[name]).digest("hex"),
         hash,
     );
 function rejects(args, pattern, env = process.env) {

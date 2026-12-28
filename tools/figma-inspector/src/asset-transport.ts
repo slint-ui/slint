@@ -257,12 +257,16 @@ type PreviewAssetOptions = {
     revokeObjectUrl?: (url: string) => void;
 };
 
-function previewAssetBlob(data: string, mime: string): Blob {
+export function base64ToBytes(data: string): Uint8Array<ArrayBuffer> {
     const binary = atob(data);
     const bytes = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index++)
         bytes[index] = binary.charCodeAt(index);
-    return new Blob([bytes], { type: mime });
+    return bytes;
+}
+
+function previewAssetBlob(data: string, mime: string): Blob {
+    return new Blob([base64ToBytes(data)], { type: mime });
 }
 
 export function createPreviewAssetPool(options: PreviewAssetOptions = {}): (

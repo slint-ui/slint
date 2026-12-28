@@ -45,7 +45,7 @@ export default defineConfig({
     plugins: [builtPreviewPlugin],
     publicDir: false,
     optimizeDeps: {
-        include: ["jszip", "@noble/hashes/sha2.js", "@noble/hashes/utils.js"],
+        include: ["fflate", "@noble/hashes/sha2.js", "@noble/hashes/utils.js"],
     },
     test: {
         projects: [

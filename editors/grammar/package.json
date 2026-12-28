@@ -22,11 +22,11 @@
         "build": "node build.mjs",
         "prepack": "pnpm build",
         "check": "biome check",
-        "test": "pnpm build && node --test test/*.test.mjs && vscode-tmgrammar-test -g dist/slint.tmLanguage.json \"../vscode/tests/grammar/*.slint\""
+        "test": "pnpm build && node --test test/*.test.mjs"
     },
     "devDependencies": {
         "@biomejs/biome": "catalog:",
         "highlight.js": "11.13.0",
-        "vscode-tmgrammar-test": "0.1.3"
+        "shiki": "4.8.2"
     }
 }

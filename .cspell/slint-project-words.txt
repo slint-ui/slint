@@ -232,6 +232,7 @@ FEFF
 FELGO
 fetchpriority
 fexceptions
+fflate
 figsize
 fileaccess
 filledbutton
@@ -718,7 +719,6 @@ Tisch
 titlebar
 Tlink
 Tlinkall
-tmgrammar
 toctree
 tomllib
 tonalbutton
@@ -822,5 +822,6 @@ Zbuild
 zephyrproject
 Zeroable
 zeroconf
+Zippable
 zstd
 தோசை

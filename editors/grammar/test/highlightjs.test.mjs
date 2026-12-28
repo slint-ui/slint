@@ -3,10 +3,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
 import hljs from "highlight.js/lib/core";
-import { parseGrammarTestCase } from "vscode-tmgrammar-test/dist/unit/parsing.js";
 import slint from "../dist/highlightjs-slint.js";
+import { grammarTests, parseAssertions } from "./assertions.mjs";
 
 hljs.registerLanguage("slint", slint);
 
@@ -57,36 +56,30 @@ function scopesPerCharacter(code) {
 
 const has = (stack, scope) => stack.some((s) => matches(s, scope));
 
-const testDir = new URL("../../vscode/tests/grammar/", import.meta.url);
-for (const file of readdirSync(testDir).filter((f) => f.endsWith(".slint"))) {
-    test(file, () => {
-        const testCase = parseGrammarTestCase(
-            readFileSync(new URL(file, testDir), "utf8"),
-        );
-        const lines = scopesPerCharacter(testCase.source.join("\n"));
+for (const { name, text } of grammarTests) {
+    test(name, () => {
+        const { source, assertions } = parseAssertions(text);
+        const lines = scopesPerCharacter(source.join("\n"));
         const failures = [];
         for (const {
-            sourceLineNumber,
-            scopeAssertions,
-        } of testCase.assertions) {
-            for (const { from, to, scopes, exclude } of scopeAssertions) {
-                const expected = scopes.map(hljsScope).filter(Boolean);
-                const excluded = exclude.map(hljsScope).filter(Boolean);
-                const line = testCase.source[sourceLineNumber];
-                for (
-                    let column = from;
-                    column < Math.min(to, line.length);
-                    column++
+            line,
+            testLine,
+            from,
+            to,
+            scopes,
+            exclude,
+        } of assertions) {
+            const expected = scopes.map(hljsScope).filter(Boolean);
+            const excluded = exclude.map(hljsScope).filter(Boolean);
+            for (let column = from; column < to; column++) {
+                const stack = lines[line][column];
+                if (
+                    expected.some((s) => !has(stack, s)) ||
+                    excluded.some((s) => has(stack, s))
                 ) {
-                    const stack = lines[sourceLineNumber][column];
-                    if (
-                        expected.some((s) => !has(stack, s)) ||
-                        excluded.some((s) => has(stack, s))
-                    ) {
-                        failures.push(
-                            `${file}:${sourceLineNumber + 2}:${column + 1} '${line[column]}' has [${stack}], expected [${expected}] without [${excluded}]`,
-                        );
-                    }
+                    failures.push(
+                        `${name}:${testLine}:${column + 1} '${source[line][column]}' has [${stack}], expected [${expected}] without [${excluded}]`,
+                    );
                 }
             }
         }

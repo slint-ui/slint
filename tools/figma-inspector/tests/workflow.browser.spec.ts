@@ -3,7 +3,7 @@
 
 import { expect, test } from "vitest";
 import { page, server } from "vitest/browser";
-import JSZip from "jszip";
+import { strFromU8, unzipSync } from "fflate";
 import { scalePreview } from "../src/preview/scale-preview";
 import { convertSnapshot } from "../src/preview/converter";
 import { convertCapture } from "../src/preview/convert-capture";
@@ -265,9 +265,9 @@ test("real conversion worker supplies native source, raw clipboard text and the 
     p.element<HTMLButtonElement>("#export-button").click();
     await expect.poll(() => downloaded !== undefined).toBe(true);
     if (!downloaded) throw Error("Missing exported ZIP");
-    const zip = await JSZip.loadAsync(new Uint8Array(await downloaded));
+    const zip = unzipSync(new Uint8Array(await downloaded));
     expect(filename).toBe("Export-sample.zip");
-    expect(await zip.file("main.slint")?.async("string")).toBe(expected.source);
+    expect(strFromU8(zip["main.slint"])).toBe(expected.source);
     p.send({ type: "preview-busy", revision: 2 });
     await expect
         .poll(() => (p.element("#export-button") as HTMLButtonElement).disabled)
