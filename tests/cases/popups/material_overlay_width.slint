@@ -1,0 +1,67 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// The Material ModalBottomSheet and SnackBar use the width of a phone, and stop growing at
+// their maximum width on larger windows.
+
+import { ModalBottomSheet } from "../../../ui-libraries/material/src/ui/components/bottom_sheet.slint";
+import { SnackBar } from "../../../ui-libraries/material/src/ui/components/snack_bar.slint";
+
+export component TestCase inherits Window {
+    in property <length> popup-width;
+    width: 1280px;
+    height: 800px;
+
+    public function show-sheet() {
+        sheet.show();
+    }
+    public function show-snack-bar() {
+        snack-bar.show();
+    }
+
+    sheet := ModalBottomSheet {
+        x: 0;
+        y: 0;
+        width: root.popup-width;
+        height: root.height;
+    }
+
+    snack-bar := SnackBar {
+        x: 0;
+        y: 0;
+        width: root.popup-width;
+        height: root.height;
+        text: "Message sent";
+    }
+}
+
+/*
+
+```rust
+use slint_testing::ElementHandle;
+let geometry = |popup_width: f32, sheet: bool| {
+    let instance = TestCase::new().unwrap();
+    instance.set_popup_width(popup_width);
+    let id = if sheet {
+        instance.invoke_show_sheet();
+        "ModalBottomSheet::sheet"
+    } else {
+        instance.invoke_show_snack_bar();
+        "SnackBar::snack_bar"
+    };
+    let element = ElementHandle::find_by_element_id(&instance, id).next().unwrap();
+    (element.absolute_position().x, element.size().width)
+};
+
+// (x, width) of the bottom sheet: the full width up to 640px, then centered
+assert_eq!(geometry(412., true), (0., 412.));
+assert_eq!(geometry(640., true), (0., 640.));
+assert_eq!(geometry(1280., true), (320., 640.));
+
+// (x, width) of the snack bar: 12px margins, between 344px and 600px wide
+assert_eq!(geometry(344., false), (0., 344.));
+assert_eq!(geometry(412., false), (12., 388.));
+assert_eq!(geometry(1280., false), (340., 600.));
+```
+
+*/
