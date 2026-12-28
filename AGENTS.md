@@ -1,4 +1,15 @@
-# Repository Instructions
+# Repository Structure
+
+This repository is a monorepo with many sub-projects.
+Always read nested AGENTS.md files for the sub-project you are working on.
+
+- [Compiler](./internal/compiler/README.md)
+- [Runtime](./internal/core/README.md)
+- [Visual Editor](./tools/editor/AGENTS.md)
+- [Viewer](./tools/viewer/README.md)
+- [LSP](./tools/lsp/README.md)
+
+## Repository Conventions
 
 - Follow [the writing style guide](docs/internal/writing-style-guide.md) for new comments, documentation, Markdown, and commit messages.
 - The default branch is `master`.

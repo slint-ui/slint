@@ -3042,7 +3042,7 @@ impl TextInput {
                 }
                 return ctx.parse_number(&candidate).is_some();
             }
-            InputType::Password | InputType::Text | InputType::Search => (),
+            InputType::Password | InputType::Text | InputType::Search | InputType::Email => (),
         }
 
         true

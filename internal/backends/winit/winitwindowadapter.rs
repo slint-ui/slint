@@ -2847,6 +2847,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                             corelib::items::InputType::Password => {
                                 winit::window::ImePurpose::Password
                             }
+                            corelib::items::InputType::Email => winit::window::ImePurpose::Email,
                             corelib::items::InputType::Text
                             | corelib::items::InputType::Number
                             | corelib::items::InputType::Decimal

@@ -221,9 +221,9 @@ impl SkiaRendererAdapter {
         // read them once instead of on every frame.
         let use_shadow_buffer = display.is_write_combined_memory()
             && std::env::var_os("SLINT_KMS_NO_SHADOW_BUFFER").is_none();
-        let rotated = std::env::var("SLINT_KMS_ROTATION").ok().is_some_and(|rot_str| {
-            !matches!(rot_str.as_str().try_into(), Ok(RenderingRotation::NoRotation))
-        });
+        let rotated = std::env::var("SLINT_KMS_ROTATION")
+            .ok()
+            .is_some_and(|rot_str| !matches!(rot_str.parse(), Ok(RenderingRotation::NoRotation)));
 
         let skia_software_surface: i_slint_renderer_skia::software_surface::SoftwareSurface =
             DrmDumbBufferAccess {
