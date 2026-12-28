@@ -85,6 +85,13 @@ pub fn lower_dialog_layout(
     let mut num_cached_items: usize = 0;
     let layout_children = std::mem::take(&mut dialog_element.borrow_mut().children);
     for layout_child in &layout_children {
+        let is_tooltip = layout_child
+            .borrow()
+            .builtin_type()
+            .is_some_and(|b| matches!(b.name.as_str(), "Tooltip" | "TooltipArea"));
+        if is_tooltip {
+            continue;
+        }
         let dialog_button_role_binding =
             layout_child.borrow_mut().take_binding("dialog-button-role");
         let is_button = if let Some(role_binding) = dialog_button_role_binding {
