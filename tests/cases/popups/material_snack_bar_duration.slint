@@ -14,6 +14,9 @@ export component TestCase inherits Window {
     public function show() {
         snack-bar.show();
     }
+    public function dismiss() {
+        snack-bar.close();
+    }
 
     snack-bar := SnackBar {
         width: root.width;
@@ -42,6 +45,17 @@ for _ in 0..2 {
     slint_testing::mock_elapsed_time(200);
     assert!(!is_open());
 }
+
+// Closing early doesn't shorten the next time.
+instance.invoke_show();
+slint_testing::mock_elapsed_time(3000);
+instance.invoke_dismiss();
+assert!(!is_open());
+instance.invoke_show();
+slint_testing::mock_elapsed_time(3900);
+assert!(is_open());
+slint_testing::mock_elapsed_time(200);
+assert!(!is_open());
 ```
 
 */
