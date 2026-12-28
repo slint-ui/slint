@@ -45,7 +45,7 @@ export component ListTile {
     accessible-enabled: root.enabled;
     accessible-label: root.text;
     accessible-description: root.supporting_text;
-    accessible-action-default => { if root.enabled { state_layer.clicked(); } }
+    accessible-action-default => { if root.enabled { root.clicked(); } }
 
     state_layer := StateLayerArea {
         color: root.color;
@@ -84,12 +84,14 @@ export component ListTile {
                 horizontal_stretch: 1;
 
                 MaterialText {
+                    accessible-role: none;
                     text: root.text;
                     color: root.color;
                     style: MaterialTypography.body_large;
                 }
 
                 if root.supporting_text != "" : MaterialText {
+                    accessible-role: none;
                     text: root.supporting_text;
                     color: root.color;
                     style: MaterialTypography.body_medium;

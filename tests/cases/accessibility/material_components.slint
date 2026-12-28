@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Screen readers get a name for the Material Switch, ListTile and TextField, and can activate
-// a ListTile and a segment of a SegmentedButton.
+// a ListTile and a segment of a SegmentedButton. No text is exposed twice.
 
 import { ListTile } from "../../../ui-libraries/material/src/ui/components/list.slint";
 import { SegmentedButton } from "../../../ui-libraries/material/src/ui/components/segmented_button.slint";
@@ -32,7 +32,11 @@ export component TestCase inherits Window {
         }
         TextField {
             label: "Name";
+            placeholder-text: "First and last name";
             text: "Ada";
+        }
+        TextField {
+            placeholder-text: "City";
         }
     }
 }
@@ -49,13 +53,22 @@ let find = |label: &str, role: AccessibleRole| {
 };
 
 find("Wi-Fi", AccessibleRole::Switch);
-find("Name", AccessibleRole::TextInput);
+let name = find("Name", AccessibleRole::TextInput);
+assert_eq!(name.accessible_placeholder_text().unwrap(), "First and last name");
+let city = find("City", AccessibleRole::TextInput);
+assert_eq!(city.accessible_placeholder_text().unwrap_or_default(), "");
 
 find("Dark", AccessibleRole::ListItem).invoke_accessible_default_action();
 assert_eq!(instance.get_current_index(), 1);
 
 let tile = find("Account", AccessibleRole::ListItem);
 assert_eq!(tile.accessible_description().unwrap(), "Signed in");
+for text in ["Account", "Signed in"] {
+    assert!(
+        ElementHandle::find_by_accessible_label(&instance, text)
+            .all(|e| e.accessible_role() != Some(AccessibleRole::Text))
+    );
+}
 tile.invoke_accessible_default_action();
 assert_eq!(instance.get_tile_clicks(), 1);
 
