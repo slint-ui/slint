@@ -1,0 +1,200 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+
+// A drag held near the edge of a Flickable scrolls it, and the items that scroll under the
+// still pointer see the drag.
+
+export global Api {
+    pure callback make-data() -> data-transfer;
+}
+
+export component TestCase inherits Window {
+    pure callback make-data <=> Api.make-data;
+
+    width: 200px;
+    height: 200px;
+    in property <bool> interactive <=> list.interactive;
+    out property <length> content-y <=> list.content-y;
+    out property <bool> bottom-has-drag <=> bottom.has-drag;
+    in property <bool> covered;
+    out property <bool> cover-has-drag <=> cover.has-drag;
+    out property <int> drops;
+    out property <int> flicks;
+
+    DragArea {
+        x: 0;
+        width: 50px;
+        data: Api.make-data();
+        allow-move: true;
+    }
+
+    list := Flickable {
+        x: 100px;
+        width: 100px;
+        content-height: 1000px;
+        flicked => {
+            root.flicks += 1;
+        }
+
+        // Only the end of the content takes the drag.
+        bottom := DropArea {
+            y: 900px;
+            height: 100px;
+            can-drop(event) => event.proposed-action;
+            dropped(event) => {
+                root.drops += 1;
+                event.proposed-action
+            }
+        }
+    }
+
+    // Comes over the end of the list.
+    cover := DropArea {
+        x: 100px;
+        y: root.covered ? 150px : 200px;
+        width: 100px;
+        height: 50px;
+        can-drop(event) => event.proposed-action;
+    }
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+instance.on_make_data(|| slint::SharedString::from("payload").into());
+
+let move_to = |x: f32, y: f32| {
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x, y) });
+};
+// Frame by frame, as an event loop runs the timers while the content scrolls.
+let wait = |ms: u64| {
+    for _ in 0..ms / 16 {
+        slint_testing::mock_elapsed_time(16);
+    }
+};
+
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(25.0, 100.0), button: PointerEventButton::Left });
+move_to(25.0, 120.0);
+move_to(150.0, 100.0);
+wait(500);
+assert_eq!(instance.get_content_y(), 0.0, "the middle of the list doesn't scroll");
+
+// A drag on its way past the edge doesn't scroll.
+move_to(150.0, 195.0);
+wait(160);
+move_to(150.0, 100.0);
+wait(500);
+assert_eq!(instance.get_content_y(), 0.0);
+assert_eq!(instance.get_flicks(), 0);
+
+// Nor does one that leaves the Flickable.
+move_to(150.0, 195.0);
+wait(160);
+move_to(25.0, 195.0);
+wait(500);
+assert_eq!(instance.get_content_y(), 0.0);
+
+// Held there, it scrolls once the drag has stayed 200ms, faster nearer to the edge.
+move_to(150.0, 195.0);
+wait(224);
+let start = instance.get_content_y();
+wait(160);
+let near = start - instance.get_content_y();
+move_to(150.0, 185.0);
+let start = instance.get_content_y();
+wait(160);
+let far = start - instance.get_content_y();
+assert!(near > 100.0 && far > 20.0, "{near} {far}");
+assert!((near / far - 3.0).abs() < 0.2, "the speed grows with the depth in the edge: {near} {far}");
+assert!(instance.get_flicks() > 0);
+
+// Away from the edge, it stops where it is.
+move_to(150.0, 100.0);
+let stopped = instance.get_content_y();
+wait(500);
+assert_eq!(instance.get_content_y(), stopped);
+assert!(!instance.get_bottom_has_drag());
+
+// It scrolls to the end, and the DropArea that comes under the still pointer gets the drag.
+move_to(150.0, 199.0);
+wait(2000);
+assert_eq!(instance.get_content_y(), -800.0);
+assert!(instance.get_bottom_has_drag());
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(150.0, 199.0), button: PointerEventButton::Left });
+assert_eq!(instance.get_drops(), 1);
+assert!(!instance.get_bottom_has_drag());
+
+// The drag is over, so nothing scrolls back.
+move_to(150.0, 1.0);
+wait(500);
+assert_eq!(instance.get_content_y(), -800.0);
+```
+
+```rust
+// A Flickable that the user can't scroll doesn't scroll for a drag either.
+use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+instance.on_make_data(|| slint::SharedString::from("payload").into());
+instance.set_interactive(false);
+
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(25.0, 100.0), button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(25.0, 120.0) });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(150.0, 199.0) });
+for _ in 0..60 {
+    slint_testing::mock_elapsed_time(16);
+}
+assert_eq!(instance.get_content_y(), 0.0);
+```
+
+```rust
+// An item that comes over the edge under the still pointer takes the drag, and the scrolling stops.
+use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+instance.on_make_data(|| slint::SharedString::from("payload").into());
+
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(25.0, 100.0), button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(25.0, 120.0) });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(150.0, 199.0) });
+for _ in 0..20 {
+    slint_testing::mock_elapsed_time(16);
+}
+assert!(instance.get_content_y() < 0.0);
+instance.set_covered(true);
+slint_testing::mock_elapsed_time(16);
+let stopped = instance.get_content_y();
+for _ in 0..20 {
+    slint_testing::mock_elapsed_time(16);
+}
+assert_eq!(instance.get_content_y(), stopped);
+assert!(instance.get_cover_has_drag());
+```
+
+```rust
+// A drag from another window or application scrolls the same way.
+use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+instance.on_make_data(|| slint::SharedString::from("payload").into());
+slint_testing::access_testing_window(instance.window(), |w| w.set_simulate_native_drag(true));
+
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(25.0, 100.0), button: PointerEventButton::Left });
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(25.0, 120.0) });
+slint_testing::access_testing_window(instance.window(), |w| {
+    w.simulate_native_drag_move(instance.window(), LogicalPosition::new(150.0, 199.0));
+});
+for _ in 0..150 {
+    slint_testing::mock_elapsed_time(16);
+}
+assert_eq!(instance.get_content_y(), -800.0);
+assert!(instance.get_bottom_has_drag());
+
+slint_testing::access_testing_window(instance.window(), |w| {
+    w.simulate_native_drop(instance.window(), LogicalPosition::new(150.0, 199.0));
+});
+assert_eq!(instance.get_drops(), 1);
+```
+*/
