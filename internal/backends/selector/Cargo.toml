@@ -114,7 +114,7 @@ backend-android-activity = ["dep:i-slint-backend-android-activity"]
 
 # SVG support in the core, only if a backend or renderer that needs it is enabled.
 # `compat-1-18` of `slint` uses it, so that microcontroller and WebAssembly builds don't include resvg.
-svg = ["i-slint-renderer-skia?/svg", "i-slint-backend-android-activity?/svg"]
+svg = ["i-slint-renderer-skia?/svg", "i-slint-backend-android-activity?/svg", "i-slint-backend-linuxkms?/svg"]
 
 default = ["backend-winit"]
 
