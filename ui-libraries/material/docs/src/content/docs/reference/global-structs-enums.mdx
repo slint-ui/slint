@@ -51,3 +51,35 @@ import ScrollBarPolicy from "../../collections/enums/ScrollBarPolicy.md"
 
 ### ScrollBarPolicy
 <ScrollBarPolicy />
+
+## Globals
+
+### Icons
+
+Use the `Icons` global to show the same icons as the Material components.
+
+```slint
+import { Icon, Icons } from "@material";
+export component Example inherits Window {
+    Icon {
+        source: Icons.arrow_back;
+    }
+}
+```
+
+It has these properties of type `image`:
+
+- `arrow_back`
+- `arrow_drop_down`
+- `arrow_drop_up`
+- `arrow_right`
+- `calendar_today`
+- `check`
+- `chevron_backward`
+- `chevron_forward`
+- `close`
+- `edit`
+- `keyboard`
+- `menu`
+- `remove`
+- `schedule`
