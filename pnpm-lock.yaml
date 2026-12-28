@@ -186,9 +186,6 @@ catalogs:
     '@astrojs/check':
       specifier: 0.9.12
       version: 0.9.12
-    '@astrojs/sitemap':
-      specifier: 3.7.8
-      version: 3.7.8
     '@astrojs/starlight':
       specifier: 0.43.4
       version: 0.43.4
@@ -270,9 +267,6 @@ importers:
 
   .:
     devDependencies:
-      '@cspell/dict-fr-fr':
-        specifier: 2.3.3
-        version: 2.3.3
       cookie:
         specifier: 2.0.2
         version: 2.0.2
@@ -358,9 +352,6 @@ importers:
       '@astrojs/check':
         specifier: 'catalog:'
         version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
-      '@astrojs/sitemap':
-        specifier: 'catalog:'
-        version: 3.7.8
       '@astrojs/starlight':
         specifier: 'catalog:'
         version: 0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
@@ -441,9 +432,6 @@ importers:
       '@astrojs/check':
         specifier: 'catalog:'
         version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
-      '@astrojs/sitemap':
-        specifier: 'catalog:'
-        version: 3.7.8
       '@astrojs/starlight':
         specifier: 'catalog:'
         version: 0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
@@ -474,9 +462,6 @@ importers:
       '@astrojs/check':
         specifier: 'catalog:'
         version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
-      '@astrojs/sitemap':
-        specifier: 'catalog:'
-        version: 3.7.8
       '@astrojs/starlight':
         specifier: 'catalog:'
         version: 0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
@@ -510,9 +495,6 @@ importers:
       '@astrojs/check':
         specifier: 'catalog:'
         version: 0.9.12(@emnapi/runtime@1.11.3)(prettier@3.9.10)(typescript@6.0.3)
-      '@astrojs/sitemap':
-        specifier: 'catalog:'
-        version: 3.7.8
       '@astrojs/starlight':
         specifier: 'catalog:'
         version: 0.43.4(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@24.12.0)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
@@ -760,13 +742,7 @@ importers:
       '@biomejs/biome':
         specifier: 'catalog:'
         version: 2.6.12
-      '@codingame/monaco-vscode-api':
-        specifier: ~8.0.4
-        version: 8.0.4
       '@codingame/monaco-vscode-configuration-service-override':
-        specifier: ~8.0.4
-        version: 8.0.4
-      '@codingame/monaco-vscode-editor-api':
         specifier: ~8.0.4
         version: 8.0.4
       '@codingame/monaco-vscode-editor-service-override':
@@ -805,21 +781,12 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 24.12.0
-      '@types/vscode':
-        specifier: 1.92.0
-        version: 1.92.0
       monaco-editor:
         specifier: npm:@codingame/monaco-vscode-editor-api@8.0.4
         version: '@codingame/monaco-vscode-editor-api@8.0.4'
-      monaco-editor-wrapper:
-        specifier: ~5.5.3
-        version: 5.5.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4)(monaco-languageclient@8.8.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4))
       monaco-languageclient:
         specifier: ~8.8.3
         version: 8.8.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4)
-      path-browserify:
-        specifier: 1.0.1
-        version: 1.0.1
       playwright-ctrf-json-reporter:
         specifier: 'catalog:'
         version: 0.4.0
@@ -847,9 +814,6 @@ importers:
       vscode-languageserver-types:
         specifier: 3.18.6
         version: 3.18.6
-      vscode-uri:
-        specifier: 3.2.0
-        version: 3.2.0
 
   ui-libraries/material/docs:
     dependencies:
@@ -1367,48 +1331,6 @@ packages:
   '@codingame/monaco-vscode-keybindings-service-override@8.0.4':
     resolution: {integrity: sha512-efT9DeUlF0SucqcnQ0oqd5a2/dy/VHwWRjsVyfPQOEgFDUNx1bSmL8xzNIKN+bsC5MelQt2T8TEy2I4nR25yWg==}
 
-  '@codingame/monaco-vscode-language-pack-cs@8.0.4':
-    resolution: {integrity: sha512-ijeMCVxDhNv2M1h92pMCYx8P4nBUTWlAisnAnrDASNJa3V6bFjCo+r0jXKruOjZhjtO0VOYsX0r1s0VUq1Otuw==}
-
-  '@codingame/monaco-vscode-language-pack-de@8.0.4':
-    resolution: {integrity: sha512-OehZUq8+z8KDnZPBH0xEU+Ph+D9GTssFPcMzdvxLSfY0xyxNDfC+rCemLGAfJydtONVKde5WsOWvozM5PJ+uEQ==}
-
-  '@codingame/monaco-vscode-language-pack-es@8.0.4':
-    resolution: {integrity: sha512-+mB2aeWnn+Nz4s8zopaEQWqhZLvsUM/SGcsqpjy/liU0D6M8qhc8XyAbOS3dORTFtFVIhxj/MVW7I8E2fhJd1Q==}
-
-  '@codingame/monaco-vscode-language-pack-fr@8.0.4':
-    resolution: {integrity: sha512-nhWM+uOVSzcnIGYr9GCEX00GJjgUt9xoW+TKLG1axayCpPboDoD8mbafaycNoYkz3aJIwhYytpKIzhl05EmIhg==}
-
-  '@codingame/monaco-vscode-language-pack-it@8.0.4':
-    resolution: {integrity: sha512-BXXLAakXU8zumxQH9uRX4KIIPy/ZJjdI/7DWriASs0BU2rJwta9cRmGZshpl9IJMVB4HHLmUvEoXv3NXfGIu8A==}
-
-  '@codingame/monaco-vscode-language-pack-ja@8.0.4':
-    resolution: {integrity: sha512-G4Dv75fCZuRNL6lo0/T71iGVvRaIP039PV4icOZv2sIxatQEIPcnI89Bc4obHRmX8IzKIPKG4OYNixDzRno8dA==}
-
-  '@codingame/monaco-vscode-language-pack-ko@8.0.4':
-    resolution: {integrity: sha512-+RSYTNci7V8EdaAzHKn5OGo9GH3LE9v1B4/MHo2d1iNvvsB3jJ3p4I69E7w0+g3cr7B+gFGfJYAvDHdQABd5Gg==}
-
-  '@codingame/monaco-vscode-language-pack-pl@8.0.4':
-    resolution: {integrity: sha512-YlFJEqUQ2j1bSiVBz1o59RZDsFaPVfhbnosMWV4B1iqW0qEXtQwUfdMeU0N8H3fq2v2ov6W79dOu9PlWyOW4Ww==}
-
-  '@codingame/monaco-vscode-language-pack-pt-br@8.0.4':
-    resolution: {integrity: sha512-kwoVrjIYZhmRwajt3qrYRr6KW0UVxC/YV/c+MOjr2HKMUgy5fqo+BKmj/9lSfduyu5JPddZxKARTBw0oByVghA==}
-
-  '@codingame/monaco-vscode-language-pack-qps-ploc@8.0.4':
-    resolution: {integrity: sha512-TJK9YuCHf2RHK3NcoiIAgjyna1lv6ndN70t13wf9pN+GyOE7XfYUVJj0YrQDbNCXiSeaTxgJtt0VQZmeN6RHjQ==}
-
-  '@codingame/monaco-vscode-language-pack-ru@8.0.4':
-    resolution: {integrity: sha512-4rZDZU9VNJCIDM8hwLJQYhUnsQu3qcVONpb1muRFGKYhh9NwAELAwl2XW+ybsTC/B/4Qysk7cB1IxrTt4AhNjg==}
-
-  '@codingame/monaco-vscode-language-pack-tr@8.0.4':
-    resolution: {integrity: sha512-cqtF5drmuFp/wKmJvm9l6Unc+AF4vn48t0KJBZ1/QRxTZnRlwT5Dm+z0JR880O8WsSUkzJIG93/wBAzpv+6/Bg==}
-
-  '@codingame/monaco-vscode-language-pack-zh-hans@8.0.4':
-    resolution: {integrity: sha512-a8R+IUggCI/UVv4uDy7XzjOwB3WAt+KX8ElsAqzJB9Y5BbFW5/a1Pxca0UXJ2vQabcls4TcrIi2yR30jnlBgww==}
-
-  '@codingame/monaco-vscode-language-pack-zh-hant@8.0.4':
-    resolution: {integrity: sha512-g3b/apaTc/bg5isOEvxir38bbYzd/CuBY0MWtXw1NKXc0GPsTo4j5eAuT2R4qT1pJ9XgbMBbYQAMLX3DxSJRxA==}
-
   '@codingame/monaco-vscode-languages-service-override@8.0.4':
     resolution: {integrity: sha512-GXd2fKQa96tNv0gFB3nT/yWUc+4pZM/2L8KcfOOuNRWEOjm9TbOWmNZyWGi2Abf4vAdLNKVtJBX1+SoDkwoQdw==}
 
@@ -1421,23 +1343,11 @@ packages:
   '@codingame/monaco-vscode-model-service-override@8.0.4':
     resolution: {integrity: sha512-oynV9SnSE1MfqtVjqDWy/xcmekmAVNzyoqTh6oH3B+Oy/nhPqI6X9yIA0I47u0ncs/wjj3dDVnXOEv2IqJXxZg==}
 
-  '@codingame/monaco-vscode-monarch-service-override@8.0.4':
-    resolution: {integrity: sha512-OrlE+ffvGf9C6xfkcO6rEiuy4GJQJQ+dSByxHyfLXA9qCWn/dHpYfjpr83YIlBG0tNoBdAYnx2iLgAo6y5Tzkw==}
-
   '@codingame/monaco-vscode-quickaccess-service-override@8.0.4':
     resolution: {integrity: sha512-VXHVKRqtieKf+BTTUwcT++tJEb/k7PI2vLR3Lgsh2t0We7ydPOPLTDA99/Ls3yuM+i6IvKqBXc+WomN8MRS1rw==}
 
   '@codingame/monaco-vscode-storage-service-override@8.0.4':
     resolution: {integrity: sha512-/JufbmbqHGV6o83A5hGzlpTA3qC25Dh9RmIYaDA5priibFrpIwG4HJ4I2VmIvv7FGH+C21JqWXqUfAg6KNhyBg==}
-
-  '@codingame/monaco-vscode-textmate-service-override@8.0.4':
-    resolution: {integrity: sha512-YDJoXCqnEimotWcqUlzU8bBah3+dqLAcIULJEV07K2DMFkKty78sc6w2CAItIlzmTeJApW2HpTdOgZehYqro3w==}
-
-  '@codingame/monaco-vscode-theme-defaults-default-extension@8.0.4':
-    resolution: {integrity: sha512-y2M0i2ZUGdQbbZ5/rfGQzDe0McUWOVDu0HrIBKhGCyVMfeR7nII06jipQD0e/XPY1cmphyi/x1U70AX2msJEQQ==}
-
-  '@codingame/monaco-vscode-theme-service-override@8.0.4':
-    resolution: {integrity: sha512-z2UpL7KQJ/gg1LUP9ya65Qph30bypwiQT+mq9ZM699nQEPpXJ9HGA5AiHE2rf2wlKnbkmis1gdpIXeYQsDLy0g==}
 
   '@cspell/cspell-bundled-dicts@10.7.0':
     resolution: {integrity: sha512-pPFGNo2Ok03ZZcesNU+hC3aoz8h4bYq0gSMpbMRkrhfxsc+bV3fs1ZEferZ0pJyE3xWroSfn1AyUDT6NBpR08g==}
@@ -1533,9 +1443,6 @@ packages:
 
   '@cspell/dict-fonts@4.0.6':
     resolution: {integrity: sha512-aR/0csY01dNb0A1tw/UmN9rKgHruUxsYsvXu6YlSBJFu60s26SKr/k1o4LavpHTQ+lznlYMqAvuxGkE4Flliqw==}
-
-  '@cspell/dict-fr-fr@2.3.3':
-    resolution: {integrity: sha512-Z4zwH+aD9gSXVal73GuovdIANmDCFsXA3w1NHXtv3/4QKvGeeVPfzQr2h60m/r1EdLhylGraixky5EmHVf8ozg==}
 
   '@cspell/dict-fsharp@1.1.1':
     resolution: {integrity: sha512-imhs0u87wEA4/cYjgzS0tAyaJpwG7vwtC8UyMFbwpmtw+/bgss+osNfyqhYRyS/ehVCWL17Ewx2UPkexjKyaBA==}
@@ -3450,9 +3357,6 @@ packages:
 
   '@types/vscode@1.82.0':
     resolution: {integrity: sha512-VSHV+VnpF8DEm8LNrn8OJ8VuUNcBzN3tMvKrNpbhhfuVjFm82+6v44AbDhLvVFgCzn6vs94EJNTp7w8S6+Q1Rw==}
-
-  '@types/vscode@1.92.0':
-    resolution: {integrity: sha512-DcZoCj17RXlzB4XJ7IfKdPTcTGDLYvTOcTNkvtjXWF+K2TlKzHHkBEXNWQRpBIXixNEUgx39cQeTFunY0E2msw==}
 
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
@@ -5580,14 +5484,6 @@ packages:
   ml-xsadd@3.0.1:
     resolution: {integrity: sha512-Fz2q6dwgzGM8wYKGArTUTZDGa4lQFA2Vi6orjGeTVRy22ZnQFKlJuwS9n8NRviqz1KHAHAzdKJwbnYhdo38uYg==}
 
-  monaco-editor-wrapper@5.5.3:
-    resolution: {integrity: sha512-ceC+HnpUw/WehfH9uL7Y5j1m/46hQFcS/Z1VYpiFl+pieNf4/JfOWrzLEDqnxOK/qrPJ2fR6JB78mfZNLtPeQQ==}
-    deprecated: The development of monaco-wrapper-editor will not be continued. Please use https://www.npmjs.com/package/monaco-languageclient v10+ from now on.
-    peerDependencies:
-      monaco-editor: npm:@codingame/monaco-vscode-editor-api@~8.0.4
-      monaco-languageclient: ~8.8.3
-      vscode: npm:@codingame/monaco-vscode-api@~8.0.4
-
   monaco-languageclient@8.8.3:
     resolution: {integrity: sha512-F/ETX2EuUgFnwxNXCrlPOplrINTPMzNvMJBKdl6ZzHnCucnaoJQt9nmqWZmNG4DU2cyaUwTMrcNODOgqQ+So4w==}
     engines: {node: '>=16.11.0', npm: '>=9.0.0'}
@@ -6888,10 +6784,6 @@ packages:
     resolution: {integrity: sha512-C+r0eKJUIfiDIfwJhria30+TYWPtuHJXHtI7J0YlOmKAo7ogxP20T0zxB7HZQIFhIyvoBPwWskjxrvAtfjyZfA==}
     engines: {node: '>=14.0.0'}
 
-  vscode-jsonrpc@8.2.1:
-    resolution: {integrity: sha512-kdjOSJ2lLIn7r1rtrMbbNCHjyMPfRnowdKjBQ+mGq6NAW5QY2bEZC/khaC5OR8svbbjvLEaIXkOq45e2X9BIbQ==}
-    engines: {node: '>=14.0.0'}
-
   vscode-jsonrpc@9.0.0:
     resolution: {integrity: sha512-+VvMmQPJhtvJ+8O+zu2JKIRiLxXF8NW7krWgyMGeOHrp4Cn23T5hc0v2LknNeopDOB70wghHAds7mKtcZ0I4Sg==}
     engines: {node: '>=14.0.0'}
@@ -6945,19 +6837,12 @@ packages:
   vscode-textmate@7.0.4:
     resolution: {integrity: sha512-9hJp0xL7HW1Q5OgGe03NACo7yiCTMEk3WU/rtKXUbncLtdg6rVVNJnHwD88UhbIYU2KoxY0Dih0x+kIsmUKn2A==}
 
-  vscode-textmate@9.0.0:
-    resolution: {integrity: sha512-Cl65diFGxz7gpwbav10HqiY/eVYTO1sjQpmRmV991Bj7wAoOAjGQ97PpQcXorDE2Uc4hnGWLY17xme+5t6MlSg==}
-
   vscode-tmgrammar-test@0.1.3:
     resolution: {integrity: sha512-Wg6Pz+ePAT1O+F/A1Fc4wS5vY2X+HNtgN4qMdL+65NLQYd1/zdDWH4fhwsLjX8wTzeXkMy49Cr4ZqWTJ7VnVxg==}
     hasBin: true
 
   vscode-uri@3.2.0:
     resolution: {integrity: sha512-m2gXo3bn0G1kT9InzMf07fTbqMbGtyckj3bH5ktLO+1Ssv+yiATZ4dhwaQv9UZWxJh6E9IFGnQyjgWVDWVBDrg==}
-
-  vscode-ws-jsonrpc@3.3.2:
-    resolution: {integrity: sha512-jxGHxAuow67sNRkkS2svsW00ZACX+Zrbury9Au2A22px6sg4pe858Nnnwvtg0Pm4D0L/W9Yzn7N7X3R/RIMxsQ==}
-    engines: {node: '>=16.11.0', npm: '>=8.0.0'}
 
   walk-up-path@4.0.0:
     resolution: {integrity: sha512-3hu+tD8YzSLGuFYtPRb48vdhKMi0KQV5sn+uWr8+7dMEq/2G/dtLrdDinkLjqq5TIbIBjYJ4Ax/n3YiaW7QM8A==}
@@ -7615,62 +7500,6 @@ snapshots:
       '@codingame/monaco-vscode-files-service-override': 8.0.4
       vscode: '@codingame/monaco-vscode-api@8.0.4'
 
-  '@codingame/monaco-vscode-language-pack-cs@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-de@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-es@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-fr@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-it@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-ja@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-ko@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-pl@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-pt-br@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-qps-ploc@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-ru@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-tr@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-zh-hans@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-language-pack-zh-hant@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
   '@codingame/monaco-vscode-languages-service-override@8.0.4':
     dependencies:
       '@codingame/monaco-vscode-files-service-override': 8.0.4
@@ -7688,32 +7517,12 @@ snapshots:
     dependencies:
       vscode: '@codingame/monaco-vscode-api@8.0.4'
 
-  '@codingame/monaco-vscode-monarch-service-override@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
   '@codingame/monaco-vscode-quickaccess-service-override@8.0.4':
     dependencies:
       vscode: '@codingame/monaco-vscode-api@8.0.4'
 
   '@codingame/monaco-vscode-storage-service-override@8.0.4':
     dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-textmate-service-override@8.0.4':
-    dependencies:
-      '@codingame/monaco-vscode-files-service-override': 8.0.4
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-      vscode-oniguruma: 1.7.0
-      vscode-textmate: 9.0.0
-
-  '@codingame/monaco-vscode-theme-defaults-default-extension@8.0.4':
-    dependencies:
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-
-  '@codingame/monaco-vscode-theme-service-override@8.0.4':
-    dependencies:
-      '@codingame/monaco-vscode-files-service-override': 8.0.4
       vscode: '@codingame/monaco-vscode-api@8.0.4'
 
   '@cspell/cspell-bundled-dicts@10.7.0':
@@ -7841,8 +7650,6 @@ snapshots:
   '@cspell/dict-flutter@1.1.1': {}
 
   '@cspell/dict-fonts@4.0.6': {}
-
-  '@cspell/dict-fr-fr@2.3.3': {}
 
   '@cspell/dict-fsharp@1.1.1': {}
 
@@ -9365,8 +9172,6 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/vscode@1.82.0': {}
-
-  '@types/vscode@1.92.0': {}
 
   '@ungap/structured-clone@1.4.0': {}
 
@@ -12318,35 +12123,6 @@ snapshots:
 
   ml-xsadd@3.0.1: {}
 
-  monaco-editor-wrapper@5.5.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4)(monaco-languageclient@8.8.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4)):
-    dependencies:
-      '@codingame/monaco-vscode-configuration-service-override': 8.0.4
-      '@codingame/monaco-vscode-editor-service-override': 8.0.4
-      '@codingame/monaco-vscode-language-pack-cs': 8.0.4
-      '@codingame/monaco-vscode-language-pack-de': 8.0.4
-      '@codingame/monaco-vscode-language-pack-es': 8.0.4
-      '@codingame/monaco-vscode-language-pack-fr': 8.0.4
-      '@codingame/monaco-vscode-language-pack-it': 8.0.4
-      '@codingame/monaco-vscode-language-pack-ja': 8.0.4
-      '@codingame/monaco-vscode-language-pack-ko': 8.0.4
-      '@codingame/monaco-vscode-language-pack-pl': 8.0.4
-      '@codingame/monaco-vscode-language-pack-pt-br': 8.0.4
-      '@codingame/monaco-vscode-language-pack-qps-ploc': 8.0.4
-      '@codingame/monaco-vscode-language-pack-ru': 8.0.4
-      '@codingame/monaco-vscode-language-pack-tr': 8.0.4
-      '@codingame/monaco-vscode-language-pack-zh-hans': 8.0.4
-      '@codingame/monaco-vscode-language-pack-zh-hant': 8.0.4
-      '@codingame/monaco-vscode-monarch-service-override': 8.0.4
-      '@codingame/monaco-vscode-textmate-service-override': 8.0.4
-      '@codingame/monaco-vscode-theme-defaults-default-extension': 8.0.4
-      '@codingame/monaco-vscode-theme-service-override': 8.0.4
-      monaco-editor: '@codingame/monaco-vscode-editor-api@8.0.4'
-      monaco-languageclient: 8.8.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4)
-      vscode: '@codingame/monaco-vscode-api@8.0.4'
-      vscode-languageclient: 9.0.1
-      vscode-languageserver-protocol: 3.17.5
-      vscode-ws-jsonrpc: 3.3.2
-
   monaco-languageclient@8.8.3(@codingame/monaco-vscode-api@8.0.4)(@codingame/monaco-vscode-editor-api@8.0.4):
     dependencies:
       '@codingame/monaco-vscode-extensions-service-override': 8.0.4
@@ -13800,8 +13576,6 @@ snapshots:
 
   vscode-jsonrpc@8.2.0: {}
 
-  vscode-jsonrpc@8.2.1: {}
-
   vscode-jsonrpc@9.0.0: {}
 
   vscode-languageclient@10.0.1:
@@ -13856,8 +13630,6 @@ snapshots:
 
   vscode-textmate@7.0.4: {}
 
-  vscode-textmate@9.0.0: {}
-
   vscode-tmgrammar-test@0.1.3:
     dependencies:
       bottleneck: 2.19.5
@@ -13869,10 +13641,6 @@ snapshots:
       vscode-textmate: 7.0.4
 
   vscode-uri@3.2.0: {}
-
-  vscode-ws-jsonrpc@3.3.2:
-    dependencies:
-      vscode-jsonrpc: 8.2.1
 
   walk-up-path@4.0.0: {}
 
