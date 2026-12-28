@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ListView } from "std-widgets.slint";
-import { ButtonBase } from "../../../headless/headless.slint";
 import { Style, Metrics, Typography, Colors } from "../style.slint";
 import { Icons } from "../icons/index.slint";
 import { DiagnosticLevel } from "../diagnostics.slint";
-import { PrimerTextInput, Switch } from "../components/index.slint";
+import { Button, PrimerTextInput, Switch } from "../components/index.slint";
 import { InspectorIconButton } from "../components/inspector/index.slint";
 import { DebuggerConsoleApi, DebuggerConsoleRow } from "api.slint";
 
@@ -22,30 +21,6 @@ component LevelLabel inherits Text {
         : root.level == DiagnosticLevel.Warning ? Colors.warning
         : Colors.muted;
     font-size: Typography.control.size;
-}
-
-component ToolbarButton inherits ButtonBase {
-    width: label.preferred-width + 2 * Metrics.space-regular;
-    height: Metrics.control-compact;
-
-    background << Rectangle {
-        border-radius: Metrics.radius-small;
-        border-width: Metrics.border-width;
-        border-color: root.checked || root.focus-visible ? Colors.accent : Colors.border;
-        background: root.checked ? Colors.selection
-            : root.hovered ? Style.tree.row.hover-background
-            : transparent;
-    }
-
-    label := Text {
-        width: root.width;
-        height: root.height;
-        text: root.text;
-        color: root.checked || !root.checkable ? Colors.foreground : Colors.muted;
-        font-size: Typography.control.size;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
 }
 
 component ConsoleRow inherits Rectangle {
@@ -129,32 +104,40 @@ export component Console inherits VerticalLayout {
             changed text => { DebuggerConsoleApi.filter-changed(); }
         }
 
-        ToolbarButton {
+        Button {
             y: (parent.height - self.height) / 2;
+            height: Metrics.control-compact;
+            radius: Metrics.radius-small;
             text: @tr("Errors");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-errors;
             clicked => { DebuggerConsoleApi.filter-changed(); }
         }
 
-        ToolbarButton {
+        Button {
             y: (parent.height - self.height) / 2;
+            height: Metrics.control-compact;
+            radius: Metrics.radius-small;
             text: @tr("Warnings");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-warnings;
             clicked => { DebuggerConsoleApi.filter-changed(); }
         }
 
-        ToolbarButton {
+        Button {
             y: (parent.height - self.height) / 2;
+            height: Metrics.control-compact;
+            radius: Metrics.radius-small;
             text: @tr("Info");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-infos;
             clicked => { DebuggerConsoleApi.filter-changed(); }
         }
 
-        ToolbarButton {
+        Button {
             y: (parent.height - self.height) / 2;
+            height: Metrics.control-compact;
+            radius: Metrics.radius-small;
             text: @tr("Debug");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-debug;
@@ -177,8 +160,10 @@ export component Console inherits VerticalLayout {
             toggled => { DebuggerConsoleApi.auto-clear-changed(); }
         }
 
-        ToolbarButton {
+        Button {
             y: (parent.height - self.height) / 2;
+            height: Metrics.control-compact;
+            radius: Metrics.radius-small;
             text: @tr("Copy");
             clicked => { DebuggerConsoleApi.copy-selection(); }
         }

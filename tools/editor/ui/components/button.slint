@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { ButtonBase } from "../../../headless/headless.slint";
-import { Metrics, TextStyle, Theme, Typography, ViewerStyle } from "../style.slint";
+import { Colors, Metrics, TextStyle, Theme, Typography, ViewerStyle } from "../style.slint";
 
 export component Button inherits ButtonBase {
     in property <bool> ghost;
@@ -16,9 +16,10 @@ export component Button inherits ButtonBase {
 
     background << Rectangle {
         border-radius: root.radius;
-        border-width: !root.ghost || root.hovered || root.has-focus ? Metrics.border-width : 0px;
-        border-color: root.has-focus ? ViewerStyle.accent : Theme.surfaces.raised-border;
-        background: root.ghost ? transparent
+        border-width: !root.ghost || root.checked || root.hovered || root.has-focus ? Metrics.border-width : 0px;
+        border-color: root.checked || root.has-focus ? ViewerStyle.accent : Theme.surfaces.raised-border;
+        background: root.checked ? Colors.selection
+            : root.ghost ? transparent
             : root.pressed ? Theme.surfaces.recessed
             : root.hovered ? Theme.surfaces.raised-hover : Theme.surfaces.raised;
         opacity: root.enabled ? 1 : Metrics.disabled-opacity;
