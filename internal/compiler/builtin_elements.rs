@@ -1275,7 +1275,7 @@ fn build(l: &mut Loader) {
         ///     }
         /// }
         /// ```
-        in property <RichTextStyle> default-style;
+        @since("1.20") in property <RichTextStyle> default-style;
         /// The horizontal alignment of the text.
         in property <TextHorizontalAlignment> horizontal-alignment;
         /// The color used for rendering links in the text.
