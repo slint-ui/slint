@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Shared helpers for assembling the slint-ui and slint-compiler npm packages, used by the
-// publish workflow (as a CLI, e.g. `node packaging.mts pack-binary …`) and by
-// the registry e2e test (which imports the functions directly). This is the
+// publish workflow (as a CLI, e.g. `node packaging.mts pack-binary …`). This is the
 // single source of truth for the set of platform binary packages.
 //
 // Run with Node's TypeScript type stripping (Node >= 23, or --experimental-strip-types).
@@ -95,7 +94,7 @@ function editManifest(
 }
 
 /** Pack a single platform's prebuilt native binary into an npm package tarball. */
-export async function packBinary(opts: {
+async function packBinary(opts: {
     config: string; // napi binaries config (binaries.json / binaries-dev.json)
     target: string; // napi-rs platform suffix, e.g. linux-x64-gnu
     binary: string; // the <name>.<target>.node prefix, e.g. slint-ui / slint-ui-dev
@@ -141,7 +140,7 @@ export async function packBinary(opts: {
  * the dev binaries ship via the separate slint-ui-dev package, declared here as
  * an optional peer.
  */
-export function setMainBinaryDeps(opts: {
+function setMainBinaryDeps(opts: {
     version: string;
     targets?: readonly string[];
 }): void {
@@ -172,7 +171,7 @@ export function setMainBinaryDeps(opts: {
  * lists them in "files": an explicit list wins over any ignore file. Keep the two
  * in sync when adding a file here.
  */
-export async function packDevMeta(opts: {
+async function packDevMeta(opts: {
     version: string;
     dest: string;
     targets?: readonly string[];
@@ -202,7 +201,7 @@ export async function packDevMeta(opts: {
  * Pack one platform's slint-compiler executable (from `cargo build -p slint-compiler`)
  * into `@slint-ui/slint-compiler-<target>`.
  */
-export async function packCompilerBinary(opts: {
+async function packCompilerBinary(opts: {
     target: string; // napi-rs platform suffix, e.g. linux-x64-gnu
     releaseDir: string; // cargo's release output directory holding the executable
     version: string;
@@ -243,7 +242,7 @@ export async function packCompilerBinary(opts: {
  * Pack the slint-compiler package (tools/compiler/npm): the launcher script, with
  * each `@slint-ui/slint-compiler-<target>` as an optional dependency.
  */
-export async function packCompilerMeta(opts: {
+async function packCompilerMeta(opts: {
     version: string;
     dest: string;
     targets?: readonly string[];
@@ -268,18 +267,13 @@ export async function packCompilerMeta(opts: {
     rmSync(pkgDir, { recursive: true, force: true });
 }
 
-/**
- * Publish every *.tgz in `dir` to a registry. Used identically against the
- * throwaway Verdaccio registry (the e2e gate) and the real npm registry; only
- * the registry URL (and the ambient auth in env) differ.
- */
-export async function publishAll(opts: {
+/** Publish every *.tgz in `dir` to a registry. */
+async function publishAll(opts: {
     dir: string;
     registry: string;
     tag?: string;
-    env?: NodeJS.ProcessEnv;
 }): Promise<void> {
-    const { dir, registry, tag, env } = opts;
+    const { dir, registry, tag } = opts;
     const tagArgs = tag ? ["--tag", tag] : [];
     for (const file of readdirSync(dir)) {
         if (!file.endsWith(".tgz")) {
@@ -297,7 +291,7 @@ export async function publishAll(opts: {
                 registry,
                 join(dir, file),
             ],
-            { cwd: dir, env },
+            { cwd: dir },
         );
     }
 }

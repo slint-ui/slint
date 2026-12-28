@@ -45,7 +45,6 @@
     "esbuild": "0.28.2",
     "image-js": "1.7.1",
     "typescript": "catalog:",
-    "verdaccio": "7.2.0",
     "vitest": "catalog:"
   },
   "peerDependencies": {
