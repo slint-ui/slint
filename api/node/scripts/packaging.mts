@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Shared helpers for assembling the slint-ui and slint-compiler npm packages, used by the
-// publish workflow (as a CLI, e.g. `node packaging.mts pack-binary …`). This is the
+// publish workflow (as a CLI, e.g. `node packaging.mts pack-binary …`) and by
+// the registry e2e test (which imports the functions directly). This is the
 // single source of truth for the set of platform binary packages.
 //
 // Run with Node's TypeScript type stripping (Node >= 23, or --experimental-strip-types).
@@ -94,7 +95,7 @@ function editManifest(
 }
 
 /** Pack a single platform's prebuilt native binary into an npm package tarball. */
-async function packBinary(opts: {
+export async function packBinary(opts: {
     config: string; // napi binaries config (binaries.json / binaries-dev.json)
     target: string; // napi-rs platform suffix, e.g. linux-x64-gnu
     binary: string; // the <name>.<target>.node prefix, e.g. slint-ui / slint-ui-dev
@@ -140,7 +141,7 @@ async function packBinary(opts: {
  * the dev binaries ship via the separate slint-ui-dev package, declared here as
  * an optional peer.
  */
-function setMainBinaryDeps(opts: {
+export function setMainBinaryDeps(opts: {
     version: string;
     targets?: readonly string[];
 }): void {
@@ -171,7 +172,7 @@ function setMainBinaryDeps(opts: {
  * lists them in "files": an explicit list wins over any ignore file. Keep the two
  * in sync when adding a file here.
  */
-async function packDevMeta(opts: {
+export async function packDevMeta(opts: {
     version: string;
     dest: string;
     targets?: readonly string[];
@@ -201,7 +202,7 @@ async function packDevMeta(opts: {
  * Pack one platform's slint-compiler executable (from `cargo build -p slint-compiler`)
  * into `@slint-ui/slint-compiler-<target>`.
  */
-async function packCompilerBinary(opts: {
+export async function packCompilerBinary(opts: {
     target: string; // napi-rs platform suffix, e.g. linux-x64-gnu
     releaseDir: string; // cargo's release output directory holding the executable
     version: string;
@@ -242,7 +243,7 @@ async function packCompilerBinary(opts: {
  * Pack the slint-compiler package (tools/compiler/npm): the launcher script, with
  * each `@slint-ui/slint-compiler-<target>` as an optional dependency.
  */
-async function packCompilerMeta(opts: {
+export async function packCompilerMeta(opts: {
     version: string;
     dest: string;
     targets?: readonly string[];

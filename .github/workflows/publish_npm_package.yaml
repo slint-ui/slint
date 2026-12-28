@@ -243,28 +243,19 @@ jobs:
                   name: slint-ui-node-package
                   path: |
                       api/node/slint-ui-${{ env.PKG_VERSION }}.tgz
+            - name: End-to-end test of the packed tarballs
+              # Gate that always runs (including dry-run builds where `private=true`):
+              # install the real, all-platform tarballs as a consumer (npm + pnpm) and
+              # verify the distribution. Blocks the publish on failure.
+              working-directory: api/node
+              env:
+                  SLINT_E2E_TGZ_DIR: ${{ github.workspace }}/api/node
+                  SLINT_E2E_VERSION: ${{ env.PKG_VERSION }}
+              run: node --test __test__/registry/e2e.test.mts
             - name: Build and publish packages
               if: ${{ github.event.inputs.private != 'true' && (github.ref == 'refs/heads/master' || github.event.inputs.release == 'true') }}
               run: |
                   node "$GITHUB_WORKSPACE/api/node/scripts/packaging.mts" publish-all "$GITHUB_WORKSPACE/api/node" https://registry.npmjs.org/ "$PUBLISH_DIST_TAG"
-
-    check_published_npm_package:
-        if: ${{ github.event.inputs.private != 'true' && (github.ref == 'refs/heads/master' || github.event.inputs.release == 'true') }}
-        runs-on: ubuntu-22.04
-        needs: [determine_version, build_and_publish_npm_package]
-        steps:
-            - uses: actions/checkout@v7
-            - uses: ./.github/actions/install-linux-dependencies
-            - uses: pnpm/action-setup@v6.1.1
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: "24"
-                  package-manager-cache: false
-            - name: Install the published packages from npm and check them
-              working-directory: api/node
-              env:
-                  SLINT_E2E_VERSION: ${{ needs.determine_version.outputs.PKG_VERSION }}
-              run: node --test __test__/registry/e2e.test.mts
 
     publish_highlightjs_grammar:
         runs-on: ubuntu-latest

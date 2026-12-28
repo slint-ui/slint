@@ -1,10 +1,10 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// End-to-end test of the published slint-ui / slint-ui-dev / slint-compiler npm
-// packages: install them from the npm registry as a real consumer would (npm and
-// pnpm) and verify that:
-//   * every platform binary package is published,
+// End-to-end test of the packed slint-ui / slint-ui-dev / slint-compiler npm
+// packages: install the tarballs as a real consumer would (npm and pnpm), with
+// overrides that point the platform packages at their tarballs, and verify that:
+//   * there is a tarball for every platform package,
 //   * `npm i slint-ui` automatically installs the matching platform binary
 //     package, slint-ui loads, and only the release features are present,
 //   * a simple consumer TypeScript project type-checks against slint-ui's types,
@@ -13,26 +13,33 @@
 //     the lean release binary is kept,
 //   * a version mismatch warns and falls back to the release binary, and
 //   * importing slint-ui-dev directly throws,
-//   * `npx slint-compiler` and `pnpm dlx slint-compiler` run the platform binary.
+//   * slint-compiler runs the platform binary.
 //
-// Run with `node --test`. SLINT_E2E_VERSION selects the version and defaults to
-// the current nightly.
+// Two modes:
+//   * Gate (publish workflow): SLINT_E2E_TGZ_DIR/_VERSION point at the real,
+//     already-built all-platform tarballs — see publish_npm_package.yaml.
+//   * Dev (local): builds and packs the host packages on the fly under a
+//     throwaway version (needs `pnpm build` + `pnpm build:debug` in api/node, and
+//     `cargo build --release -p slint-compiler`).
+//
+// Run with `node --test` (Node >= 23 strips types automatically; older Node needs
+// --experimental-strip-types).
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import {
     cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import {
     BASE_BINARY_PACKAGE,
@@ -40,105 +47,144 @@ import {
     DEV_BINARY_PACKAGE,
     NAPI_TARGETS,
     binaryPackageNames,
+    packBinary,
+    packCompilerBinary,
+    packCompilerMeta,
+    packDevMeta,
     run,
+    setMainBinaryDeps,
 } from "../../scripts/packaging.mts";
 
-const REGISTRY = "https://registry.npmjs.org/";
-const PUBLISH_TIMEOUT_MS = 10 * 60 * 1000;
-const PUBLISH_POLL_MS = 15 * 1000;
+// Gate mode (set by the publish workflow): test the real, already-built
+// tarballs in SLINT_E2E_TGZ_DIR with the real version. Otherwise
+// (local/dev) build the host packages on the fly under a throwaway version.
+const providedTgzDir = process.env.SLINT_E2E_TGZ_DIR;
+const VERSION = providedTgzDir
+    ? (process.env.SLINT_E2E_VERSION ?? "")
+    : "0.0.0-e2e";
 // A deliberately different version, written into the installed slint-ui-dev to
 // trigger binding.cjs's version-mismatch fallback.
 const MISMATCH_VERSION = "0.0.0-mismatch";
 const here = dirname(fileURLToPath(import.meta.url)); // api/node/__test__/registry
+const nodeDir = join(here, "..", ".."); // api/node
+const repoRoot = join(nodeDir, "..", ".."); // repository root
 const stripArgs =
     Number(process.versions.node.split(".")[0]) < 23
         ? ["--experimental-strip-types"]
         : [];
 
 let work = "";
-let version = "";
-
-function npmEnv(): NodeJS.ProcessEnv {
-    // Drop any case variant of NPM_CONFIG_USERCONFIG: setup-node sets it to
-    // its own .npmrc, which would shadow the one we set below (npm/pnpm
-    // lowercase env keys when reading config).
-    const env: NodeJS.ProcessEnv = {};
-    for (const [key, value] of Object.entries(process.env)) {
-        if (key.toLowerCase() !== "npm_config_userconfig") {
-            env[key] = value;
-        }
-    }
-    env.npm_config_userconfig = join(work, ".npmrc");
-    env.npm_config_cache = join(work, "npm-cache");
-    env.pnpm_config_store_dir = join(work, "pnpm-store");
-    return env;
-}
-
-async function isPublished(name: string, version: string): Promise<boolean> {
-    const response = await fetch(`${REGISTRY}${name.replace("/", "%2f")}`, {
-        headers: { accept: "application/vnd.npm.install-v1+json" },
-    }).catch(() => undefined);
-    if (!response?.ok) {
-        return false;
-    }
-    const { versions } = (await response.json()) as {
-        versions?: Record<string, unknown>;
-    };
-    return versions !== undefined && version in versions;
-}
-
-async function waitUntilPublished(version: string): Promise<void> {
-    let missing = [
-        "slint-ui",
-        "slint-ui-dev",
-        "slint-compiler",
-        ...binaryPackageNames(BASE_BINARY_PACKAGE),
-        ...binaryPackageNames(DEV_BINARY_PACKAGE),
-        ...binaryPackageNames(COMPILER_BINARY_PACKAGE),
-    ];
-    const deadline = Date.now() + PUBLISH_TIMEOUT_MS;
-    while (true) {
-        const published = await Promise.all(
-            missing.map((name) => isPublished(name, version)),
-        );
-        missing = missing.filter((_, index) => !published[index]);
-        if (missing.length === 0) {
-            return;
-        }
-        assert.ok(
-            Date.now() < deadline,
-            `not on ${REGISTRY} at version ${version}: ${missing.join(", ")}`,
-        );
-        await sleep(PUBLISH_POLL_MS);
-    }
-}
+let targets: readonly string[] = NAPI_TARGETS;
+const tarballs: Record<string, string> = {};
 
 before(async () => {
+    assert.ok(VERSION, "version not set");
     work = mkdtempSync(join(tmpdir(), "slint-e2e-"));
-    writeFileSync(join(work, ".npmrc"), `registry=${REGISTRY}\n`);
-    version =
-        process.env.SLINT_E2E_VERSION ||
-        (
-            await run("npm", ["view", "slint-ui@nightly", "version"], {
-                cwd: work,
-                env: npmEnv(),
-            })
-        ).stdout.trim();
-    assert.ok(version, "version not set");
-    await waitUntilPublished(version);
+
+    let tgzDir: string;
+    if (providedTgzDir) {
+        // Gate mode: use the real tarballs assembled by the publish workflow.
+        tgzDir = providedTgzDir;
+    } else {
+        // Dev mode: build and pack the host packages on the fly (main first,
+        // before the per-platform npm-* dirs would land in its tarball).
+        const binary = readdirSync(nodeDir).find((f) =>
+            /^slint-ui\..+\.node$/.test(f),
+        );
+        assert.ok(
+            binary,
+            "host slint-ui.<target>.node not built (run `pnpm build`)",
+        );
+        const hostTarget = binary.replace(/^slint-ui\.(.+)\.node$/, "$1");
+        assert.ok(
+            existsSync(join(nodeDir, `slint-ui-dev.${hostTarget}.node`)),
+            "host dev binary not built (run `pnpm build:debug`)",
+        );
+        targets = [hostTarget];
+        tgzDir = join(work, "tgz");
+        mkdirSync(tgzDir, { recursive: true });
+        await run("npm", ["pkg", "set", `version=${VERSION}`], {
+            cwd: nodeDir,
+        });
+        setMainBinaryDeps({ version: VERSION, targets });
+        await run("pnpm", ["pack", "--pack-destination", tgzDir], {
+            cwd: nodeDir,
+        });
+        for (const [config, binary] of [
+            ["binaries.json", "slint-ui"],
+            ["binaries-dev.json", "slint-ui-dev"],
+        ] as const) {
+            await packBinary({
+                config,
+                target: hostTarget,
+                binary,
+                dest: tgzDir,
+            });
+        }
+        await packDevMeta({ version: VERSION, dest: tgzDir, targets });
+        const releaseDir = join(repoRoot, "target", "release");
+        assert.ok(
+            readdirSync(releaseDir).some((f) =>
+                /^slint-compiler(\.exe)?$/.test(f),
+            ),
+            "slint-compiler not built (run `cargo build --release -p slint-compiler`)",
+        );
+        await packCompilerBinary({
+            target: hostTarget,
+            releaseDir,
+            version: VERSION,
+            dest: tgzDir,
+        });
+        await packCompilerMeta({ version: VERSION, dest: tgzDir, targets });
+    }
+
+    for (const file of readdirSync(tgzDir).filter((f) => f.endsWith(".tgz"))) {
+        const { stdout } = await run(
+            "tar",
+            ["-xzOf", file, "package/package.json"],
+            { cwd: tgzDir },
+        );
+        const { name, version } = JSON.parse(stdout);
+        assert.equal(version, VERSION, `unexpected version in ${file}`);
+        tarballs[name] = `file:${join(tgzDir, file)}`;
+    }
 });
 
 after(() => {
     if (work) {
         rmSync(work, { recursive: true, force: true });
     }
+    if (!providedTgzDir) {
+        // Dev mode only: remove generated packaging artifacts and restore the
+        // manifests the shared packing functions edit in place.
+        rmSync(join(nodeDir, "npm-slint-ui"), { recursive: true, force: true });
+        rmSync(join(nodeDir, "npm-slint-ui-dev"), {
+            recursive: true,
+            force: true,
+        });
+        rmSync(join(nodeDir, "dev-package", "rust-module-dev.cjs"), {
+            force: true,
+        });
+        rmSync(join(nodeDir, "dev-package", "LICENSE.md"), { force: true });
+        execFile("git", [
+            "-C",
+            repoRoot,
+            "checkout",
+            "--",
+            "api/node/package.json",
+            "api/node/dev-package/package.json",
+        ]);
+    }
 });
 
-async function consumerProject(name: string): Promise<string> {
-    const dir = join(work, `consumer-${name}`);
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    cpSync(join(work, ".npmrc"), join(dir, ".npmrc"));
+async function consumerProject(
+    pm: "npm" | "pnpm",
+    name: string,
+    packages: string[],
+    dependencies: Record<string, string> = {},
+) {
+    const dir = join(work, `consumer-${pm}-${name}`);
+    mkdirSync(dir);
     for (const fixture of [
         "assert_load.cts",
         "assert_features.cts",
@@ -146,16 +192,35 @@ async function consumerProject(name: string): Promise<string> {
     ]) {
         cpSync(join(here, fixture), join(dir, fixture));
     }
-    await run("npm", ["init", "-y"], { cwd: dir, env: npmEnv() });
-    return dir;
-}
-
-function install(pm: string, dir: string, args: string[]) {
-    const cmd =
+    const overrides = Object.fromEntries(
+        Object.entries(tarballs).filter(([name]) => name.startsWith("@")),
+    );
+    writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+            name: "consumer",
+            version: "1.0.0",
+            dependencies: {
+                ...dependencies,
+                ...Object.fromEntries(packages.map((p) => [p, tarballs[p]])),
+            },
+            ...(pm === "npm" ? { overrides } : {}),
+        }),
+    );
+    if (pm === "pnpm") {
+        writeFileSync(
+            join(dir, "pnpm-workspace.yaml"),
+            JSON.stringify({ packages: [], overrides }),
+        );
+    }
+    const { stdout, stderr } = await run(
+        pm,
         pm === "npm"
-            ? ["install", "--no-audit", "--no-fund", ...args]
-            : ["add", ...args];
-    return run(pm, cmd, { cwd: dir, env: npmEnv() });
+            ? ["install", "--no-audit", "--no-fund"]
+            : ["install", "--no-frozen-lockfile"],
+        { cwd: dir },
+    );
+    return { dir, output: `${stdout}${stderr}` };
 }
 
 // Each of these env vars independently makes binding.cjs prefer the dev binary —
@@ -200,23 +265,31 @@ async function binaryInstalled(dir: string): Promise<boolean> {
         "try{req.resolve('@slint-ui/slint-ui-binary-'+t+'/package.json');" +
         "process.stdout.write('yes');process.exit(0)}catch{}}" +
         "process.stdout.write('no')";
-    const { stdout } = await run("node", ["-e", script], {
-        cwd: dir,
-        env: npmEnv(),
-    });
+    const { stdout } = await run("node", ["-e", script], { cwd: dir });
     return stdout.trim() === "yes";
 }
 
+test("there is a tarball for every package", () => {
+    assert.deepEqual(
+        Object.keys(tarballs).sort(),
+        [
+            "slint-ui",
+            "slint-ui-dev",
+            "slint-compiler",
+            ...binaryPackageNames(BASE_BINARY_PACKAGE, targets),
+            ...binaryPackageNames(DEV_BINARY_PACKAGE, targets),
+            ...binaryPackageNames(COMPILER_BINARY_PACKAGE, targets),
+        ].sort(),
+    );
+});
+
 for (const pm of ["npm", "pnpm"] as const) {
     test(`${pm}: installing slint-ui pulls in the binary and loads`, async () => {
-        const dir = await consumerProject(`${pm}-prod`);
-        const { stdout, stderr } = await install(pm, dir, [
-            `slint-ui@${version}`,
-        ]);
+        const { dir, output } = await consumerProject(pm, "prod", ["slint-ui"]);
         // pnpm >= 10 ignores dependency build scripts and (in newer versions)
         // fails the install over them; slint-ui must not have any.
         assert.ok(
-            !`${stdout}${stderr}`.includes("Ignored build scripts"),
+            !output.includes("Ignored build scripts"),
             "the install must not trip over ignored build scripts",
         );
         // The matching platform binary package is installed automatically…
@@ -235,15 +308,10 @@ for (const pm of ["npm", "pnpm"] as const) {
     });
 
     test(`${pm}: the dev binary loads only when MCP/system testing is requested`, async () => {
-        const dir = await consumerProject(`${pm}-dev`);
-        await install(pm, dir, [`slint-ui@${version}`]);
-        await install(
-            pm,
-            dir,
-            pm === "npm"
-                ? ["--save-dev", `slint-ui-dev@${version}`]
-                : ["-D", `slint-ui-dev@${version}`],
-        );
+        const { dir } = await consumerProject(pm, "dev", [
+            "slint-ui",
+            "slint-ui-dev",
+        ]);
 
         // Cover both activation variables across the two package managers.
         const activateVia: Activation =
@@ -278,16 +346,17 @@ for (const pm of ["npm", "pnpm"] as const) {
             stderr,
             new RegExp(
                 `\\[slint-ui\\] Ignoring slint-ui-dev ${escape(MISMATCH_VERSION)}: ` +
-                    `it does not match slint-ui ${escape(version)}\\. ` +
-                    `Install slint-ui-dev@${escape(version)}`,
+                    `it does not match slint-ui ${escape(VERSION)}\\. ` +
+                    `Install slint-ui-dev@${escape(VERSION)}`,
             ),
         );
     });
 }
 
 test("a consumer TypeScript project type-checks against slint-ui", async () => {
-    const dir = await consumerProject("typecheck");
-    await install("npm", dir, [`slint-ui@${version}`, "typescript"]);
+    const { dir } = await consumerProject("npm", "typecheck", ["slint-ui"], {
+        typescript: "latest",
+    });
     writeFileSync(
         join(dir, "index.ts"),
         'import * as slint from "slint-ui";\nconst _loadFile: typeof slint.loadFile = slint.loadFile;\n',
@@ -305,29 +374,20 @@ test("a consumer TypeScript project type-checks against slint-ui", async () => {
             files: ["index.ts"],
         }),
     );
-    await run("npx", ["tsc", "-p", "tsconfig.json"], {
-        cwd: dir,
-        env: npmEnv(),
-    });
+    await run("npx", ["tsc", "-p", "tsconfig.json"], { cwd: dir });
 });
 
 for (const pm of ["npm", "pnpm"] as const) {
-    test(`${pm}: running slint-compiler without installing it`, async () => {
-        const dir = await consumerProject(`${pm}-compiler`);
+    test(`${pm}: slint-compiler runs the platform binary`, async () => {
+        const { dir } = await consumerProject(pm, "compiler", [
+            "slint-compiler",
+        ]);
         writeFileSync(
             join(dir, "app.slint"),
             'export component App inherits Window { Text { text: "Hello"; } }\n',
         );
         const runCompiler = (args: string[]) =>
-            pm === "npm"
-                ? run("npx", ["--yes", `slint-compiler@${version}`, ...args], {
-                      cwd: dir,
-                      env: npmEnv(),
-                  })
-                : run("pnpm", ["dlx", `slint-compiler@${version}`, ...args], {
-                      cwd: dir,
-                      env: npmEnv(),
-                  });
+            run(pm, ["exec", "--", "slint-compiler", ...args], { cwd: dir });
         const { stdout } = await runCompiler(["-f", "cpp", "app.slint"]);
         assert.match(stdout, /class App\b/);
         // A failed compile fails the launcher too.
