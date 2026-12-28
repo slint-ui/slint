@@ -464,6 +464,10 @@ pub(super) fn get_properties(
                     })
                 }));
 
+                if b.is_non_item_type {
+                    break;
+                }
+
                 if b.name == "Rectangle" {
                     result.push(PropertyInformation {
                         name: "clip".into(),
@@ -1669,6 +1673,40 @@ component MainWindow inherits Window {
         assert_eq!(start_position.character, 20); // This should probably point to the start of
         // `property<int> foo = 42`, not to the `<`
         assert_eq!(foo_property.group, "Base1");
+    }
+
+    /// Elements that aren't items, such as the menu ones, only offer their own properties,
+    /// because the compiler rejects the reserved ones on them.
+    #[test]
+    fn non_item_properties() {
+        let (dc, url, _) = loaded_document_cache(
+            r#"export component Test inherits Window {
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem {
+                title: "Open";
+            }
+            MenuSeparator {
+            }
+        }
+    }
+}
+"#
+            .to_string(),
+        );
+        let names = |line, character| {
+            let (_, properties) =
+                properties_at_position_in_cache(line, character, &dc, &url).unwrap();
+            properties.iter().map(|p| p.name.to_string()).collect::<Vec<_>>()
+        };
+
+        assert_eq!(names(2, 10), ["enabled", "icon", "title"]);
+        assert_eq!(
+            names(4, 14),
+            ["checkable", "checked", "enabled", "icon", "role", "shortcut", "title"]
+        );
+        assert!(names(7, 14).is_empty());
     }
 
     #[test]
