@@ -245,10 +245,7 @@ export type SnapshotTextRun = {
 };
 
 export type SnapshotTextAutoResize =
-    | "none"
-    | "width-and-height"
-    | "height"
-    | "truncate";
+    "none" | "width-and-height" | "height" | "truncate";
 
 export type SnapshotTextNode = SnapshotGeometry & {
     readonly outline?: {
