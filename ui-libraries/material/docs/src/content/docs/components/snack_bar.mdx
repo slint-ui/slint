@@ -39,6 +39,13 @@ A `SnackBar` provides brief messages about app processes at the bottom of the sc
 The label for the action button.
 </SlintProperty>
 
+### duration
+<SlintProperty propName="duration" typeName="duration" defaultValue="0ms">
+The time after which the snackbar closes by itself.
+Material 3 recommends 4 to 10 seconds.
+With `0ms`, the snackbar stays open until the user or the app closes it.
+</SlintProperty>
+
 ### has-close-button
 <SlintProperty propName="has-close-button" typeName="bool">
 Whether to show a close button on the snackbar.
