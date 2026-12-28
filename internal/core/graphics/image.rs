@@ -766,8 +766,7 @@ impl core::fmt::Display for LoadImageError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for LoadImageError {}
+impl core::error::Error for LoadImageError {}
 
 /// An image type that can be displayed by the Image element. You can construct
 /// Image objects from a path to an image file on disk, using [`Self::load_from_path`].

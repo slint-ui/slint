@@ -393,8 +393,7 @@ impl core::fmt::Display for SetRenderingNotifierError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SetRenderingNotifierError {}
+impl core::error::Error for SetRenderingNotifierError {}
 
 #[cfg(feature = "raw-window-handle-06")]
 #[derive(Clone)]
@@ -1408,8 +1407,7 @@ impl core::fmt::Display for EventLoopError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for EventLoopError {}
+impl core::error::Error for EventLoopError {}
 
 /// The platform encountered a fatal error.
 ///
@@ -1493,16 +1491,14 @@ impl From<&str> for PlatformError {
     }
 }
 
-#[cfg(feature = "std")]
-impl From<Box<dyn std::error::Error + Send + Sync>> for PlatformError {
-    fn from(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+impl From<Box<dyn core::error::Error + Send + Sync>> for PlatformError {
+    fn from(error: Box<dyn core::error::Error + Send + Sync>) -> Self {
         Self::OtherError(error)
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for PlatformError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl core::error::Error for PlatformError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             PlatformError::OtherError(err) => Some(err.as_ref()),
             _ => None,
@@ -1511,9 +1507,8 @@ impl std::error::Error for PlatformError {
 }
 
 #[test]
-#[cfg(feature = "std")]
 fn error_is_send() {
-    let _: Box<dyn std::error::Error + Send + Sync + 'static> = PlatformError::NoPlatform.into();
+    let _: Box<dyn core::error::Error + Send + Sync + 'static> = PlatformError::NoPlatform.into();
 }
 
 /// Sets the application id for use on Wayland or X11 with [xdg](https://specifications.freedesktop.org/desktop-entry-spec/latest/)
