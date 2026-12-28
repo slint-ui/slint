@@ -107,8 +107,8 @@ earlier can ask for an object it has just deleted. It surfaces as a retryable
 404 and the next attempt succeeds. If it ever becomes noticeable, defer the pass
 by a day rather than trying to narrow the window.
 
-`wrangler` cannot do this job. It uploads one object at a time, and it has no
-way to list objects, so the third pass could not be written at all.
+Cloudflare's own `wrangler` cannot do this job. It uploads one object at a time,
+and it has no way to list objects, so the third pass could not be written at all.
 
 ## Caching
 
@@ -182,7 +182,7 @@ setting, with no build failure to warn you.
 ## CI secrets
 
 - `VISUAL_EDITOR_R2_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`: the same two the
-  macOS job hands to wrangler. Nothing else is needed.
+  macOS job uses. Nothing else is needed.
 - `EDITOR_FLATPAK_GPG_PRIVATE_KEY`: optional, and unset today. Setting it turns
   signing on, and requires the public key to be checked in at the same time.
 

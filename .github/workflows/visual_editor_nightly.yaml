@@ -97,7 +97,11 @@ jobs:
       R2_BUCKET: visual-editor-updates
       CLOUDFLARE_API_TOKEN: ${{ secrets.VISUAL_EDITOR_R2_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Only needed for an account-owned token, whose id cannot be looked up.
+      CLOUDFLARE_R2_TOKEN_ID: ${{ vars.VISUAL_EDITOR_R2_TOKEN_ID }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           name: slint-visual-editor-macos
@@ -111,10 +115,9 @@ jobs:
       # builds by prefix without taking <channel>/appcast.xml with them.
       - name: Publish DMG
         run: |
+          . scripts/r2.sh
           dmg="$(ls dist/*.dmg)"
-          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$SLINT_EDITOR_CHANNEL/builds/$(basename "$dmg")" \
-              --remote \
-              --file="$dmg" \
+          aws_s3 cp "$dmg" "s3://$R2_BUCKET/$SLINT_EDITOR_CHANNEL/builds/$(basename "$dmg")" \
               --content-type "application/x-apple-diskimage" \
               --cache-control "public, max-age=31536000, immutable"
 
@@ -126,10 +129,9 @@ jobs:
       # a stale cached copy here would read as tampering.
       - name: Publish fixed-key DMG
         run: |
+          . scripts/r2.sh
           dmg="$(ls dist/*.dmg)"
-          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$SLINT_EDITOR_CHANNEL/SlintVisualEditor.dmg" \
-              --remote \
-              --file="$dmg" \
+          aws_s3 cp "$dmg" "s3://$R2_BUCKET/$SLINT_EDITOR_CHANNEL/SlintVisualEditor.dmg" \
               --content-type "application/x-apple-diskimage" \
               --content-disposition "attachment; filename=\"$(basename "$dmg")\"" \
               --cache-control "no-cache"
@@ -138,9 +140,8 @@ jobs:
       # its content changes with every build. It must not be cached.
       - name: Publish appcast
         run: |
-          npx --yes wrangler@4 r2 object put "$R2_BUCKET/$SLINT_EDITOR_CHANNEL/appcast.xml" \
-              --remote \
-              --file=dist/appcast.xml \
+          . scripts/r2.sh
+          aws_s3 cp dist/appcast.xml "s3://$R2_BUCKET/$SLINT_EDITOR_CHANNEL/appcast.xml" \
               --content-type "application/xml" \
               --cache-control "no-cache"
 
@@ -159,8 +160,6 @@ jobs:
     env:
       R2_BUCKET: visual-editor-updates
       EDITOR_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.EDITOR_FLATPAK_GPG_PRIVATE_KEY }}
-      # The same token the macOS job hands to wrangler. R2 derives S3
-      # credentials from it, so publishing needs no second credential.
       CLOUDFLARE_API_TOKEN: ${{ secrets.VISUAL_EDITOR_R2_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       # Only needed for an account-owned token, whose id cannot be looked up.
