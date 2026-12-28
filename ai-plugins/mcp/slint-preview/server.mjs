@@ -149,7 +149,7 @@ const mcpAppTools = [
             "Open a successful prepared Slint check as a live browser preview. " +
             "Call check_slint with prepare_preview first and inspect its diagnostics and image. " +
             "Pass only its previewId. Use the PNG returned by check_slint for the initial visual review; no additional screenshot is needed after publication. " +
-            "Preparations are consumed on publication; expired or used IDs require a new check.",
+            "Preparations are consumed on publication; unknown or used IDs require a new check.",
         inputSchema: {
             type: "object",
             properties: { previewId: { type: "string" } },
@@ -232,15 +232,9 @@ const mcpAppTools = [
 const tools = headless ? headlessTools : [...headlessTools, ...mcpAppTools];
 
 const preparations = new Map();
-const PREPARATION_TTL_MS = 15 * 60 * 1000;
 const MAX_PREPARATIONS = 16;
 const previews = new Map();
 let latestPreviewId = null;
-
-function removePreparation(id) {
-    clearTimeout(preparations.get(id)?.timer);
-    preparations.delete(id);
-}
 
 function registerPreview(id, stage = "waiting") {
     const preview = {
@@ -393,21 +387,11 @@ const toolCalls = {
                 height: image.height,
             });
         if (checked.ok && args.prepare_preview) {
-            for (const [id, preparation] of preparations) {
-                if (preparation.expiresAt <= Date.now()) removePreparation(id);
-            }
             while (preparations.size >= MAX_PREPARATIONS)
-                removePreparation(preparations.keys().next().value);
+                preparations.delete(preparations.keys().next().value);
             const previewId = randomUUID();
             const { prepare_preview, ...input } = args;
-            preparations.set(previewId, {
-                input,
-                expiresAt: Date.now() + PREPARATION_TTL_MS,
-                timer: setTimeout(
-                    () => preparations.delete(previewId),
-                    PREPARATION_TTL_MS,
-                ).unref(),
-            });
+            preparations.set(previewId, input);
             structuredContent.previewId = previewId;
         }
         const summary = [
@@ -452,20 +436,19 @@ const toolCalls = {
                 "Pass only 'previewId' from a successful prepared check",
             );
         }
-        const preparation = preparations.get(args.previewId);
-        if (!preparation || preparation.expiresAt <= Date.now()) {
-            removePreparation(args.previewId);
+        const preview = preparations.get(args.previewId);
+        if (!preview) {
             return textResult(
-                "This preparation is unknown or expired. Run check_slint with prepare_preview: true, inspect its diagnostics and image, then publish the returned previewId.",
+                "This preparation is unknown or was already used. Run check_slint with prepare_preview: true, inspect its diagnostics and image, then publish the returned previewId.",
                 true,
             );
         }
-        removePreparation(args.previewId);
+        preparations.delete(args.previewId);
         if (!previews.has(args.previewId)) registerPreview(args.previewId);
         latestPreviewId = args.previewId;
         const structuredContent = {
             previewId: args.previewId,
-            preview: preparation.input,
+            preview,
         };
         // The view needs these inputs again whenever the host rebuilds the card.
         // Claude restores a saved card with only `content` and `isError`,
