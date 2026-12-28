@@ -59,6 +59,8 @@ export component FilterChip {
     in property <string> tooltip <=> base.tooltip;
     in_out property <bool> checked;
 
+    callback toggled(checked: bool);
+
     forward-focus: base;
     accessible-role: button;
     accessible-enabled: root.enabled;
@@ -104,6 +106,7 @@ export component FilterChip {
 
     function toggle() {
         root.checked = !root.checked;
+        root.toggled(root.checked);
     }
 
     states [
