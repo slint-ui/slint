@@ -29,7 +29,7 @@
         "@types/node": "catalog:",
         "astro": "catalog:",
         "sharp": "catalog:",
-        "shiki": "4.6.1",
+        "shiki": "4.8.2",
         "typescript": "catalog:"
     }
 }
