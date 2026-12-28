@@ -443,6 +443,7 @@ MIPI
 mipidsi
 miscompile
 modalnavigationdrawer
+modelcontextprotocol
 modelprop
 modesetting
 monomorphizes

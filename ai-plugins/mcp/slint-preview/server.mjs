@@ -12,7 +12,9 @@ import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { systemColorScheme } from "./system-color-scheme.mjs";
 
-const headless = process.argv.slice(2).includes("--headless");
+const flags = process.argv.slice(2);
+const detectMcpApps = flags.includes("--detect-mcp-apps");
+let headless = flags.includes("--headless") || detectMcpApps;
 const VIEW_URI = "ui://slint/preview.html";
 const VIEW_MIME_TYPE = "text/html;profile=mcp-app";
 const VIEW_START_TIMEOUT_MS = Number(
@@ -76,7 +78,7 @@ const widgetStyles = [
 
 const colorSchemes = ["light", "dark"];
 
-const headlessTools = [
+const checkTools = () => [
     {
         name: "check_slint",
         title: "Check Slint",
@@ -229,7 +231,12 @@ const mcpAppTools = [
     },
 ];
 
-const tools = headless ? headlessTools : [...headlessTools, ...mcpAppTools];
+const listTools = () => headless ? checkTools() : [...checkTools(), ...mcpAppTools];
+
+function supportsMcpApps(capabilities) {
+    const ui = capabilities?.extensions?.["io.modelcontextprotocol/ui"];
+    return Array.isArray(ui?.mimeTypes) && ui.mimeTypes.includes(VIEW_MIME_TYPE);
+}
 
 const preparations = new Map();
 const PREPARATION_TTL_MS = 15 * 60 * 1000;
@@ -628,16 +635,19 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
     .replace("__CHANNEL__", channel);
 
 const handlers = {
-    initialize: (params) => ({
-        protocolVersion: params?.protocolVersion ?? "2025-06-18",
-        capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "slint-preview", version: pluginVersion, icons },
-    }),
+    initialize: (params) => {
+        if (detectMcpApps) headless = !supportsMcpApps(params?.capabilities);
+        return {
+            protocolVersion: params?.protocolVersion ?? "2025-06-18",
+            capabilities: { tools: {}, resources: {} },
+            serverInfo: { name: "slint-preview", version: pluginVersion, icons },
+        };
+    },
     ping: () => ({}),
-    "tools/list": () => ({ tools }),
+    "tools/list": () => ({ tools: listTools() }),
     "tools/call": (params) => {
         const name = params?.name;
-        if (!tools.some((tool) => tool.name === name)) {
+        if (!listTools().some((tool) => tool.name === name)) {
             throw rpcError(-32602, `Unknown tool: ${name}`);
         }
         return toolCalls[name](params.arguments ?? {});

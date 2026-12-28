@@ -150,6 +150,35 @@ test("headless mode lists only check_slint and rejects preview calls", async () 
     ]);
 });
 
+test("--detect-mcp-apps offers the preview only to clients that show MCP Apps", () => {
+    const listTools = (capabilities) => {
+        const requests = [
+            { method: "initialize", params: { protocolVersion: "2025-11-25", capabilities } },
+            { method: "tools/list" },
+        ];
+        const output = execFileSync(process.execPath, [serverPath.pathname, "--detect-mcp-apps"], {
+            input: requests.map((request, id) =>
+                JSON.stringify({ jsonrpc: "2.0", id, ...request }) + "\n"
+            ).join(""),
+            encoding: "utf8",
+            timeout: 5000,
+        });
+        const responses = output.trim().split("\n").map((line) => JSON.parse(line));
+        return responses.find(({ id }) => id === 1).result.tools;
+    };
+    const ui = (mimeTypes) => ({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes } } });
+
+    const shown = listTools(ui(["text/html;profile=mcp-app"]));
+    assert.ok(shown.some((tool) => tool.name === "publish_preview"));
+    assert.ok(Object.hasOwn(shown[0].inputSchema.properties, "prepare_preview"));
+
+    for (const capabilities of [undefined, {}, ui([]), ui(["text/plain"])]) {
+        const tools = listTools(capabilities);
+        assert.deepEqual(tools.map((tool) => tool.name), ["check_slint"]);
+        assert.ok(!Object.hasOwn(tools[0].inputSchema.properties, "prepare_preview"));
+    }
+});
+
 test("all tools declare their annotations", async () => {
     const { result } = await request("tools/list");
     for (const tool of result.tools) {
@@ -421,7 +450,7 @@ test("the plugin manifests configure the preview server", () => {
     ];
     assert.deepEqual(claude.args, [
         "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
-        "--headless",
+        "--detect-mcp-apps",
     ]);
 
     // Codex expands no variables in plugin MCP args and resolves `cwd` against the plugin root.

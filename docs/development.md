@@ -75,7 +75,9 @@ The standalone [Slint skill](../ai-plugins/skills/slint/SKILL.md) lives at `ai-p
 Codex, Claude Code, and VS Code Agents use the same marketplace entry, which installs `ai-plugins/mcp/`.
 VS Code Agents reads `ai-plugins/mcp/.plugin/plugin.json` and shares `codex-skills/` with Codex.
 It starts the preview server with interactive previews enabled.
-Claude Code loads `claude-skills/` and starts the preview server with `--headless`.
+Claude Code loads `claude-skills/` and starts the preview server with `--detect-mcp-apps`.
+The server then offers live previews only if the client declares the `io.modelcontextprotocol/ui` capability.
+The Code tab in Claude Desktop declares it, and Claude Code in a terminal doesn't.
 Keep the project discovery and documentation lookup instructions aligned across both skills.
 Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
 It shares `codex-skills/` with Codex.

@@ -30,7 +30,7 @@
       "command": "node",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
-        "--headless"
+        "--detect-mcp-apps"
       ]
     }
   },
