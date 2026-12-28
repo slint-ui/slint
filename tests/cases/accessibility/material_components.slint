@@ -1,0 +1,68 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Screen readers get a name for the Material Switch, ListTile and TextField, and can activate
+// a ListTile and a segment of a SegmentedButton.
+
+import { ListTile } from "../../../ui-libraries/material/src/ui/components/list.slint";
+import { SegmentedButton } from "../../../ui-libraries/material/src/ui/components/segmented_button.slint";
+import { Switch } from "../../../ui-libraries/material/src/ui/components/switch.slint";
+import { TextField } from "../../../ui-libraries/material/src/ui/components/text_field.slint";
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 400px;
+
+    in property <bool> tile-enabled: true;
+    out property <int> tile-clicks;
+    out property <int> current-index <=> segments.current-index;
+
+    VerticalLayout {
+        Switch {
+            tooltip: "Wi-Fi";
+        }
+        segments := SegmentedButton {
+            items: [{ text: "Light" }, { text: "Dark" }];
+        }
+        ListTile {
+            text: "Account";
+            supporting-text: "Signed in";
+            enabled: root.tile-enabled;
+            clicked => { root.tile-clicks += 1; }
+        }
+        TextField {
+            label: "Name";
+            text: "Ada";
+        }
+    }
+}
+
+/*
+
+```rust
+use slint_testing::{AccessibleRole, ElementHandle};
+let instance = TestCase::new().unwrap();
+let find = |label: &str, role: AccessibleRole| {
+    ElementHandle::find_by_accessible_label(&instance, label)
+        .find(|e| e.accessible_role() == Some(role))
+        .unwrap()
+};
+
+find("Wi-Fi", AccessibleRole::Switch);
+find("Name", AccessibleRole::TextInput);
+
+find("Dark", AccessibleRole::ListItem).invoke_accessible_default_action();
+assert_eq!(instance.get_current_index(), 1);
+
+let tile = find("Account", AccessibleRole::ListItem);
+assert_eq!(tile.accessible_description().unwrap(), "Signed in");
+tile.invoke_accessible_default_action();
+assert_eq!(instance.get_tile_clicks(), 1);
+
+instance.set_tile_enabled(false);
+assert_eq!(tile.accessible_enabled(), Some(false));
+tile.invoke_accessible_default_action();
+assert_eq!(instance.get_tile_clicks(), 1);
+```
+
+*/
