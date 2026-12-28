@@ -13,7 +13,9 @@
     "test:bundle": "node tests/bundle-contract.mjs && node tests/sandbox-harness.mjs",
     "zip": "pnpm build && node scripts/package-plugin.mjs",
     "test:package": "node tests/package-contract.mjs",
-    "dev": "pnpm build:dev && concurrently --kill-others \"vite build --config vite.config.code.ts --mode development --watch\" \"vite build --mode development --watch\"",
+    "dev": "pnpm build:dev && pnpm run \"/^watch:/\"",
+    "watch:code": "vite build --config vite.config.code.ts --mode development --watch",
+    "watch:ui": "vite build --mode development --watch",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:browser": "vitest run --project browser --project raster-1.25 --project raster-2",
@@ -42,7 +44,6 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "cspell": "catalog:",
-    "vite-plugin-singlefile": "2.3.4",
-    "concurrently": "10.1.0"
+    "vite-plugin-singlefile": "2.3.4"
   }
 }

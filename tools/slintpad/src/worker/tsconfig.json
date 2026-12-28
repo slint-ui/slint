@@ -1,8 +1,7 @@
 {
     "extends": "../../tsconfig.default.json",
     "compilerOptions": {
-        "lib": ["webworker", "es6"],
-        "types": []
+        "lib": ["webworker", "es6"]
     },
     "include": ["./*.mjs", "./*.ts"]
 }

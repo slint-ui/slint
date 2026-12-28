@@ -17,7 +17,8 @@
     },
     "tools/compiler/npm": {},
     "editors/vscode": {
-      "project": ["src/**/*.ts"]
+      "project": ["src/**/*.ts"],
+      "ignoreBinaries": ["wasm-pack"]
     },
     "tools/slintpad": {
       "entry": ["src/preview.ts", "src/worker/lsp_worker.ts"],
