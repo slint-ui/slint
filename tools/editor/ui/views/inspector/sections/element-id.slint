@@ -23,6 +23,7 @@ export component InspectorElementIdSection inherits InspectorSection {
             horizontal-stretch: 1;
             accessible-name: root.title;
             value: root.name;
+            clearable: true;
             placeholder: root.is-component ? @tr("component name") : @tr("name");
             commit-key: "\{Api.current-element.source-uri}:\{Api.current-element.offset}";
             normalize-accepted: true;
