@@ -9,7 +9,7 @@ use i_slint_common::unicode_utils::{
 use i_slint_core::MotionPreference;
 use i_slint_core::SharedString;
 use i_slint_core::animations::Instant;
-use i_slint_core::api::{PhysicalPosition, PhysicalSize};
+use i_slint_core::api::PhysicalSize;
 use i_slint_core::graphics::{Color, euclid};
 use i_slint_core::input::{InternalKeyEvent, KeyEvent, KeyEventType};
 use i_slint_core::item_rendering::HasFont;
@@ -258,6 +258,11 @@ bind_java_type! {
         static TYPE_TEXT_VARIATION_PASSWORD {
             sig = jint,
             get = TYPE_TEXT_VARIATION_PASSWORD,
+        },
+        #[allow(non_snake_case)]
+        static TYPE_TEXT_VARIATION_EMAIL_ADDRESS {
+            sig = jint,
+            get = TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
         },
         #[allow(non_snake_case)]
         static TYPE_NUMBER_FLAG_DECIMAL {
@@ -586,6 +591,10 @@ impl JavaHelper {
                     AndroidInputType::TYPE_TEXT_VARIATION_PASSWORD(env)?
                         | AndroidInputType::TYPE_TEXT_FLAG_NO_SUGGESTIONS(env)?
                         | AndroidInputType::TYPE_CLASS_TEXT(env)?
+                }
+                InputType::Email => {
+                    AndroidInputType::TYPE_CLASS_TEXT(env)?
+                        | AndroidInputType::TYPE_TEXT_VARIATION_EMAIL_ADDRESS(env)?
                 }
                 InputType::Number => AndroidInputType::TYPE_CLASS_NUMBER(env)?,
                 InputType::Decimal => {
@@ -1110,7 +1119,6 @@ fn callback_set_insets<'local>(
     i_slint_core::api::invoke_from_event_loop(move || {
         if let Some(w) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             w.update_window_insets(
-                PhysicalPosition::new(window_left as _, window_top as _),
                 PhysicalSize::new(
                     (window_right - window_left) as _,
                     (window_bottom - window_top) as _,

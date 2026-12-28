@@ -182,21 +182,21 @@ let shortcut_plus_string = instance.get_shortcut_plus_as_string();
 
 #[cfg(target_os = "macos")]
 {
-    assert_eq!(shortcut_string.as_str(), "⇧⌘Escape");
+    assert_eq!(shortcut_string.as_str(), "⇧⌘⎋");
     assert_eq!(shortcut_a_string.as_str(), "⇧⌘A");
     assert_eq!(shortcut_plus_string.as_str(), "⌘+");
 }
 
 #[cfg(target_os = "windows")]
 {
-    assert_eq!(shortcut_string.as_str(), "Ctrl+Shift+Escape");
+    assert_eq!(shortcut_string.as_str(), "Ctrl+Shift+Esc");
     assert_eq!(shortcut_a_string.as_str(), "Ctrl+Shift+A");
     assert_eq!(shortcut_plus_string.as_str(), "Ctrl++");
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 {
-    assert_eq!(shortcut_string.as_str(), "Ctrl+Shift+Escape");
+    assert_eq!(shortcut_string.as_str(), "Ctrl+Shift+Esc");
     assert_eq!(shortcut_a_string.as_str(), "Ctrl+Shift+A");
     assert_eq!(shortcut_plus_string.as_str(), "Ctrl++");
 }

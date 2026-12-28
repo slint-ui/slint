@@ -1209,7 +1209,6 @@ version = "0.2.1"
 dependencies = [
  "const-field-offset",
  "memoffset",
- "proc-macro2",
  "quote",
  "syn 3.0.10",
 ]
