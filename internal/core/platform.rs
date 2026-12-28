@@ -571,7 +571,12 @@ impl core::fmt::Debug for InternalEventBox {
 #[derive(Debug, Clone, PartialEq)]
 pub enum InternalEvent {
     /// A pointer event, including the ones that have no public representation, such as gestures.
-    Mouse(crate::input::BackendMouseEvent),
+    Mouse {
+        /// The pointer event, as the backend received it.
+        event: crate::input::BackendMouseEvent,
+        /// Original sample time on the animation clock, independent of event delivery.
+        event_time: Option<crate::animations::Instant>,
+    },
     /// A key event, including input method composition updates.
     Key(crate::input::InternalKeyEvent),
     /// A touch point update, which the runtime turns into pointer or gesture events.
@@ -593,7 +598,7 @@ pub enum InternalEvent {
 
 impl From<crate::input::BackendMouseEvent> for InternalEvent {
     fn from(event: crate::input::BackendMouseEvent) -> Self {
-        Self::Mouse(event)
+        Self::Mouse { event, event_time: None }
     }
 }
 
@@ -615,7 +620,7 @@ impl InternalEvent {
         use crate::lengths::logical_position_to_api;
 
         match self {
-            Self::Mouse(event) => match event {
+            Self::Mouse { event, .. } => match event {
                 BackendMouseEvent::Pressed { position, button, .. } => {
                     Some(WindowEvent::PointerPressed {
                         position: logical_position_to_api(*position),
@@ -662,9 +667,11 @@ impl InternalEvent {
     /// The position of the pointer or finger for this event, if any.
     fn position(&self) -> Option<LogicalPosition> {
         match self {
-            Self::Mouse(event) => crate::input::MouseEvent::from(*event)
-                .position()
-                .map(crate::lengths::logical_position_to_api),
+            Self::Mouse { event, event_time } => {
+                crate::input::MouseEvent::from_backend(*event, *event_time)
+                    .position()
+                    .map(crate::lengths::logical_position_to_api)
+            }
             Self::Key(_) => None,
             Self::Touch { position, .. } => {
                 Some(crate::lengths::logical_position_to_api(*position))

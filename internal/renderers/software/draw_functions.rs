@@ -224,6 +224,7 @@ pub(super) fn draw_texture_line(
             TexturePixelFormat::Gray8 => true,
             TexturePixelFormat::Rgba
             | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::Bgra
             | TexturePixelFormat::AlphaMap
             | TexturePixelFormat::SignedDistanceField => false,
         }
@@ -255,6 +256,7 @@ pub(super) fn draw_texture_line(
             }
             TexturePixelFormat::Rgba
             | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::Bgra
             | TexturePixelFormat::AlphaMap
             | TexturePixelFormat::SignedDistanceField => {
                 unreachable!("rejected by has_contiguous_path")
@@ -315,7 +317,17 @@ pub(super) fn draw_texture_line(
                 let texel = || texels[pos(4).0 / 4];
                 TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
             }
-            TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
+            TexturePixelFormat::Bgra if color.alpha() == 0 => {
+                let texels = data.as_chunks::<4>().0;
+                let texel = || {
+                    let [b, g, r, a] = texels[pos(4).0 / 4];
+                    Rgba8Pixel::new(r, g, b, a)
+                };
+                TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
+            }
+            TexturePixelFormat::Rgba
+            | TexturePixelFormat::RgbaPremultiplied
+            | TexturePixelFormat::Bgra => {
                 let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
                 for pix in line_buffer {
                     let pos = pos(4).0;
@@ -455,7 +467,7 @@ pub(super) fn corner_radii_on_line(
 /// Where a pixel line crosses a corner arc, approximated by the arc's tangent
 /// at the line's vertical center, and measured from the corner's vertical edge.
 /// A pixel's coverage is 0.5 plus the distance of its center inside the tangent, clamped.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct ArcEdge {
     /// Where the tangent crosses the line's vertical center, in 1/16 pixel.
     center: i32,
@@ -1090,8 +1102,8 @@ impl_line_command!(super::BoxShadowCommand, |shadow, rect, line, buffer, left, _
 /// Where the arcs of one [`super::ShapeClip`] cross a line.
 /// The arcs are relative to the shape's left edge rather than the buffer,
 /// so the coverage doesn't depend on where the dirty region splits the line.
-#[derive(Clone, Copy, Default)]
-struct ClipSpan {
+#[derive(Clone, Copy)]
+pub(super) struct ClipSpan {
     /// The shape's left edge, in pixels left of the buffer.
     left_offset: u32,
     len: usize,
@@ -1198,6 +1210,10 @@ const EDGE_CHUNK: usize = 16;
 /// Most runs have a few entries; a longer one recomputes its spans for each edge chunk.
 const CACHED_SPANS: usize = 4;
 
+/// Storage that a [`LineClip`] borrows,
+/// because returning the spans by value copies them all for every line.
+pub(super) type SpanCache = [Option<ClipSpan>; CACHED_SPANS];
+
 /// A command's clip run on one line of its buffer.
 pub(super) struct LineClip<'a> {
     rect: &'a PhysicalRect,
@@ -1206,7 +1222,7 @@ pub(super) struct LineClip<'a> {
     len: usize,
     extra_left_clip: i16,
     extra_right_clip: i16,
-    spans: [ClipSpan; CACHED_SPANS],
+    spans: &'a mut SpanCache,
     span_count: usize,
     /// The pixels the run covers at all.
     pub outer: core::ops::Range<usize>,
@@ -1218,6 +1234,7 @@ impl<'a> LineClip<'a> {
     /// `None` if the run doesn't clip this line of `len` pixels.
     #[inline]
     pub fn new(
+        spans: &'a mut SpanCache,
         rect: &'a PhysicalRect,
         line: PhysicalLength,
         clips: &'a [super::ShapeClip],
@@ -1236,14 +1253,14 @@ impl<'a> LineClip<'a> {
             len,
             extra_left_clip,
             extra_right_clip,
-            spans: Default::default(),
+            spans,
             span_count: 0,
             outer: 0..len,
             inner: 0..len,
         };
         for span in this.compute_spans() {
             if let Some(cached) = this.spans.get_mut(this.span_count) {
-                *cached = span;
+                *cached = Some(span);
             }
             this.span_count += 1;
             let (outer, inner) = (span.outer(), span.inner());
@@ -1283,7 +1300,7 @@ impl<'a> LineClip<'a> {
                     }
                 };
                 if self.span_count <= CACHED_SPANS {
-                    self.spans[..self.span_count].iter().for_each(&mut apply);
+                    self.spans[..self.span_count].iter().flatten().for_each(&mut apply);
                 } else {
                     self.compute_spans().for_each(|span| apply(&span));
                 }
@@ -1321,7 +1338,9 @@ fn draw_line_with_clips<T: TargetPixel>(
     extra_right_clip: i16,
 ) {
     let len = buffer.len();
-    let Some(line_clip) = LineClip::new(rect, line, clips, len, extra_left_clip, extra_right_clip)
+    let mut spans = SpanCache::default();
+    let Some(line_clip) =
+        LineClip::new(&mut spans, rect, line, clips, len, extra_left_clip, extra_right_clip)
     else {
         cmd.draw_line(rect, line, buffer, extra_left_clip, extra_right_clip);
         return;
@@ -2231,6 +2250,12 @@ fn unscaled_texture_line_wraps_into_next_tile() {
             Rgb8Pixel::new(c.red, c.green, c.blue)
         })
     );
+
+    let mut bgra = rgba;
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    assert_eq!(draw(TexturePixelFormat::Bgra, &bgra), draw(TexturePixelFormat::Rgba, &rgba));
 
     let premultiplied = [0, 0, 0, 0, 200, 100, 50, 255, 100, 50, 25, 128, 10, 20, 30, 255];
     assert_eq!(

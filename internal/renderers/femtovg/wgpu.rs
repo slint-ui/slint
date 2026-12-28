@@ -75,11 +75,8 @@ fn wgpu_take_snapshot_pixels(
     width: u32,
     height: u32,
     render: &dyn Fn() -> Result<(), i_slint_core::platform::PlatformError>,
-) -> Result<
-    i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-    i_slint_core::platform::PlatformError,
-> {
-    use i_slint_core::graphics::{Rgba8Pixel, SharedPixelBuffer};
+) -> Result<i_slint_core::graphics::Image, i_slint_core::platform::PlatformError> {
+    use i_slint_core::graphics::{Image, Rgba8Pixel, SharedPixelBuffer};
 
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("slint_take_snapshot_wgpu"),
@@ -165,7 +162,8 @@ fn wgpu_take_snapshot_pixels(
         drop(mapped);
         readback_buffer.unmap();
 
-        Ok(pixels)
+        // FemtoVG renders premultiplied alpha.
+        Ok(Image::from_rgba8_premultiplied(pixels))
     }
 }
 
@@ -318,12 +316,7 @@ impl GraphicsBackend for WGPUBackend {
         width: u32,
         height: u32,
         render: &dyn Fn() -> Result<(), i_slint_core::platform::PlatformError>,
-    ) -> Option<
-        Result<
-            i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-            i_slint_core::platform::PlatformError,
-        >,
-    > {
+    ) -> Option<Result<i_slint_core::graphics::Image, i_slint_core::platform::PlatformError>> {
         let device = self.device.borrow().clone()?;
         let queue = self.queue.borrow().clone()?;
         Some(wgpu_take_snapshot_pixels(
@@ -563,12 +556,7 @@ impl GraphicsBackend for WgpuTextureBackend {
         width: u32,
         height: u32,
         render: &dyn Fn() -> Result<(), i_slint_core::platform::PlatformError>,
-    ) -> Option<
-        Result<
-            i_slint_core::graphics::SharedPixelBuffer<i_slint_core::graphics::Rgba8Pixel>,
-            i_slint_core::platform::PlatformError,
-        >,
-    > {
+    ) -> Option<Result<i_slint_core::graphics::Image, i_slint_core::platform::PlatformError>> {
         Some(wgpu_take_snapshot_pixels(
             &self.device,
             &self.queue,

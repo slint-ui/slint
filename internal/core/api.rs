@@ -762,6 +762,7 @@ impl Window {
                     delta_x: delta_x as _,
                     delta_y: delta_y as _,
                     phase: TouchPhase::Cancelled,
+                    event_time: None,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerExited => {
@@ -831,13 +832,15 @@ impl Window {
                 WindowEventDispatchResult::Accepted
             }
             crate::platform::WindowEvent::Internal(event) => match event.into_inner() {
-                crate::platform::InternalEvent::Mouse(BackendMouseEvent::Exit) => {
+                crate::platform::InternalEvent::Mouse {
+                    event: BackendMouseEvent::Exit, ..
+                } => {
                     // Teardown event, always accepted like `WindowEvent::PointerExited`.
                     self.0.process_mouse_input(MouseEvent::Exit);
                     WindowEventDispatchResult::Accepted
                 }
-                crate::platform::InternalEvent::Mouse(event) => {
-                    self.0.process_mouse_input(event.into()).into()
+                crate::platform::InternalEvent::Mouse { event, event_time } => {
+                    self.0.process_mouse_input(MouseEvent::from_backend(event, event_time)).into()
                 }
                 crate::platform::InternalEvent::Key(event) => {
                     self.0.process_key_input(event).into()

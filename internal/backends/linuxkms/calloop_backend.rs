@@ -49,8 +49,8 @@ impl Proxy {
 impl i_slint_core::platform::EventLoopProxy for Proxy {
     fn quit_event_loop(&self) -> Result<(), i_slint_core::api::EventLoopError> {
         let signal = self.loop_signal.lock().unwrap();
-        signal.as_ref().map_or_else(
-            || Err(i_slint_core::api::EventLoopError::EventLoopTerminated),
+        signal.as_ref().map_or(
+            Err(i_slint_core::api::EventLoopError::EventLoopTerminated),
             |signal| {
                 self.quit_loop.store(true, std::sync::atomic::Ordering::Release);
                 signal.wakeup();
@@ -319,10 +319,7 @@ impl i_slint_core::platform::Platform for Backend {
         // This could be per-screen, once we support multiple outputs
         let rotation =
             std::env::var("SLINT_KMS_ROTATION").map_or(Ok(Default::default()), |rot_str| {
-                rot_str
-                    .as_str()
-                    .try_into()
-                    .map_err(|e| format!("Failed to parse SLINT_KMS_ROTATION: {e}"))
+                rot_str.parse().map_err(|e| format!("Failed to parse SLINT_KMS_ROTATION: {e}"))
             })?;
 
         let device_opener = crate::DeviceOpener::new(device_accessor, self.drm_lease_fd.clone());

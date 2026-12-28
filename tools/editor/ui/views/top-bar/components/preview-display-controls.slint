@@ -75,11 +75,12 @@ export component PreviewDisplayControls inherits HorizontalLayout {
             }
         }
         popup := PopupWindow {
-            x: -Metrics.space-medium; y: selector.height - Metrics.space-small;
-            width: manager.width + 2 * Metrics.space-medium; height: manager.height + Metrics.space-section;
+            y: selector.height - Metrics.space-small + Metrics.space-regular;
+            width: manager.width; height: manager.height;
             close-policy: close-on-click-outside;
             manager := DisplayManager {
-                x: Metrics.space-medium; y: Metrics.space-regular;
+                x: 0px; y: 0px;
+                in-popup: true;
                 closed => { popup.close(); }
             }
             TooltipOverlay { in-popup: true; }

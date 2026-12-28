@@ -124,4 +124,34 @@ instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPo
 // No crash
 ```
 
+```rust
+// A touchpad swipe flings at the speed of its sample times,
+// even when all of its events reach the window at once.
+use slint::platform::WindowEvent;
+use slint_testing::{BackendMouseEvent, InternalEvent, LogicalPoint, TouchPhase};
+
+let instance = TestCase::new().unwrap();
+let window = instance.window();
+
+let position = LogicalPoint::new(0., 0.);
+let start = slint_testing::get_mocked_time();
+let wheel = |delta_y: f32, phase: TouchPhase, sampled_after_ms: u64| {
+    WindowEvent::internal(InternalEvent::Mouse {
+        event: BackendMouseEvent::Wheel { position, delta_x: 0., delta_y, phase },
+        event_time: Some(std::time::Duration::from_millis(start + sampled_after_ms).into()),
+    })
+};
+
+window.dispatch_event(wheel(0., TouchPhase::Started, 0));
+// The swipe's events queue up and reach the window together, 100 ms after the swipe started.
+slint_testing::mock_elapsed_time(100);
+for sampled_after_ms in [8, 16, 24, 32] {
+    window.dispatch_event(wheel(-30., TouchPhase::Moved, sampled_after_ms));
+}
+window.dispatch_event(wheel(0., TouchPhase::Ended, 32));
+let released_y = instance.get_content_y();
+slint_testing::mock_elapsed_time(1000);
+assert!(instance.get_content_y() < released_y - 100., "Received: {}, released at: {}", instance.get_content_y(), released_y);
+```
+
 */

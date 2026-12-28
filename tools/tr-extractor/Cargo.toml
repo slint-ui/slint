@@ -18,9 +18,8 @@ categories = ["gui", "command-line-utilities", "development-tools"]
 i-slint-compiler = { workspace = true, features = ["default", "display-diagnostics"] }
 chrono = { version = "0.4.24", default-features = false, features = ["clock"] }
 clap = { workspace = true }
-rspolib = "0.1.2"
+rspolib = "0.2.0"
 smol_str = { workspace = true }
-unicode-width = "0.2"
 
 [dev-dependencies]
 itertools = { workspace = true }

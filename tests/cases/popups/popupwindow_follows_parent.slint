@@ -40,9 +40,8 @@ let instance = TestCase::new().unwrap();
 let window = instance.window();
 window.set_size(slint::PhysicalSize::new(600, 400));
 let inner = slint_testing::WindowInner::from_pub(&window);
-let location = || match inner.active_popups().first().unwrap().location {
-    slint_testing::PopupWindowLocation::ChildWindow(position) => position,
-    _ => panic!("expected a popup in the window"),
+let location = || {
+    inner.sub_windows().first().unwrap().embedded_position().expect("expected a popup in the window")
 };
 
 instance.invoke_show_popup();

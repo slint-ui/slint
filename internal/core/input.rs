@@ -78,6 +78,8 @@ pub enum MouseEvent {
         delta_y: Coord,
         /// The gesture phase reported for the wheel event.
         phase: TouchPhase,
+        /// Original sample time on the animation clock, independent of event delivery.
+        event_time: Option<crate::animations::Instant>,
     },
     /// The mouse is being dragged over this item.
     /// [`InputEventResult::EventIgnored`] means that the item does not handle the drag operation
@@ -260,23 +262,27 @@ pub enum BackendMouseEvent {
     Exit,
 }
 
-impl From<BackendMouseEvent> for MouseEvent {
-    fn from(event: BackendMouseEvent) -> Self {
+impl MouseEvent {
+    /// The event a backend delivered, sampled at `event_time` if the backend knows it.
+    pub fn from_backend(
+        event: BackendMouseEvent,
+        event_time: Option<crate::animations::Instant>,
+    ) -> Self {
         match event {
             BackendMouseEvent::Pressed { position, button, click_count, touch_finger_id } => {
-                Self::Pressed { position, button, click_count, touch_finger_id, event_time: None }
+                Self::Pressed { position, button, click_count, touch_finger_id, event_time }
             }
             BackendMouseEvent::Released { position, button, click_count, touch_finger_id } => {
-                Self::Released { position, button, click_count, touch_finger_id, event_time: None }
+                Self::Released { position, button, click_count, touch_finger_id, event_time }
             }
             BackendMouseEvent::Moved { position, touch_finger_id } => Self::Moved {
                 position,
                 touch_finger_id,
-                event_time: None,
+                event_time,
                 history: TouchHistory { history: Default::default() },
             },
             BackendMouseEvent::Wheel { position, delta_x, delta_y, phase } => {
-                Self::Wheel { position, delta_x, delta_y, phase }
+                Self::Wheel { position, delta_x, delta_y, phase, event_time }
             }
             BackendMouseEvent::PinchGesture { position, delta, phase } => {
                 Self::PinchGesture { position, delta, phase }
@@ -987,6 +993,45 @@ impl Keys {
         let first_char = key_str.chars().next();
 
         if let Some(first_char) = first_char {
+            // Labels follow Qt's QKeySequence::NativeText, except Enter on Windows.
+            if crate::is_apple_platform() {
+                match first_char {
+                    key_codes::Escape => return "⎋".into(),
+                    key_codes::Delete => return "⌦".into(),
+                    key_codes::Backspace => return "⌫".into(),
+                    key_codes::Return => return "↩".into(),
+                    key_codes::Tab => return "⇥".into(),
+                    key_codes::Backtab => return "⇤".into(),
+                    key_codes::UpArrow => return "↑".into(),
+                    key_codes::DownArrow => return "↓".into(),
+                    key_codes::LeftArrow => return "←".into(),
+                    key_codes::RightArrow => return "→".into(),
+                    key_codes::PageUp => return "⇞".into(),
+                    key_codes::PageDown => return "⇟".into(),
+                    key_codes::Home => return "↖".into(),
+                    key_codes::End => return "↘".into(),
+                    _ => {}
+                }
+            } else {
+                match first_char {
+                    key_codes::Escape => return "Esc".into(),
+                    key_codes::Delete => return "Del".into(),
+                    key_codes::Insert => return "Ins".into(),
+                    key_codes::Return
+                        if crate::detect_operating_system() == OperatingSystemType::Windows =>
+                    {
+                        return "Enter".into();
+                    }
+                    key_codes::UpArrow => return "Up".into(),
+                    key_codes::DownArrow => return "Down".into(),
+                    key_codes::LeftArrow => return "Left".into(),
+                    key_codes::RightArrow => return "Right".into(),
+                    key_codes::PageUp => return "PgUp".into(),
+                    key_codes::PageDown => return "PgDown".into(),
+                    _ => {}
+                }
+            }
+
             macro_rules! check_special_key {
                 ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($qt:ident)|* # $($winit:ident $(($_pos:ident))?)|* # $($xkb:ident)|*)? ;)*) => {
                     match first_char {
@@ -1056,8 +1101,8 @@ impl Display for Keys {
         } else {
             let separator = "+";
 
-            // TODO: These should probably be translated, but better to have at least
-            // platform-local names than nothing.
+            // TODO: Translate these and the key labels from `format_key_for_display`,
+            // once Slint has translations for strings in Rust.
             let (ctrl_str, alt_str, shift_str, meta_str) =
                 if crate::detect_operating_system() == OperatingSystemType::Windows {
                     ("Ctrl", "Alt", "Shift", "Win")
@@ -2293,7 +2338,13 @@ fn send_mouse_event_to_item(
 pub(crate) struct TextCursorBlinker {
     cursor_visible: Property<bool>,
     cursor_blink_timer: crate::timers::Timer,
+    /// How many more times the cursor toggles before it stays visible until the next `show`.
+    toggles_left: core::cell::Cell<u32>,
 }
+
+/// How long the cursor blinks without being moved or typed with, as in GTK's
+/// `gtk-cursor-blink-timeout`, after which it stays visible.
+const BLINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl TextCursorBlinker {
     /// Creates a new instance, wrapped in a Pin<Rc<_>> because the boolean property
@@ -2302,6 +2353,7 @@ impl TextCursorBlinker {
         Rc::pin(Self {
             cursor_visible: Property::new(true),
             cursor_blink_timer: Default::default(),
+            toggles_left: Default::default(),
         })
     }
 
@@ -2326,7 +2378,11 @@ impl TextCursorBlinker {
         self.cursor_visible.set(true);
         if cycle_duration.is_zero() {
             self.stop();
-        } else if self.cursor_blink_timer.running() {
+            return;
+        }
+        let half_cycle = (cycle_duration / 2).max(Duration::from_millis(1));
+        self.toggles_left.set((BLINK_TIMEOUT.div_duration_f32(half_cycle) as u32).max(1));
+        if self.cursor_blink_timer.running() {
             self.cursor_blink_timer.restart();
         } else {
             let toggle_cursor = {
@@ -2337,7 +2393,14 @@ impl TextCursorBlinker {
                             .cursor_visible()
                             .apply_pin(blinker.as_ref())
                             .get();
-                        blinker.cursor_visible.set(!visible);
+                        let left = blinker.toggles_left.get().saturating_sub(1);
+                        blinker.toggles_left.set(left);
+                        if left == 0 {
+                            blinker.cursor_visible.set(true);
+                            blinker.cursor_blink_timer.stop();
+                        } else {
+                            blinker.cursor_visible.set(!visible);
+                        }
                     }
                 }
             };
@@ -3357,9 +3420,9 @@ mod tests {
                 KeyboardModifiers { alt: false, control: true, shift: true, meta: false },
                 false,
                 false,
-                "⇧⌘Escape",
-                "Ctrl+Shift+Escape",
-                "Ctrl+Shift+Escape",
+                "⇧⌘⎋",
+                "Ctrl+Shift+Esc",
+                "Ctrl+Shift+Esc",
             ),
             (
                 "+",
@@ -3393,8 +3456,8 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Return",
-                "Return",
+                "↩",
+                "Enter",
                 "Return",
             ),
             (
@@ -3402,7 +3465,7 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Tab",
+                "⇥",
                 "Tab",
                 "Tab",
             ),
@@ -3420,9 +3483,54 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
+                "⌫",
                 "Backspace",
                 "Backspace",
-                "Backspace",
+            ),
+            (
+                "\u{0019}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⇤",
+                "Backtab",
+                "Backtab",
+            ),
+            (
+                "\u{F700}",
+                KeyboardModifiers { alt: true, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌥↑",
+                "Alt+Up",
+                "Alt+Up",
+            ),
+            (
+                "\u{F72D}",
+                KeyboardModifiers { alt: false, control: true, shift: false, meta: false },
+                false,
+                false,
+                "⌘⇟",
+                "Ctrl+PgDown",
+                "Ctrl+PgDown",
+            ),
+            (
+                "\u{007f}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌦",
+                "Del",
+                "Del",
+            ),
+            (
+                "\u{F72B}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "↘",
+                "End",
+                "End",
             ),
         ];
 

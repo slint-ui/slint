@@ -69,7 +69,7 @@ pub(crate) fn show_popup_window(ctx: &mut EvalContext, arguments: &[Expression])
     );
     // The window of the declaring component, so a popup opened from a native popup
     // is registered with that popup's window, as in the generated code.
-    // A non-native popup has no adapter of its own, so `window_adapter_or_default`
+    // An embedded popup has no adapter of its own, so `window_adapter_or_default`
     // takes the nearest ancestor's adapter instead of creating a new headless one.
     let Some(adapter) = owner
         .root

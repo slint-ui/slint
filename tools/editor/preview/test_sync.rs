@@ -21,7 +21,7 @@ pub(crate) fn drop_requested_workspace_edit() -> bool {
 
 fn response(request: &Request) -> serde_json::Value {
     super::PREVIEW_STATE.with_borrow(|state| {
-        let busy = super::undo_redo::edit_pending(state)
+        let busy = super::workspace_edit::edit_pending(state)
             || !matches!(state.loading_state, super::PreviewFutureState::Pending);
         let cache = super::document_cache_from(state);
         let mismatches: Vec<_> = request
@@ -31,7 +31,7 @@ fn response(request: &Request) -> serde_json::Value {
                 let matches = cache
                     .as_ref()
                     .and_then(|cache| {
-                        super::workspace_edit_source_file(cache, &state.source_code, url)
+                        super::workspace_edit::source_file(cache, &state.source_code, url)
                     })
                     .is_some_and(|source| source.source() == Some(expected.as_str()));
                 (!matches).then_some(url)

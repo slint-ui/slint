@@ -9,6 +9,7 @@ import pytest
 import slint_testing
 from canvas_interactions import center as element_center
 from editor_sync import wait_for_source
+from gradient_interactions import click, picker_field
 from inspector_interactions import (
     FIELDS,
     edit_field,
@@ -327,6 +328,29 @@ def test_element_color_field_writes_exact_source(
             replace_once(baseline, old, new), relative_path=INSPECTOR_SOURCE
         )
         assert_rendered_element(window, f"InspectorCases::inspect-{kind.lower()}")
+
+
+def test_picker_assigns_unset_text_color(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / INSPECTOR_SOURCE
+    original = source_file.read_bytes()
+    source_file.write_bytes(replace_once(original, b"        color: #111827;\n", b""))
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        window = first_window(editor)
+        select_element(window, "Text")
+        wait_for_field(window, "Text color", "", slint_testing.AccessibleRole.TextInput)
+        click(window, "Text color color picker")
+        picker_field(window, "Hex color").accessible_value = "ABCDEF"
+        click(window, "Close Fill")
+        snapshot.wait_for_applied(
+            replace_once(original, b"#111827", b"#abcdef"),
+            relative_path=INSPECTOR_SOURCE,
+        )
 
 
 def test_inherited_inspector_controls(

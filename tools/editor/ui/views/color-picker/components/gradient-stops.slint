@@ -186,7 +186,7 @@ export component InspectorGradientStops inherits Rectangle {
                             horizontal-stretch: 1;
                             accessible-name: @tr("Stop {} color", index + 1);
                             swatch-accessible-name: @tr("Edit stop {} color", index + 1);
-                            value: stop.color; enabled: FillSession.editable;
+                            value: stop.color; enabled: FillSession.open;
                             commit-key: root.session-key + ":" + index;
                             changed input-focused => { if self.input-focused { root.selected-index = index; } }
                             private property <int> focus-generation: root.focus-generation;

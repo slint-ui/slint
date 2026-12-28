@@ -111,16 +111,17 @@ def test_outline_reorders_siblings_with_exact_source(
     snapshot = SourceSnapshot.capture(fixture_project)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
+        select_outline_row(window, source)
         drag_row(window, source, target, location)
-        snapshot.wait_for_exact((GOLDENS / golden).read_bytes(), "OutlineCases.slint")
+        snapshot.wait_for_applied((GOLDENS / golden).read_bytes(), "OutlineCases.slint")
         wait_for_outline_state(
             window,
             [
                 ("container", "Hierarchy level 2", False),
                 ("child-a", "Hierarchy level 3", False),
                 ("child-b", "Hierarchy level 3", False),
-                ("sibling-b", "Hierarchy level 2", False),
-                ("sibling-a", "Hierarchy level 2", False),
+                ("sibling-b", "Hierarchy level 2", source == "sibling-b"),
+                ("sibling-a", "Hierarchy level 2", source == "sibling-a"),
             ],
         )
 
@@ -160,13 +161,13 @@ def test_outline_changes_element_parent_with_exact_source(
             outline_row(window, "child-a")
             snapshot.assert_unchanged()
         drag_row(window, source, target, "onto")
-        snapshot.wait_for_exact((GOLDENS / golden).read_bytes(), "OutlineCases.slint")
+        snapshot.wait_for_applied((GOLDENS / golden).read_bytes(), "OutlineCases.slint")
         expected = (
             [
                 ("container", "Hierarchy level 2", False),
                 ("child-a", "Hierarchy level 3", False),
                 ("child-b", "Hierarchy level 3", False),
-                ("sibling-a", "Hierarchy level 3", False),
+                ("sibling-a", "Hierarchy level 3", True),
                 ("sibling-b", "Hierarchy level 2", False),
             ]
             if source == "sibling-a"
@@ -175,7 +176,7 @@ def test_outline_changes_element_parent_with_exact_source(
                 ("child-b", "Hierarchy level 3", False),
                 ("sibling-a", "Hierarchy level 2", False),
                 ("sibling-b", "Hierarchy level 2", False),
-                ("child-a", "Hierarchy level 2", False),
+                ("child-a", "Hierarchy level 2", True),
             ]
         )
         wait_for_outline_state(window, expected)
@@ -392,7 +393,9 @@ def test_outline_drop_line_marks_destination(
         wait_until(
             lambda: [label for label, _, _ in known_outline_state(window)] == expected
         )
-        assert outline_row(window, "sibling-b").accessible_description == (
+        moved = outline_row(window, "sibling-b")
+        expect(moved).to_be_selected()
+        assert moved.accessible_description == (
             "Hierarchy level 3" if location == "onto" else "Hierarchy level 2"
         )
         assert not elements(window, "Outline drop line")

@@ -31,6 +31,9 @@ pub enum TexturePixelFormat {
     /// and i8::MAX corresponds to 3 pixels inside the shape.
     /// The array must be width * height +1 bytes long. (the extra bit is read but never used)
     SignedDistanceField,
+    /// Blue, green, red, alpha. 32bits.
+    /// The order in which 2D accelerators, such as the ESP32-P4's PPA, read 32-bit ARGB pixels.
+    Bgra,
     /// Grayscale. 8bits. Each pixel is a luminance value rendered as (v, v, v, 255).
     ///
     /// This variant is only available with the `image-pixel-format-gray8` feature.
@@ -52,12 +55,41 @@ impl TexturePixelFormat {
             TexturePixelFormat::RgbaPremultiplied => 4,
             TexturePixelFormat::AlphaMap => 1,
             TexturePixelFormat::SignedDistanceField => 1,
+            TexturePixelFormat::Bgra => 4,
             #[cfg(feature = "image-pixel-format-gray8")]
             TexturePixelFormat::Gray8 => 1,
             #[cfg(feature = "image-pixel-format-rgb565")]
             TexturePixelFormat::Rgb565 => 2,
         }
     }
+}
+
+/// Returns the `[red, green, blue, alpha]` pixel with its colors multiplied by its alpha.
+pub fn premultiply([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    if a == 255 {
+        return [r, g, b, a];
+    }
+    let multiply = |c: u8| (((c as u32 * a as u32 + 128) * 257) >> 16) as u8;
+    [multiply(r), multiply(g), multiply(b), a]
+}
+
+/// Returns the premultiplied `[red, green, blue, alpha]` pixel with its colors divided by its alpha.
+pub fn unpremultiply([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    if a == 0 {
+        return [0; 4];
+    }
+    let divide = |c: u8| ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+    [divide(r), divide(g), divide(b), a]
+}
+
+#[test]
+fn premultiply_and_unpremultiply() {
+    assert_eq!(premultiply([10, 20, 30, 0]), [0, 0, 0, 0]);
+    assert_eq!(premultiply([10, 20, 30, 255]), [10, 20, 30, 255]);
+    assert_eq!(premultiply([10, 20, 30, 128]), [5, 10, 15, 128]);
+    assert_eq!(unpremultiply([5, 10, 15, 0]), [0, 0, 0, 0]);
+    assert_eq!(unpremultiply([5, 10, 15, 255]), [5, 10, 15, 255]);
+    assert_eq!(unpremultiply([5, 10, 15, 128]), [10, 20, 30, 128]);
 }
 
 #[repr(C)]
