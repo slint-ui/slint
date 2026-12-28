@@ -19,7 +19,6 @@
   },
   "dependencies": {
     "@astrojs/check": "catalog:",
-    "@astrojs/sitemap": "catalog:",
     "@astrojs/starlight": "catalog:",
     "@types/node": "catalog:",
     "astro": "catalog:",

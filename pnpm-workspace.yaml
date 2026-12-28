@@ -58,7 +58,6 @@ overrides:
 
 catalog:
   '@astrojs/check': 0.9.12
-  '@astrojs/sitemap': 3.7.8
   '@astrojs/starlight': 0.43.4
   '@biomejs/biome': 2.6.12
   '@expressive-code/plugin-line-numbers': 0.44.4

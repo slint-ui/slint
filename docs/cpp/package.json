@@ -23,7 +23,6 @@
     },
     "dependencies": {
         "@astrojs/check": "catalog:",
-        "@astrojs/sitemap": "catalog:",
         "@astrojs/starlight": "catalog:",
         "@pagefind/default-ui": "catalog:",
         "@slint/common-files": "workspace:*",

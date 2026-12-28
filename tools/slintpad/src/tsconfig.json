@@ -2,7 +2,7 @@
     "extends": "../tsconfig.default.json",
     "compilerOptions": {
         "lib": ["dom", "es2021"],
-        "types": ["vscode", "vite/client"]
+        "types": ["vite/client"]
     },
     "include": [
         "./*.ts",

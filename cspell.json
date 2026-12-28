@@ -472,22 +472,6 @@
       ]
     },
     {
-      "filename": "demos/printerdemo/lang/fr/**",
-      "language": "en,fr",
-            "dictionaries": [
-                "slint-project-words",
-                "fr-fr-printerdemo"
-            ],
-            "words": [
-                "Lokalize",
-                "msgctxt",
-                "msgid",
-                "msgstr",
-                "nplurals",
-                "YCMB"
-            ]
-    },
-    {
       "filename": "**/*.rst",
       "languageId": "restructuredtext"
     },
