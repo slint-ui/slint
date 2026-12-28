@@ -1,0 +1,63 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// The segments of a Material SegmentedButton are equally wide, whatever their texts are,
+// and selecting another one doesn't change the size of the button.
+
+import { SegmentedButton } from "../../../ui-libraries/material/src/ui/components/segmented_button.slint";
+
+export component TestCase inherits Window {
+    width: 800px;
+    height: 200px;
+
+    in-out property <int> current-index <=> compact.current-index;
+    out property <length> compact-width: compact.width;
+    out property <length> compact-height: compact.height;
+
+    HorizontalLayout {
+        alignment: start;
+        VerticalLayout {
+            alignment: start;
+            compact := SegmentedButton {
+                items: [{ text: "A" }, { text: "A much longer text" }, { text: "Dark" }];
+            }
+        }
+    }
+
+    SegmentedButton {
+        y: 100px;
+        width: 600px;
+        height: 40px;
+        items: [{ text: "One" }, { text: "Another text" }];
+    }
+}
+
+/*
+
+```rust
+use slint_testing::{AccessibleRole, ElementHandle};
+let instance = TestCase::new().unwrap();
+let width = |label: &str| {
+    ElementHandle::find_by_accessible_label(&instance, label)
+        .find(|e| e.accessible_role() == Some(AccessibleRole::ListItem))
+        .unwrap()
+        .size()
+        .width
+};
+
+let segment = instance.get_compact_width() / 3.;
+assert!(segment > 74.);
+assert_eq!(instance.get_compact_height(), 40.);
+for index in 0..3 {
+    instance.set_current_index(index);
+    assert_eq!(instance.get_compact_width(), segment * 3.);
+    for label in ["A", "A much longer text", "Dark"] {
+        assert!((width(label) - segment).abs() < 0.01, "{label}: {} != {segment}", width(label));
+    }
+}
+
+assert_eq!(width("One"), 300.);
+assert_eq!(width("Another text"), 300.);
+```
+
+*/

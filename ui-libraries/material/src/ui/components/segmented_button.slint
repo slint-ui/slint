@@ -3,7 +3,9 @@
 
 import { MaterialStyleMetrics } from "../styling/material_style_metrics.slint";
 import { MaterialPalette } from "../styling/material_palette.slint";
+import { MaterialTypography } from "../styling/material_typography.slint";
 import { BaseButton } from "base_button.slint";
+import { MaterialText } from "./material_text.slint";
 import { Icons } from "../icons/icons.slint";
 import { MaterialAnimations } from "../styling/material_animations.slint";
 
@@ -21,6 +23,9 @@ component SegmentedItemTemplate {
 
     callback clicked <=> base.clicked;
 
+    min_width: 0;
+    preferred_width: 0;
+
     accessible-role: list-item;
     accessible-label: root.text;
     accessible-item-selectable: true;
@@ -36,7 +41,7 @@ component SegmentedItemTemplate {
         min_layout_height: 0;
         color: MaterialPalette.on_surface;
         button_vertical_padding: MaterialStyleMetrics.padding_10;
-        button_horizontal_padding: MaterialStyleMetrics.padding_24;
+        button_horizontal_padding: MaterialStyleMetrics.padding_12;
         spacing: MaterialStyleMetrics.spacing_8;
         icon: root.icon;
         text: root.text;
@@ -65,11 +70,27 @@ export component SegmentedButton {
 
     callback index_changed(index: int);
 
-    min_width: max(2 * MaterialStyleMetrics.size_40, layout.min_width);
+    // Reserves space for the check mark, so that the width doesn't depend on the selection.
+    property <length> content_width: labels.preferred_width + MaterialStyleMetrics.icon_size_18
+        + (labels.preferred_width > 0 ? MaterialStyleMetrics.spacing_8 : 0);
+
+    min_width: max(2 * MaterialStyleMetrics.size_40, root.items.length * (root.content_width + 2 * MaterialStyleMetrics.padding_12));
     min_height: max(MaterialStyleMetrics.size_40, layout.min_height);
+    preferred_width: root.items.length * (root.content_width + 2 * MaterialStyleMetrics.padding_24);
+    preferred_height: root.min_height;
 
     accessible-role: list;
     accessible-item-count: root.items.length;
+
+    labels := VerticalLayout {
+        visible: false;
+
+        for item in root.items : MaterialText {
+            accessible-role: none;
+            text: item.text;
+            style: MaterialTypography.label_large;
+        }
+    }
 
     Rectangle {
         clip: true;
