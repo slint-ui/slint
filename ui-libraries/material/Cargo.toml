@@ -18,5 +18,5 @@ resolver = "3"
 [workspace.package]
 authors = ["Slint Developers <info@slint.dev>"]
 edition = "2024"
-license = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
+license = "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0"
 version = "1.20.0"

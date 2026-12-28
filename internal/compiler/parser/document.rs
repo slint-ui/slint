@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::element::{parse_element, parse_element_content};
 use super::prelude::*;
@@ -131,7 +131,7 @@ pub fn parse_component(p: &mut impl Parser) -> bool {
     let mut interface_inherits = false;
     if is_global {
         if p.peek().kind() == SyntaxKind::ColonEqual {
-            if p.edition() >= Some(SlintEdition::V1_20) {
+            if p.edition_from(SlintEdition::V1_20) {
                 p.error("':=' to declare a global isn't supported from edition 1.20. Remove the ':=', then review the behavior changes of 1.20 on the 'Editions' page of the documentation");
             } else {
                 p.warning("':=' to declare a global is deprecated. Remove the ':='");
@@ -184,7 +184,7 @@ pub fn parse_component(p: &mut impl Parser) -> bool {
 
 /// Reports the ':=' of `id := Base {`, at the current token.
 fn report_legacy_component(p: &mut impl Parser, id: &str) {
-    if p.edition() < Some(SlintEdition::V1_20) {
+    if !p.edition_from(SlintEdition::V1_20) {
         p.warning("':=' to declare a component is deprecated. The new syntax declare components with 'component MyComponent {'. Read the documentation for more info");
         return;
     }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This is the live-preview part of the program.
 //!
@@ -1185,7 +1185,11 @@ fn send_workspace_edit(label: String, edit: lsp_types::WorkspaceEdit, test_edit:
             .borrow()
             .as_ref()
             .unwrap()
-            .send(&PreviewToLspMessage::SendWorkspaceEdit { label: Some(label), edit })
+            .send(&PreviewToLspMessage::SendWorkspaceEdit {
+                fingerprints: Default::default(),
+                label: Some(label),
+                edit,
+            })
             .unwrap();
         true
     })
@@ -1993,6 +1997,8 @@ fn set_selected_element(
                         properties::query_properties(&uri, version, &selection, in_layout).ok(),
                     ));
                 }
+            } else if api.get_current_element().source_uri.is_empty() {
+                api.set_properties(Default::default());
             }
         }
 
@@ -2238,6 +2244,7 @@ mod tests {
     use super::*;
     use crate::editor_preview::PreviewToLsp;
     use i_slint_live_preview::protocol::PreviewToLspMessage;
+    use std::assert_matches;
     use std::{cell::RefCell, rc::Rc};
 
     #[derive(Default)]
@@ -2320,6 +2327,33 @@ mod tests {
         update_previewed_component(&target.url, Some("Main".into()));
         assert!(window.api().get_uses_widgets());
         assert_eq!(PREVIEW_STATE.with_borrow(|state| state.current_component()), Some(target));
+    }
+
+    #[test]
+    fn an_unresolved_selection_clears_the_property_rows_once_no_element_is_loaded() {
+        use slint::Model;
+
+        reset_preview_state(Default::default());
+        let _instance = test::interpret_test("fluent", "export component Main inherits Window {}");
+        let window = ui::AppWindow::Preview(ui::PreviewUi::new().unwrap());
+        PREVIEW_STATE.with_borrow_mut(|state| {
+            state.api = window.api_weak();
+            state.app_window = Some(window.clone_strong());
+        });
+        let api = window.api();
+
+        element_selection::unselect_element();
+        let root_rows = api.get_properties().row_count();
+        assert_ne!(root_rows, 0);
+        assert!(!api.get_current_element().source_uri.is_empty());
+
+        PREVIEW_STATE.with_borrow_mut(|state| state.document_cache.replace(None));
+        element_selection::unselect_element();
+        assert_eq!(api.get_properties().row_count(), root_rows);
+
+        api.set_current_element(Default::default());
+        element_selection::unselect_element();
+        assert_eq!(api.get_properties().row_count(), 0);
     }
 
     #[test]
@@ -2524,11 +2558,11 @@ mod tests {
 
         let messages = messages.borrow();
         assert_eq!(messages.len(), 1);
-        assert!(matches!(
+        assert_matches!(
             &messages[0],
             PreviewToLspMessage::UpdateUserSettings { name, contents }
-                if name == PREVIEW_SETTINGS_FILE && contents == &settings.serialize()
-        ));
+                if name == PREVIEW_SETTINGS_FILE && contents == &settings.serialize(),
+        );
     }
 
     #[test]
@@ -2557,10 +2591,10 @@ mod tests {
         update_user_settings_from_ui(changed.clone());
         let messages = messages.borrow();
         assert_eq!(messages.len(), 1);
-        assert!(matches!(
+        assert_matches!(
             &messages[0],
             PreviewToLspMessage::UpdateUserSettings { name, contents }
-                if name == PREVIEW_SETTINGS_FILE && contents == &changed.serialize()
-        ));
+                if name == PREVIEW_SETTINGS_FILE && contents == &changed.serialize(),
+        );
     }
 }

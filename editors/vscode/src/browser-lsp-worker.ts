@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import slint_init, * as slint_lsp from "../out/slint_lsp_wasm.js";
 //@ts-ignore
@@ -9,6 +9,7 @@ import {
     createConnection,
     BrowserMessageReader,
     BrowserMessageWriter,
+    MessageType,
 } from "vscode-languageserver/browser";
 
 slint_init(slint_wasm_data)
@@ -48,7 +49,12 @@ slint_init(slint_wasm_data)
                 );
 
                 setTimeout(() => {
-                    the_lsp.startup_lsp();
+                    void the_lsp.startup_lsp().catch((error: unknown) => {
+                        send_notification("window/showMessage", {
+                            type: MessageType.Error,
+                            message: `Slint language server setup failed: ${error}`,
+                        });
+                    });
                 }, 0);
 
                 return the_lsp.server_initialize_result(params.capabilities);

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Pass that create a state property, and change all the binding to depend on that property
 
@@ -27,13 +27,12 @@ pub fn lower_states(
     tr: &TypeRegister,
     symbol_counters: &SymbolCounters,
     forwarded_references: &mut ForwardedReferenceCache,
-    edition: Option<SlintEdition>,
     diag: &mut BuildDiagnostics,
 ) {
     // Before edition 1.19, a property that only some states set takes its type's default, such
     // as 0px, while none of them applies (#8852). Marking the binding `from_state` makes the
     // passes that supply a default fill that fallback instead.
-    let keep_default_value = edition.is_some_and(|edition| edition >= SlintEdition::V1_19);
+    let keep_default_value = component.root_element.borrow().edition_from(SlintEdition::V1_19);
     let state_info_type =
         crate::typeregister::builtin_structs::get(&crate::langtype::BuiltinStruct::StateInfo)
             .into();

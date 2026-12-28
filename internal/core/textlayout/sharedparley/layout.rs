@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! From shaped paragraphs to a [`Layout`]: line breaking, alignment, and the elision and
 //! `max-lines` cuts, plus the queries the entry points ask of the result.
@@ -32,7 +32,8 @@ pub(super) struct LayoutOptions {
     pub(super) max_height: Option<LogicalLength>,
     /// Maximum number of visible lines across all paragraphs.
     pub(super) max_lines: Option<usize>,
-    pub(super) horizontal_align: TextHorizontalAlignment,
+    /// `None` when only the size is needed, which doesn't depend on the alignment.
+    pub(super) horizontal_align: Option<TextHorizontalAlignment>,
     pub(super) vertical_align: TextVerticalAlignment,
     pub(super) text_overflow: TextOverflow,
 }
@@ -47,7 +48,7 @@ impl LayoutOptions {
             max_width,
             max_height,
             max_lines: None,
-            horizontal_align: text_input.horizontal_alignment(),
+            horizontal_align: Some(text_input.horizontal_alignment()),
             vertical_align: text_input.vertical_alignment(),
             text_overflow: TextOverflow::Clip,
         }
@@ -63,7 +64,7 @@ impl LayoutOptions {
 struct LineBreakingInputs {
     max_physical_width: Option<PhysicalLength>,
     /// The alignment as parley receives it, so `Start` and `Left` don't spuriously differ.
-    alignment: parley::Alignment,
+    alignment: Option<parley::Alignment>,
     max_lines: Option<usize>,
     text_overflow: TextOverflow,
 }
@@ -72,7 +73,7 @@ impl LineBreakingInputs {
     fn new(options: &LayoutOptions, max_physical_width: Option<PhysicalLength>) -> Self {
         Self {
             max_physical_width,
-            alignment: match options.horizontal_align {
+            alignment: options.horizontal_align.map(|align| match align {
                 TextHorizontalAlignment::Start | TextHorizontalAlignment::Left => {
                     parley::Alignment::Left
                 }
@@ -80,7 +81,7 @@ impl LineBreakingInputs {
                 TextHorizontalAlignment::End | TextHorizontalAlignment::Right => {
                     parley::Alignment::Right
                 }
-            },
+            }),
             max_lines: options.max_lines,
             text_overflow: options.text_overflow,
         }
@@ -125,6 +126,7 @@ pub(super) fn layout(
     let max_physical_height = options.max_height.map(|max_height| max_height * scale_factor);
 
     let inputs = LineBreakingInputs::new(&options, max_physical_width);
+    let quote_step = layout_builder.quote_step();
     if let Some(line_breaking) =
         line_breaking.filter(|line_breaking| line_breaking.inputs == inputs)
     {
@@ -142,6 +144,7 @@ pub(super) fn layout(
             line_limit_cut: line_breaking.line_limit_cut,
             line_breaking_inputs: inputs,
             broke_lines: false,
+            quote_step,
         };
     }
 
@@ -169,11 +172,18 @@ pub(super) fn layout(
         None
     };
 
+    // Without wrapping, parley only uses the width to align the lines,
+    // and left-aligned left-to-right lines don't move.
+    let width_aligns_only = layout_builder.text_wrap == TextWrap::NoWrap
+        && matches!(inputs.alignment, None | Some(parley::Alignment::Left));
     let mut para_y = 0.0;
     for para in paragraphs.iter_mut() {
-        para.layout.set_alignment(inputs.alignment, parley::AlignmentOptions::default());
-        para.layout.break_all_lines(max_physical_width.map(|width| width.get()));
-
+        let max_width = if width_aligns_only && !para.layout.is_rtl() {
+            None
+        } else {
+            max_physical_width.map(|width| (width - para.x(quote_step)).max(PhysicalLength::zero()))
+        };
+        para.break_lines(max_width, inputs.alignment);
         para.y = PhysicalLength::new(para_y);
         para_y += para.layout.height();
     }
@@ -192,7 +202,7 @@ pub(super) fn layout(
             // for that, but we can't at the glyph run level, so the glyph runs always *do* include whitespace glyphs,
             // and as such we must also accept the full width here including trailing whitespace, otherwise text with
             // trailing whitespace will assigned a smaller width for rendering and thus the ellipsis will be placed.
-            match line_limit_cut {
+            let width = match line_limit_cut {
                 // In the paragraph where the line limit lands, only the kept lines count towards
                 // the width; `full_width()` would also span the dropped lines below the cut. Per
                 // line, mirror parley's `full_width` formula (Slint doesn't use indentation).
@@ -206,7 +216,8 @@ pub(super) fn layout(
                     })
                     .fold(PhysicalLength::zero(), PhysicalLength::max),
                 _ => PhysicalLength::new(p.layout.full_width()),
-            }
+            };
+            p.x(quote_step) + width
         })
         .fold(PhysicalLength::zero(), PhysicalLength::max);
     // With an active line limit, the height only extends to the bottom of the last kept line, so
@@ -238,6 +249,58 @@ pub(super) fn layout(
         line_limit_cut,
         line_breaking_inputs: inputs,
         broke_lines: true,
+        quote_step,
+    }
+}
+
+/// The size of `paragraphs` without a maximum width or line limit, as [`layout`] measures it.
+/// Returns whether the lines of any paragraph had to be broken again.
+pub(super) fn unconstrained_size(
+    paragraphs: &mut [TextParagraph],
+    quote_step: PhysicalLength,
+) -> (PhysicalSize, bool) {
+    let mut size = PhysicalSize::zero();
+    let mut broke_lines = false;
+    for paragraph in paragraphs {
+        let (paragraph_size, broke) = paragraph.unconstrained_size();
+        size.width = size.width.max(paragraph.x(quote_step).get() + paragraph_size.width);
+        size.height += paragraph_size.height;
+        broke_lines |= broke;
+    }
+    (size, broke_lines)
+}
+
+impl TextParagraph {
+    /// Breaks and aligns the lines, unless they already are for these inputs.
+    /// With no `alignment`, lines broken for any alignment serve.
+    fn break_lines(
+        &mut self,
+        max_width: Option<PhysicalLength>,
+        alignment: Option<parley::Alignment>,
+    ) {
+        if self.broken_for.is_some_and(|(width, broken_alignment)| {
+            width == max_width && alignment.is_none_or(|alignment| alignment == broken_alignment)
+        }) {
+            return;
+        }
+        let alignment = alignment.unwrap_or(parley::Alignment::Left);
+        self.layout.set_alignment(alignment, parley::AlignmentOptions::default());
+        self.layout.break_all_lines(max_width.map(|width| width.get()));
+        if max_width.is_none() {
+            self.unconstrained_size =
+                Some(PhysicalSize::new(self.layout.full_width(), self.layout.height()));
+        }
+        self.broken_for = Some((max_width, alignment));
+    }
+
+    /// The size of the lines when broken without a maximum width, and whether they had to be
+    /// broken again.
+    fn unconstrained_size(&mut self) -> (PhysicalSize, bool) {
+        let broke = self.unconstrained_size.is_none();
+        if broke {
+            self.break_lines(None, None);
+        }
+        (self.unconstrained_size.unwrap_or_default(), broke)
     }
 }
 
@@ -302,6 +365,8 @@ pub(super) struct Layout {
     /// Whether this layout ran the full breaking pass rather than reusing a [`RetainedLineBreaking`].
     /// Read by the `layout_miss_count` test counter.
     pub(super) broke_lines: bool,
+    /// The x offset of one block quote level. See [`TextParagraph::x`].
+    pub(super) quote_step: PhysicalLength,
 }
 
 impl Layout {
@@ -495,7 +560,7 @@ impl Layout {
         };
         let cursor = parley::editing::Cursor::from_point(
             &paragraph.layout,
-            pos.x,
+            pos.x - paragraph.x(self.quote_step).get(),
             (pos.y_length() - self.y_offset - paragraph.y).get(),
         );
         (paragraph.range.start + cursor.index(), cursor.affinity().into())
@@ -521,7 +586,7 @@ impl Layout {
 
         PhysicalRect::new(
             PhysicalPoint::from_lengths(
-                PhysicalLength::new(rect.x0 as _),
+                PhysicalLength::new(rect.x0 as _) + paragraph.x(self.quote_step),
                 PhysicalLength::new(rect.y0 as _) + self.y_offset + paragraph.y,
             ),
             PhysicalSize::new(rect.width() as _, rect.height() as _),
@@ -539,10 +604,11 @@ impl Layout {
         // When set, place an ellipsis even if the line fits the width. Used when lines below were
         // dropped for the height, so the last visible line signals the vertical truncation.
         force_elision: bool,
+        paragraph_x: PhysicalLength,
     ) -> Option<LineElision> {
         let info = self.elision_info.as_ref()?;
         let ellipsis_advance = info.ellipsis_glyph.advance;
-        let max_width = info.max_physical_width.get();
+        let max_width = (info.max_physical_width - paragraph_x).get();
 
         // parley hangs the trailing whitespace past the line's end edge, which is the left one for
         // right-to-left text. Trailing spaces (e.g. left at a word-wrap break) neither overflow

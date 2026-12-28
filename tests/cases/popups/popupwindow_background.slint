@@ -1,0 +1,61 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// A PopupWindow accepts a background, and without one it stays transparent
+// instead of getting the style's window background.
+
+export global PopupGlobal {
+    in-out property <bool> red-seen;
+    in-out property <bool> default-seen;
+}
+
+component InheritedPopup inherits PopupWindow {
+    init => {
+        PopupGlobal.default-seen = self.background == transparent;
+    }
+}
+
+export component TestCase {
+    width: 300px;
+    height: 300px;
+
+    red-popup := PopupWindow {
+        background: red;
+        init => {
+            PopupGlobal.red-seen = self.background == red;
+        }
+    }
+
+    inherited-popup := InheritedPopup { }
+
+    public function show-popups() {
+        red-popup.show();
+        inherited-popup.show();
+    }
+
+    out property <bool> backgrounds-ok: PopupGlobal.red-seen && PopupGlobal.default-seen;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(!instance.get_backgrounds_ok());
+instance.invoke_show_popups();
+assert!(instance.get_backgrounds_ok());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(!instance.get_backgrounds_ok());
+instance.invoke_show_popups();
+assert(instance.get_backgrounds_ok());
+```
+
+```js
+let instance = new slint.TestCase({});
+assert(!instance.backgrounds_ok);
+instance.show_popups();
+assert(instance.backgrounds_ok);
+```
+*/

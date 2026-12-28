@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore xffff unclipped subchildren subsubtree
 
@@ -248,24 +248,13 @@ pub fn unregister_item_tree<Base>(
         window_adapter: &WindowAdapterRc,
     ) {
         items_to_deinit.for_each(|item| item.as_ref().deinit(window_adapter));
-        window_adapter.renderer().free_graphics_resources(item_tree, items_to_free).expect(
-            "Fatal error encountered when freeing graphics resources while destroying Slint component",
-        );
+        window_adapter.renderer().free_graphics_resources(item_tree, items_to_free);
 
         if let Some(w) = window_adapter.internal(crate::InternalToken) {
             w.unregister_item_tree(item_tree, items_to_unregister);
         }
 
-        // Close popups that were part of a component that just got deleted
-        let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
-        let to_close_popups = window_inner
-            .active_popups()
-            .iter()
-            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
-            .collect::<Vec<_>>();
-        for popup_id in to_close_popups {
-            window_inner.close_popup(popup_id);
-        }
+        crate::window::WindowInner::from_pub(window_adapter.window()).close_orphaned_children();
     }
 
     let items = || item_array.iter().map(|item| item.apply_pin(base));
@@ -293,7 +282,7 @@ fn find_sibling_outside_repeater(
             current_sibling,
             &item_tree,
             subtree_child,
-            &core::convert::identity,
+            None,
         ) {
             return Some(node);
         }
@@ -306,20 +295,29 @@ fn step_into_node(
     node_index: u32,
     item_tree: &crate::item_tree::ItemTreeNodeArray,
     subtree_child: &dyn Fn(usize, usize) -> usize,
-    wrap_around: &dyn Fn(ItemRc) -> ItemRc,
+    focus_step_in: Option<&dyn Fn(ItemRc) -> ItemRc>,
 ) -> Option<ItemRc> {
     match item_tree.get(node_index).expect("Invalid index passed to item tree") {
         crate::item_tree::ItemTreeNode::Item { .. } => {
             Some(ItemRc::new(component.clone(), node_index))
         }
-        crate::item_tree::ItemTreeNode::DynamicTree { index, .. } => {
+        crate::item_tree::ItemTreeNode::DynamicTree { index, parent_index } => {
+            // A ComponentContainer embeds its component as a dynamic child. Treat it as
+            // empty during Tab traversal so neither direction enters the embedded tree.
+            if focus_step_in.is_some()
+                && ItemRef::downcast_pin::<crate::items::ComponentContainer>(
+                    comp_ref_pin.as_ref().get_item_ref(*parent_index),
+                )
+                .is_some_and(|container| container.skip_tab_navigation())
+            {
+                return None;
+            }
             let range = comp_ref_pin.as_ref().get_subtree_range(*index);
             let component_index = subtree_child(range.start, range.end);
             let mut child_instance = Default::default();
             comp_ref_pin.as_ref().get_subtree(*index, component_index, &mut child_instance);
-            child_instance
-                .upgrade()
-                .map(|child_instance| wrap_around(ItemRc::new_root(child_instance)))
+            let root = ItemRc::new_root(child_instance.upgrade()?);
+            Some(focus_step_in.unwrap_or(&core::convert::identity)(root))
         }
     }
 }
@@ -732,16 +730,16 @@ impl ItemRc {
     }
 
     /// Similar to `map_to_window` but considers also the popup location if the popup
-    /// is not a dedicated window but of type ChildWindow
+    /// is not a dedicated window but embedded in its parent window
     /// Use this function if you wanna have the real absolute position
     pub fn map_to_native_window(&self, p: LogicalPoint) -> LogicalPoint {
         let mut pos = self.map_to_item_tree_impl(p, |_| false);
-        // If the component is in a popup of type ChildWindow we have to consider the location of that as well
+        // If the component is in an embedded popup we have to consider the location of that as well
         if let Some(window_adapter) = self.window_adapter() {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
-            let active_popups = window_inner.active_popups();
-            for popup in active_popups.iter() {
-                if let crate::window::PopupWindowLocation::ChildWindow(location) = &popup.location {
+            let sub_windows = window_inner.sub_windows();
+            for popup in sub_windows.iter() {
+                if let Some(location) = popup.embedded_position() {
                     let popup_item = ItemRc::new_root(popup.component.clone());
 
                     // Check if component is in a popup
@@ -797,8 +795,7 @@ impl ItemRc {
     /// Returns an absolute position of `p` in the `ancestor`'s coordinate system
     /// (does not add this item's x and y)
     /// Don't rely on any specific behavior if `self` isn't a descendant of `ancestor`.
-    #[cfg(test)]
-    fn map_to_ancestor(&self, p: LogicalPoint, ancestor: &Self) -> LogicalPoint {
+    pub(crate) fn map_to_ancestor(&self, p: LogicalPoint, ancestor: &Self) -> LogicalPoint {
         self.map_to_item_tree_impl(p, |parent| parent == ancestor)
     }
 
@@ -832,6 +829,7 @@ impl ItemRc {
         child_access: &dyn Fn(&crate::item_tree::ItemTreeNodeArray, u32) -> Option<u32>,
         child_step: &dyn Fn(&crate::item_tree::ItemTreeNodeArray, u32) -> Option<u32>,
         subtree_child: &dyn Fn(usize, usize) -> usize,
+        focus_step_in: Option<&dyn Fn(ItemRc) -> ItemRc>,
     ) -> Option<Self> {
         let comp_ref_pin = vtable::VRc::borrow_pin(&self.item_tree);
         let item_tree = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
@@ -844,7 +842,7 @@ impl ItemRc {
                 current_child_index,
                 &item_tree,
                 subtree_child,
-                &core::convert::identity,
+                focus_step_in,
             ) {
                 return Some(item);
             }
@@ -858,15 +856,21 @@ impl ItemRc {
             &|item_tree, index| item_tree.first_child(index),
             &|item_tree, index| item_tree.next_sibling(index),
             &|start, _| start,
+            None,
         )
     }
 
     /// The last child Item of this Item
     pub fn last_child(&self) -> Option<Self> {
+        self.last_child_impl(None)
+    }
+
+    fn last_child_impl(&self, focus_step_in: Option<&dyn Fn(ItemRc) -> ItemRc>) -> Option<Self> {
         self.find_child(
             &|item_tree, index| item_tree.last_child(index),
             &|item_tree, index| item_tree.previous_sibling(index),
             &|_, end| end.wrapping_sub(1),
+            focus_step_in,
         )
     }
 
@@ -970,12 +974,12 @@ impl ItemRc {
                     next,
                     &item_tree,
                     subtree_child,
-                    step_in,
+                    Some(step_in),
                 ) {
                     return item;
                 }
                 to_focus = next;
-                // Loop: We stepped into an empty repeater!
+                // Continue past an empty repeater or a skipped component.
             } else {
                 // Step out of this component:
                 let mut root = ItemRc::new_root(component);
@@ -1010,7 +1014,7 @@ impl ItemRc {
                             next,
                             &item_tree,
                             subtree_child,
-                            step_in,
+                            Some(step_in),
                         ) {
                             // Step into a dynamic node
                             return item;
@@ -1047,15 +1051,11 @@ impl ItemRc {
             },
             &|root| root.previous_sibling(),
             &|_, end| end.wrapping_sub(1),
-            &|root| {
-                let mut current = root;
-                loop {
-                    if let Some(next) = current.last_child() {
-                        current = next;
-                    } else {
-                        return current;
-                    }
+            &|mut current| {
+                while let Some(next) = current.last_child_impl(Some(&core::convert::identity)) {
+                    current = next;
                 }
+                current
             },
             &|item_tree, index| item_tree.parent(index),
         )
@@ -1157,14 +1157,21 @@ impl ItemRc {
         })
     }
 
-    /// Returns the inverse of the children transform.
+    /// Maps `point` from the coordinates of this item's parent to those of its children,
+    /// the inverse of `step_transform`.
     ///
-    /// None if children_transform is None or in the case of
-    /// non-invertible transforms (which should be extremely rare).
-    pub fn inverse_children_transform(&self) -> Option<ItemTransform> {
-        self.children_transform()
-            // Should practically always be possible.
-            .and_then(|child_transform| child_transform.inverse())
+    /// Returns `None` if the children transform can't be inverted, such as with `transform-scale: 0`.
+    pub fn map_to_children(
+        &self,
+        point: LogicalPoint,
+        supports_transformations: bool,
+    ) -> Option<LogicalPoint> {
+        let point = point - self.geometry().origin.to_vector();
+        if supports_transformations && let Some(transform) = self.children_transform() {
+            Some(transform.inverse()?.transform_point(point.cast()).cast())
+        } else {
+            Some(point)
+        }
     }
 
     /// Scrolls every `Flickable` ancestor up to the nearest popup by the smallest amount that brings `self` into view.
@@ -1525,8 +1532,8 @@ fn visit_child_at_index(
 ) -> VisitChildrenResult {
     match &item_tree_array[idx as usize] {
         ItemTreeNode::Item { .. } => {
-            let item = crate::items::ItemRc::new(item_tree.clone(), idx);
-            visitor.visit_item(item_tree, idx, item.borrow())
+            let item_tree_ref = VRc::borrow_pin(item_tree);
+            visitor.visit_item(item_tree, idx, item_tree_ref.as_ref().get_item_ref(idx))
         }
         ItemTreeNode::DynamicTree { index, .. } => {
             if let Some(sub_idx) =
@@ -1538,6 +1545,15 @@ fn visit_child_at_index(
             }
         }
     }
+}
+
+/// Returns true if the node at `index` is an item without children.
+///
+/// `index` is the one passed to `visit_children_item`, so -1 is never a leaf.
+pub fn is_leaf_item(item_tree_array: &[ItemTreeNode], index: isize) -> bool {
+    usize::try_from(index).is_ok_and(|index| {
+        matches!(item_tree_array[index], ItemTreeNode::Item { children_count: 0, .. })
+    })
 }
 
 /// Visit the children within an array of ItemTreeNode
@@ -1810,6 +1826,7 @@ mod tests {
     use crate::items::{Clip, Transform, WindowItem};
     use crate::lengths::LogicalLength;
     use crate::lengths::LogicalSize;
+    use core::assert_matches;
     use euclid::Point2D;
     use std::{boxed::Box, rc::Rc, vec};
 
@@ -1821,6 +1838,7 @@ mod tests {
     #[derive(Default)]
     struct Renderer {
         supports_transformations: bool,
+        resized_to: std::cell::Cell<Option<crate::api::PhysicalSize>>,
     }
 
     struct WindowAdapter {
@@ -1836,7 +1854,7 @@ mod tests {
         fn new_with_transformations(supports_transformations: bool) -> Rc<Self> {
             Rc::<Self>::new_cyclic(|w| Self {
                 window: Window::new(w.clone()),
-                renderer: Renderer { supports_transformations },
+                renderer: Renderer { supports_transformations, ..Default::default() },
             })
         }
     }
@@ -2227,7 +2245,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: Rc::downgrade(&WindowAdapter::new()) as _,
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
         vtable::VRc::into_dyn(component)
     }
@@ -2304,7 +2322,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: weak_adapter.clone(),
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
 
         component.as_pin_ref().subtrees.replace(vec![vec![VRc::new(TestItemTree {
@@ -2448,7 +2466,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: weak_adapter.clone(),
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
 
         let sub_component1 = VRc::new(TestItemTree {
@@ -2470,7 +2488,7 @@ mod tests {
             subtree_index: usize::MAX,
 
             window_adapter: weak_adapter.clone(),
-            window_item: None,
+            window_item: Some(WindowItem::default()),
         });
         let sub_component2 = VRc::new(TestItemTree {
             parent_component: Some(VRc::downgrade(&VRc::into_dyn(sub_component1.clone()))),
@@ -3203,11 +3221,11 @@ mod tests {
         let first_child = root.first_child().unwrap();
         let first_child_of_first_child = first_child.first_child().unwrap();
 
-        // Check that we have a ChildWindow popup
-        let active_popups = window_adapter.window.0.active_popups();
-        assert_eq!(active_popups.len(), 1);
-        let popup = active_popups.first().unwrap();
-        assert!(matches!(popup.location, crate::window::PopupWindowLocation::ChildWindow { .. }));
+        // Check that we have an embedded popup
+        let sub_windows = window_adapter.window.0.sub_windows();
+        assert_eq!(sub_windows.len(), 1);
+        let popup = sub_windows.first().unwrap();
+        assert!(popup.embedded_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3257,7 +3275,7 @@ mod tests {
         assert_eq!(overlay_window.as_pin_ref().width().0, resized.width);
         assert_eq!(overlay_window.as_pin_ref().height().0, resized.height);
 
-        assert_eq!(window_adapter.window.0.active_popups().len(), 1);
+        assert_eq!(window_adapter.window.0.sub_windows().len(), 1);
         let rendered_components = || {
             window_adapter
                 .window
@@ -3275,7 +3293,7 @@ mod tests {
         }
 
         window_adapter.window.0.close_top_popup();
-        assert!(window_adapter.window.0.active_popups().is_empty());
+        assert!(window_adapter.window.0.sub_windows().is_empty());
         let components_without_popup = rendered_components();
         assert_eq!(components_without_popup.len(), 2);
         assert!(VRc::ptr_eq(&components_without_popup[1], &overlay));
@@ -3308,11 +3326,11 @@ mod tests {
         let first_child = root.first_child().unwrap();
         let first_child_of_first_child = first_child.first_child().unwrap();
 
-        // Check that we have a ChildWindow popup
-        let active_popups = window_adapter.window.0.active_popups();
-        assert_eq!(active_popups.len(), 1);
-        let popup = active_popups.first().unwrap();
-        assert!(matches!(popup.location, crate::window::PopupWindowLocation::ChildWindow { .. }));
+        // Check that we have an embedded popup
+        let sub_windows = window_adapter.window.0.sub_windows();
+        assert_eq!(sub_windows.len(), 1);
+        let popup = sub_windows.first().unwrap();
+        assert!(popup.embedded_position().is_some());
 
         // The popup is not a real window and therefore it does not have it's own coordinate system
         // So map_to_window is really absolute to the window not to the popup window
@@ -3324,11 +3342,11 @@ mod tests {
     }
 
     #[test]
-    fn test_showing_and_closing_popups_bumps_popups_generation() {
+    fn test_showing_and_closing_popups_bumps_sub_windows_generation() {
         let (window_adapter, item_tree) = create_subsubtree_items(None);
         let window = &window_adapter.window.0;
         let tracker = Box::pin(crate::properties::PropertyTracker::<false>::default());
-        let observe = || tracker.as_ref().evaluate(|| window.popups_generation());
+        let observe = || tracker.as_ref().evaluate(|| window.sub_windows_generation());
         let show = || {
             window.show_popup(
                 &item_tree,
@@ -3448,21 +3466,21 @@ mod tests {
             alloc::boxed::Box::new(|_| {}),
         );
 
-        // Check that we have a ChildWindow popup, otherwise the popup has its own coordinate system
-        let active_popups = window_adapter.window.0.active_popups();
-        assert_eq!(active_popups.len(), 1);
-        let popup = active_popups.first().unwrap();
-        assert!(matches!(popup.location, crate::window::PopupWindowLocation::ChildWindow { .. }));
+        // Check that we have an embedded popup, otherwise the popup has its own coordinate system
+        let sub_windows = window_adapter.window.0.sub_windows();
+        assert_eq!(sub_windows.len(), 1);
+        let popup = sub_windows.first().unwrap();
+        assert!(popup.embedded_position().is_some());
 
         let root = ItemRc::new_root(popup_component);
         let first_child = root.first_child().unwrap();
         // Check if the first item is a dynamic tree!
         let comp_ref_pin = vtable::VRc::borrow_pin(&root.item_tree);
         let item_tree_array = crate::item_tree::ItemTreeNodeArray::new(&comp_ref_pin);
-        assert!(matches!(
+        assert_matches!(
             item_tree_array.get(1).expect("Must be one element"),
             ItemTreeNode::DynamicTree { .. }
-        ));
+        );
         // Because of the dynamic tree, the item tree is not the same as for the root
         let first_child_of_first_child = first_child.first_child().expect("We have one child");
 
@@ -3479,6 +3497,21 @@ mod tests {
             POPUP_LOCATION.y + GEOMETRY_POSITION_Y + GEOMETRY_POSITION_Y + GEOMETRY_POSITION_Y
                 - 82.
         );
+    }
+
+    #[test]
+    fn resize_with_fractional_scale_factor() {
+        let window_adapter = WindowAdapter::new();
+        let window = &window_adapter.window;
+        // Xft.dpi 136 on X11
+        let scale_factor = 136. / 96.;
+        window.dispatch_event(crate::platform::WindowEvent::ScaleFactorChanged { scale_factor });
+        // Truncating 2001 / scale_factor * scale_factor gives 2000.
+        let physical_size = crate::api::PhysicalSize::new(2001, 1544);
+        window.dispatch_event(crate::platform::WindowEvent::Resized {
+            size: physical_size.to_logical(scale_factor),
+        });
+        assert_eq!(window_adapter.renderer.resized_to.get(), Some(physical_size));
     }
 
     impl crate::renderer::RendererSealed for Renderer {
@@ -3502,8 +3535,7 @@ mod tests {
             &self,
             _component: ItemTreeRef,
             _items: &mut dyn Iterator<Item = Pin<crate::items::ItemRef<'_>>>,
-        ) -> Result<(), crate::platform::PlatformError> {
-            Ok(())
+        ) {
         }
 
         fn mark_dirty_region(&self, _region: crate::partial_renderer::DirtyRegion) {
@@ -3528,7 +3560,8 @@ mod tests {
             unimplemented!("Not required in this test");
         }
 
-        fn resize(&self, _size: crate::api::PhysicalSize) -> Result<(), crate::api::PlatformError> {
+        fn resize(&self, size: crate::api::PhysicalSize) -> Result<(), crate::api::PlatformError> {
+            self.resized_to.set(Some(size));
             Ok(())
         }
 

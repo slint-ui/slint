@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Shared helpers for assembling the slint-ui and slint-compiler npm packages, used by the
 // publish workflow (as a CLI, e.g. `node packaging.mts pack-binary …`) and by
@@ -104,8 +104,9 @@ export async function packBinary(opts: {
     const { config, target, binary, dest } = opts;
     const npmDir = `npm-${binary}`;
     await run(
-        "npx",
+        "pnpm",
         [
+            "exec",
             "napi",
             "create-npm-dirs",
             "--npm-dir",

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 // @ts-check
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
-import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import { slintStarlightFaviconHead } from "@slint/common-files/src/utils/starlight-favicon-head";
@@ -71,7 +70,6 @@ export default defineSlintDocsConfig({
         ],
     },
     integrations: [
-        sitemap(),
         starlight({
             title: "Slint Docs",
             logo: {
@@ -197,6 +195,10 @@ export default defineSlintDocsConfig({
                                             {
                                                 label: "Structs and Enums",
                                                 slug: "guide/language/coding/structs-and-enums",
+                                            },
+                                            {
+                                                label: "Mocking Data",
+                                                slug: "guide/language/coding/mocking",
                                             },
                                         ],
                                     },

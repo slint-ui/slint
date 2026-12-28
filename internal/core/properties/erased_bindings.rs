@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Install property bindings and callback handlers on a component without
 //! monomorphizing the machinery per component type.
@@ -43,7 +43,6 @@ fn set_property_binding_impl<T: Clone + Default + 'static, VT: VTableMetaDropInP
 }
 
 /// Like [`set_property_binding_erased`], for an animated binding.
-/// The component must outlive the binding.
 #[inline]
 pub fn set_animated_property_binding_erased<
     T: Clone + super::InterpolatedPropertyValue + 'static,
@@ -80,12 +79,8 @@ fn set_animated_property_binding_impl<
     >,
 ) {
     property.set_animated_binding(
-        move || binding.upgrade_and_call(&()).expect("binding evaluated on dropped component"),
-        move || {
-            compute_animation_details
-                .upgrade_and_call(&())
-                .expect("binding evaluated on dropped component")
-        },
+        move || binding.upgrade_and_call(&()).unwrap_or_default(),
+        move || compute_animation_details.upgrade_and_call(&()).unwrap_or_default(),
     )
 }
 

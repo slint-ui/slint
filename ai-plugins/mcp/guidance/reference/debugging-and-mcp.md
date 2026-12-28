@@ -70,6 +70,8 @@ The MCP checker supports PNG, JPEG, SVG, and SVGZ images.
 Other raster formats need conversion before checking.
 Pass exactly one of `path` or `source`, with optional `style`.
 Saved files also support `projectRoot`.
+Set `colorScheme` to `light` or `dark` to set `Palette.color-scheme`, such as when asked for the dark mode version.
+Only what reads `Palette.color-scheme` changes.
 Use the returned PNG for the initial visual review and any screenshot shared in chat.
 
 ### Live Preview
@@ -82,6 +84,10 @@ Call `publish_preview` with only that ID.
 Preparations expire after 15 minutes, are bounded to 16 entries, and are consumed when published.
 A missing or expired preparation needs another check.
 The card uses the original source or file path, including when restored.
+Every card has Light and Dark buttons in its toolbar, which set `Palette.color-scheme` for the previewed UI.
+Make light and dark colors follow `Palette.color-scheme`, and the toolbar switches them.
+Don't add a light/dark switch to the UI just to show both schemes, and don't publish a second card for the other scheme.
+Build a switch only when the design itself includes one, such as an appearance setting.
 File previews reload their source, imports, fonts, and images from disk.
 Its hosted browser renderer can differ visually from the checker and supports additional image formats.
 Call `get_preview_screenshot` only for changes after interaction, browser rendering problems, or an explicit screenshot request.

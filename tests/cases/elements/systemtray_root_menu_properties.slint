@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // The root Menu of a SystemTrayIcon isn't part of the menu tree, but its properties stay accessible
 
@@ -57,5 +57,7 @@ handle->set_shared("changed");
 assert_eq(instance.get_label(), "changed");
 slint_testing::mock_elapsed_time(1);
 assert_eq(instance.get_changes(), 1);
+// Element search compiles for a root without 'window()'.
+slint::testing::ElementHandle::visit_elements(handle, [](const auto &) { });
 ```
 */

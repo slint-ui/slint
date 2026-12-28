@@ -1,8 +1,9 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 {
     "edition": "1.20",
     "main": "ui/main.slint",
-    "experimental-features": ["component-container"]
+    "experimental-features": ["component-container"],
+    "fonts": ["ui/assets/Inter-VariableFont.ttf", "ui/assets/SourceCodePro-Medium.ttf"]
 }

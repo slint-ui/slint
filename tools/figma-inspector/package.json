@@ -13,7 +13,9 @@
     "test:bundle": "node tests/bundle-contract.mjs && node tests/sandbox-harness.mjs",
     "zip": "pnpm build && node scripts/package-plugin.mjs",
     "test:package": "node tests/package-contract.mjs",
-    "dev": "pnpm build:dev && concurrently --kill-others \"vite build --config vite.config.code.ts --mode development --watch\" \"vite build --mode development --watch\"",
+    "dev": "pnpm build:dev && pnpm run \"/^watch:/\"",
+    "watch:code": "vite build --config vite.config.code.ts --mode development --watch",
+    "watch:ui": "vite build --mode development --watch",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:browser": "vitest run --project browser --project raster-1.25 --project raster-2",
@@ -31,18 +33,17 @@
   "devDependencies": {
     "@biomejs/biome": "catalog:",
     "@figma/plugin-typings": "1.143.0",
-    "@noble/hashes": "2.4.0",
-    "@shikijs/types": "4.6.0",
+    "@noble/hashes": "2.5.1",
+    "@shikijs/types": "4.8.2",
     "@types/node": "catalog:",
     "@vitest/browser-playwright": "catalog:",
     "jszip": "3.10.2",
     "playwright": "catalog:",
-    "shiki": "4.6.0",
+    "shiki": "4.8.2",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
     "cspell": "catalog:",
-    "vite-plugin-singlefile": "2.3.4",
-    "concurrently": "10.0.7"
+    "vite-plugin-singlefile": "2.3.4"
   }
 }

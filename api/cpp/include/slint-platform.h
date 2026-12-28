@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore visualid
 #pragma once
@@ -858,6 +858,28 @@ public:
             return PhysicalRegion {
                 cbindgen_private::slint_recorded_raster_commands_rasterize_rgb565(
                         inner, reinterpret_cast<uint16_t *>(buffer.data()), buffer.size())
+            };
+        }
+
+        /// Rasterizes the frame into \a buffer, like SoftwareRenderer::render() renders into a
+        /// TargetPixelBuffer.
+        PhysicalRegion rasterize_into_buffer(TargetPixelBuffer<Rgb8Pixel> *buffer) const
+        {
+            auto wrapper = buffer->wrap();
+            return PhysicalRegion {
+                cbindgen_private::slint_recorded_raster_commands_rasterize_accel_rgb8(inner,
+                                                                                      &wrapper)
+            };
+        }
+
+        /// Rasterizes the frame into \a buffer, like SoftwareRenderer::render() renders into a
+        /// TargetPixelBuffer.
+        PhysicalRegion rasterize_into_buffer(TargetPixelBuffer<Rgb565Pixel> *buffer) const
+        {
+            auto wrapper = buffer->wrap();
+            return PhysicalRegion {
+                cbindgen_private::slint_recorded_raster_commands_rasterize_accel_rgb565(inner,
+                                                                                        &wrapper)
             };
         }
 

@@ -1,10 +1,16 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum BreakOpportunity {
     Allowed,
     Mandatory,
+}
+
+/// Returns true for the characters that UAX #14 requires a line break after:
+/// the line breaking classes BK, CR, LF, and NL.
+pub(crate) fn is_line_break(c: char) -> bool {
+    matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
 #[derive(Clone)]

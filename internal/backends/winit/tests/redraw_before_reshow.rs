@@ -1,5 +1,5 @@
 // Copyright © 2026 Koichiro Ohba
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore Koichiro Ohba
 
@@ -28,7 +28,7 @@ async fn wait_until(transition: &str, mut condition: impl FnMut() -> bool) {
 fn main() {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use slint::ComponentHandle;
-    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_031::WinitWindowAccessor;
     use std::cell::Cell;
     use std::rc::Rc;
 

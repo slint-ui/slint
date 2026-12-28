@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore fileloader notacolor
 import { test, expect, vi } from "vitest";
@@ -470,6 +470,7 @@ test("language builtin structs: factory defaults", () => {
     expect(evt.button).toStrictEqual("other");
     expect(evt.kind).toStrictEqual("cancel");
     expect(evt.touch_finger_id).toStrictEqual(0);
+    expect(evt.is_activation_click).toStrictEqual(false);
     expect(evt.modifiers).toStrictEqual(language.KeyboardModifiers());
 });
 

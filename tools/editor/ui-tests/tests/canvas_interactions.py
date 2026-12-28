@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 import sys
@@ -314,7 +314,7 @@ def live_modifier_resize(
             )
         )
         if press_shift_during_drag:
-            assert after_modifier[2] == after_modifier[3]
+            assert abs(after_modifier[2] * 2 - after_modifier[3] * 3) < 0.01
         else:
             assert after_modifier[2] != after_modifier[3]
         snapshot.assert_unchanged_now()
@@ -331,14 +331,14 @@ def manual_radius_drag(
     dy: float,
     snapshot: SourceSnapshot,
     *,
-    shift: bool = False,
+    modifier: str | None = None,
     check_preview: Callable[[], None] | None = None,
 ) -> None:
     start = center(handle)
     target = slint_testing.LogicalPosition(x=start.x + dx, y=start.y + dy)
     button = slint_testing.PointerEventButton.Left
-    if shift:
-        window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
+    if modifier:
+        window.dispatch_event(slint_testing.KeyPressedEvent(text=modifier))
     window.dispatch_event(slint_testing.PointerPressEvent(start, button))
     tooltip = element(window, "Radius value", role=slint_testing.AccessibleRole.Text)
     initial_value = float(tooltip.accessible_value)
@@ -348,8 +348,8 @@ def manual_radius_drag(
         check_preview()
     snapshot.assert_unchanged_now()
     window.dispatch_event(slint_testing.PointerReleaseEvent(target, button))
-    if shift:
-        window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
+    if modifier:
+        window.dispatch_event(slint_testing.KeyReleasedEvent(text=modifier))
 
 
 def radius_handle(window: slint_testing.Window, corner: str) -> slint_testing.Element:

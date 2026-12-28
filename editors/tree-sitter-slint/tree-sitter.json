@@ -16,7 +16,7 @@
   ],
   "metadata": {
     "version": "1.16.0",
-    "license": "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0",
+    "license": "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0",
     "description": "Parser for the Slint language used by the Slint UI Toolkit.",
     "authors": [
       {

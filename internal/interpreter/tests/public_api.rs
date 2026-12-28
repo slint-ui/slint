@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Interpreter behavior driven from host code through the public API:
 //! callbacks, functions, external models, input dispatch and element
@@ -88,52 +88,6 @@ fn external_model() {
     assert_eq!(instance.get_property("n").unwrap(), Value::Number(3.));
     model.set_row_data(0, Value::Number(42.));
     assert_eq!(instance.get_property("first").unwrap(), Value::Number(42.));
-}
-
-/// Assigning a model property to another shares the underlying model.
-#[test]
-fn share_model_via_assignment() {
-    let instance = compile(
-        r#"
-            export component TestCase {
-                in-out property <[int]> foo: [1, 2, 3];
-                in-out property <[int]> bar: [10, 20, 30];
-                out property <int> first: foo[0];
-                public function share() { foo = bar; }
-                public function poke(v: int) { bar[0] = v; }
-            }
-        "#,
-        "TestCase",
-    );
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(1.));
-    instance.invoke("share", &[]).unwrap();
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(10.));
-    instance.invoke("poke", &[Value::Number(42.)]).unwrap();
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(42.));
-}
-
-/// Out-of-bounds and fractional model index writes are silent.
-#[test]
-fn model_index_write_edge_cases() {
-    let instance = compile(
-        r#"
-            export component TestCase {
-                in-out property <[int]> xs: [1, 2, 3];
-                out property <int> first: xs[0];
-                public function set-frac() { xs[0.999] = 8; }
-                public function set-negative() { xs[-1] = 99; }
-                public function set-large() { xs[10] = 99; }
-            }
-        "#,
-        "TestCase",
-    );
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(1.));
-    instance.invoke("set-frac", &[]).unwrap();
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(8.));
-    instance.invoke("set-negative", &[]).unwrap();
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(8.));
-    instance.invoke("set-large", &[]).unwrap();
-    assert_eq!(instance.get_property("first").unwrap(), Value::Number(8.));
 }
 
 /// A click dispatched through the testing backend reaches a TouchArea.
@@ -373,4 +327,20 @@ fn every_item_has_element_infos() {
     let icons =
         i_slint_backend_testing::ElementHandle::find_by_element_id(&instance, "TestCase::icon");
     assert_eq!(icons.count(), 1);
+}
+
+/// Dropping a parent that was never shown hides the windows shown with it as their parent.
+#[test]
+fn dropping_hidden_parent_hides_child_window() {
+    let code = "export component TestCase inherits Window { width: 100px; height: 100px; }";
+    let child = compile(code, "TestCase");
+    let parent = child.definition().create().unwrap();
+    child
+        .window()
+        .show_with_options(slint_interpreter::WindowOptions::default().with_parent(parent.window()))
+        .unwrap();
+    assert!(child.window().is_visible());
+
+    drop(parent);
+    assert!(!child.window().is_visible());
 }

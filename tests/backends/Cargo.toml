@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore linkme
 [package]
@@ -14,12 +14,15 @@ rust-version.workspace = true
 version.workspace = true
 publish = false
 
+[dependencies]
+# A normal dependency, so that build.rs receives its `links` metadata.
+i-slint-backend-qt = { workspace = true, features = ["default"] }
+
 [dev-dependencies]
 # This disables the default feature selection so that each test binary is forced to set up
 # the right backend and doesn't accidentally just use the default backend!
 slint = { workspace = true, default-features = false, features = ["std", "compat-1-2", "renderer-software"] }
 i-slint-backend-winit = { workspace = true, features = ["x11", "wayland", "renderer-software"] }
-i-slint-backend-qt = { workspace = true, features = ["default"] }
 i-slint-core = { workspace = true }
 
 # TODO: Add additional test for LinuxKMS, but that requires root permissions.
@@ -29,6 +32,15 @@ i-slint-core = { workspace = true }
 satchel = "0.3"
 linkme = "0.3"
 test_driver_lib = { path = "../driver/driverlib", features = ["fork-harness"] }
+# To read the native parent of a window.
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6.3"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
 
 [[test]]
 name = "qt"

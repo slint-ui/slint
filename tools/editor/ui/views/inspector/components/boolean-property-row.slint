@@ -1,0 +1,33 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Diagnostics } from "../../../diagnostics.slint";
+import { Properties, PropertyValue } from "../../../properties.slint";
+import { Switch } from "../../../components/index.slint";
+import { InspectorExpressionField, InspectorPropertyRow } from "../../../components/inspector/index.slint";
+import { InspectorContext } from "../context.slint";
+
+export component InspectorBooleanPropertyRow inherits InspectorPropertyRow {
+    in property <string> property-name;
+    private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
+
+    if root.editor-value.is-expression: InspectorExpressionField {
+        accessible-name: root.label;
+        property-name: root.property-name;
+    }
+
+    if !root.editor-value.is-expression: Switch {
+        private property <bool> value: root.editor-value.value-bool;
+        changed value => { self.checked = self.value; }
+        enabled: Diagnostics.preview-editable;
+        dimmed: Diagnostics.preview-status-visible;
+        accessible-label: root.label;
+        checked: root.editor-value.value-bool;
+        toggled => {
+            self.focus();
+            if !InspectorContext.commit-boolean(root.property-name, self.checked) {
+                self.checked = root.editor-value.value-bool;
+            }
+        }
+    }
+}

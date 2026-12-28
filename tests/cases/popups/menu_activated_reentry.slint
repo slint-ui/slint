@@ -1,0 +1,79 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Qt sends a leave event when a popup window opens under the pointer, which can happen while a menu item's activated callback runs.
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+    callback entry-activated();
+    in-out property <int> count;
+
+    MenuBar {
+        Menu {
+            title: "Bar";
+            MenuItem {
+                title: "BarToggle";
+                checkable: true;
+                activated => {
+                    root.count += 1;
+                    root.entry-activated();
+                }
+            }
+        }
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Toggle";
+                checkable: true;
+                activated => {
+                    root.count += 10;
+                    root.entry-activated();
+                }
+            }
+        }
+    }
+
+    out property <bool> test: true;
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+let weak = instance.as_weak();
+instance.on_entry_activated(move || {
+    weak.upgrade().unwrap().window().dispatch_event(WindowEvent::PointerExited);
+});
+let find = |label| slint_testing::ElementHandle::find_by_accessible_label(&instance, label).next();
+
+find("Bar").unwrap().mock_single_click(PointerEventButton::Left);
+find("BarToggle").unwrap().mock_single_click(PointerEventButton::Left);
+assert_eq!(instance.get_count(), 1);
+assert!(find("BarToggle").is_none());
+
+find("Bar").unwrap().mock_single_click(PointerEventButton::Left);
+find("BarToggle").unwrap().mock_single_click(PointerEventButton::Left);
+assert_eq!(instance.get_count(), 2);
+assert!(find("BarToggle").is_none());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+instance.on_entry_activated([&] { instance.window().dispatch_pointer_exit_event(); });
+
+for (int round = 1; round <= 2; ++round) {
+    instance.window().dispatch_pointer_press_event(slint::LogicalPosition({150.0, 150.0}), slint::PointerEventButton::Right);
+    instance.window().dispatch_pointer_release_event(slint::LogicalPosition({150.0, 150.0}), slint::PointerEventButton::Right);
+    assert_eq(slint_testing::active_popup_count(&instance), 1);
+    instance.window().dispatch_pointer_press_event(slint::LogicalPosition({160.0, 160.0}), slint::PointerEventButton::Left);
+    instance.window().dispatch_pointer_release_event(slint::LogicalPosition({160.0, 160.0}), slint::PointerEventButton::Left);
+    assert_eq(instance.get_count(), round * 10);
+    assert_eq(slint_testing::active_popup_count(&instance), 0);
+}
+```
+*/

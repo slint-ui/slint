@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::path::{Path, PathBuf};
 
@@ -17,9 +17,7 @@ fn collect_files(directory: &Path, files: &mut Vec<PathBuf>) {
 fn editor_files() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    for directory in ["ui", "controls", "gallery"] {
-        collect_files(&root.join(directory), &mut files);
-    }
+    collect_files(&root.join("ui"), &mut files);
     files.sort();
     files
 }

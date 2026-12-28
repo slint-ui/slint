@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*! Set the width and height of Rectangle, TouchArea, ... to 100%,
     the implicit width or aspect ratio preserving for Images.
@@ -259,7 +259,7 @@ fn gen_layout_info_prop_from_children(
                         // reports the embedded tree's constraints itself.
                         if r.is_listview.is_some()
                             || c.borrow().is_component_placeholder
-                            || c.borrow().edition() < Some(SlintEdition::V1_19)
+                            || !c.borrow().edition_from(SlintEdition::V1_19)
                         {
                             return None;
                         }
@@ -829,6 +829,7 @@ fn default_clip(image: &ElementRc, dim: &str, offset: &'static str) -> Expressio
 #[test]
 fn test_no_property_for_100pc() {
     //! Test that we don't generate x or y property to center elements if the size is filling the parent
+    use core::assert_matches;
     let mut compiler_config =
         crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
     compiler_config.style = Some("fluent".into());
@@ -866,18 +867,18 @@ fn test_no_property_for_100pc() {
     let root_elem = doc.inner_components.last().unwrap().root_element.borrow();
 
     // const propagation must have seen that the x and y property are literal 0
-    assert!(matches!(
+    assert_matches!(
         root_elem.binding("r2x").unwrap().value_expression(),
-        Expression::NumberLiteral(v, _) if *v == 0.
-    ));
-    assert!(matches!(
+        Expression::NumberLiteral(v, _) if *v == 0.,
+    );
+    assert_matches!(
         root_elem.binding("r2y").unwrap().value_expression(),
-        Expression::NumberLiteral(v, _) if *v == 0.
-    ));
-    assert!(matches!(
+        Expression::NumberLiteral(v, _) if *v == 0.,
+    );
+    assert_matches!(
         root_elem.binding("r3y").unwrap().value_expression(),
-        Expression::NumberLiteral(v, _) if *v == 0.
-    ));
+        Expression::NumberLiteral(v, _) if *v == 0.,
+    );
     // this one is 50% so it should be set to be in the center
     assert!(!matches!(
         root_elem.binding("r3x").unwrap().value_expression(),

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore conv gdata powf punct vref rescope rfold updt écran
 
@@ -16,7 +16,9 @@ use super::accessor_names::{self, AccessorKind};
 use crate::CompilerConfiguration;
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::SourceLocation;
-use crate::expression_types::{EasingCurve, MinMaxOp, OperatorClass, Orientation};
+use crate::expression_types::{
+    EasingCurve, GradientColorSpace, MinMaxOp, OperatorClass, Orientation,
+};
 use crate::langtype::{Enumeration, EnumerationValue, Struct, StructName, Type};
 use crate::llr::{
     self, ArrayOutput, CROSS_WIDTH_LOCAL, EvaluationContext as llr_EvaluationContext,
@@ -345,7 +347,7 @@ pub fn generate(
     });
     let compo_ids = llr.public_components.iter().map(|c| ident(&c.name));
 
-    let resource_symbols = generate_resources(doc);
+    let resource_symbols = generate_resources(&llr);
     // The inner module was meant to be internal private, but projects have been reaching into it
     // so we can't change the name of this module
     let generated_mod = doc
@@ -1410,8 +1412,14 @@ fn generate_child_item_trees(
         RustGeneratorContext { global_access: quote!(_self.globals()) },
         parent_ctx,
     );
-    let popups = component.popup_windows.iter().map(|popup| {
-        generate_item_tree(&popup.item_tree, root, Some(&ParentScope::new(&ctx, None)), None, true)
+    let sub_windows = component.sub_windows.iter().map(|sub_window| {
+        generate_item_tree(
+            &sub_window.item_tree,
+            root,
+            Some(&ParentScope::new(&ctx, None)),
+            None,
+            true,
+        )
     });
     let menus = component.menu_item_trees.iter().map(|tree| {
         generate_item_tree(tree, root, Some(&ParentScope::new(&ctx, None)), None, false)
@@ -1419,7 +1427,7 @@ fn generate_child_item_trees(
     let repeated = component.repeated.iter_enumerated().map(|(idx, repeated)| {
         generate_repeated_component(repeated, root, &ParentScope::new(&ctx, Some(idx)))
     });
-    popups.chain(menus).chain(repeated).collect()
+    sub_windows.chain(menus).chain(repeated).collect()
 }
 
 fn generate_sub_component_body(
@@ -1595,7 +1603,7 @@ fn generate_sub_component_body(
                 ));
                 ensure_instantiated_stmts.push(quote!({
                     _changed |= #inner_component_id::FIELD_OFFSETS.#repeater_id().apply_pin(_self).ensure_updated_listview(
-                        || { #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap().into() },
+                        || { #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).into() },
                         #content_w, #content_h, #content_y, #lv_w.get(), #lv_h
                     );
                 }));
@@ -1607,7 +1615,7 @@ fn generate_sub_component_body(
                 ));
                 ensure_instantiated_stmts.push(quote!({
                     _changed |= #inner_component_id::FIELD_OFFSETS.#repeater_id().apply_pin(_self).ensure_updated(
-                        || #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap().into()
+                        || #rep_inner_component_id::new(sp::unwrap(_self.self_weak.get()).clone()).into()
                     );
                 }));
             }
@@ -1826,30 +1834,34 @@ fn generate_sub_component_body(
     }
 
     let popup_id_names = component
-        .popup_windows
+        .sub_windows
         .iter()
         .enumerate()
         .map(|(i, _)| internal_popup_id(i))
         .collect::<Vec<_>>();
 
     for twb in &component.two_way_bindings {
-        let p1 = access_local_member(&twb.prop1, &ctx);
+        let p1 = access_member(&twb.prop1, &ctx);
+        let p2 = access_member(&twb.prop2, &ctx);
         let r = if let Some(info) = twb.resolve_model(&ctx) {
-            generate_model_two_way_binding(&ctx, &info, &p1, &twb.field_access)
+            generate_model_two_way_binding(&ctx, &info, &p1.unwrap(), &twb.field_access)
         } else {
-            let p2 = access_member(&twb.prop2, &ctx);
-            p2.then(|p2| {
-                if twb.field_access.is_empty() {
-                    quote!(sp::Property::link_two_way(#p1, #p2))
-                } else {
-                    let (access, ty) =
-                        lower_field_access_chain(ctx.property_ty(&twb.prop2), &twb.field_access);
-                    let to_property_value =
-                        set_primitive_property_value(&ty, quote!(s #access .clone()));
-                    let to_struct_value =
-                        primitive_value_from_property_value(&ty, quote!((*v).clone()));
-                    quote!(sp::Property::link_two_way_with_map(#p2, #p1, |s| #to_property_value, |s, v| s #access = #to_struct_value))
-                }
+            p1.then_named("p1", |p1| {
+                p2.then(|p2| {
+                    if twb.field_access.is_empty() {
+                        quote!(sp::Property::link_two_way(#p1, #p2))
+                    } else {
+                        let (access, ty) = lower_field_access_chain(
+                            ctx.property_ty(&twb.prop2),
+                            &twb.field_access,
+                        );
+                        let to_property_value =
+                            set_primitive_property_value(&ty, quote!(s #access .clone()));
+                        let to_struct_value =
+                            primitive_value_from_property_value(&ty, quote!((*v).clone()));
+                        quote!(sp::Property::link_two_way_with_map(#p2, #p1, |s| #to_property_value, |s, v| s #access = #to_struct_value))
+                    }
+                })
             })
         };
         init.push(quote!(#r;))
@@ -2661,12 +2673,6 @@ fn generate_item_tree_body(
     let globals_arg = is_popup.then(|| quote!(globals: sp::Rc<SharedGlobals>));
     let context_arg = is_root_component.then(|| quote!(context: sp::SlintContext));
 
-    let embedding_function = if parent_ctx.is_some() {
-        quote!(todo!("Components written in Rust can not get embedded yet."))
-    } else {
-        quote!(false)
-    };
-
     let parent_item_expression = parent_ctx.map(|parent| parent.repeater_index.map_or_else(|| {
         // No repeater index, this could be a PopupWindow
         quote!{
@@ -2926,6 +2932,9 @@ fn generate_item_tree_body(
         fn visit_children_item(self: ::core::pin::Pin<&Self>, index: isize, order: sp::TraversalOrder, visitor: sp::ItemVisitorRefMut<'_>)
             -> sp::VisitChildrenResult
         {
+            if sp::is_leaf_item(Self::item_tree(), index) {
+                return sp::VisitChildrenResult::CONTINUE;
+            }
             #z_sorted_visit_body
         }
 
@@ -2944,7 +2953,7 @@ fn generate_item_tree_body(
         }
 
         fn embed_component(self: ::core::pin::Pin<&Self>, _parent_component: &sp::ItemTreeWeak, _item_tree_index: u32) -> bool {
-            #embedding_function
+            false
         }
 
         fn item_element_infos(
@@ -2988,9 +2997,14 @@ fn generate_item_tree_body(
         }
     );
 
+    let new_result = if is_root_component {
+        quote!(::core::result::Result<sp::VRc<sp::ItemTreeVTable, Self>, slint::PlatformError>)
+    } else {
+        quote!(sp::VRc<sp::ItemTreeVTable, Self>)
+    };
     let item_tree_body = quote!(
         impl #inner_component_id {
-            pub(super) fn new(#(parent: #parent_component_type,)* #globals_arg #context_arg) -> ::core::result::Result<sp::VRc<sp::ItemTreeVTable, Self>, slint::PlatformError> {
+            pub(super) fn new(#(parent: #parent_component_type,)* #globals_arg #context_arg) -> #new_result {
                 #new_body
             }
 
@@ -3855,45 +3869,6 @@ fn compile_expression_to_value(expr: &Expression, ctx: &EvaluationContext) -> To
     if is_owned { compiled_expr } else { quote!((#compiled_expr).clone()) }
 }
 
-impl quote::ToTokens for crate::expression_types::ImageReference {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        let tks = match self {
-            crate::expression_types::ImageReference::None => {
-                quote!(sp::Image::default())
-            }
-            crate::expression_types::ImageReference::Source(SourcePath::File(path)) => {
-                let path = path.to_string_lossy();
-                quote!(sp::Image::load_from_path(::std::path::Path::new(#path)).unwrap_or_default())
-            }
-            crate::expression_types::ImageReference::Source(url) => {
-                let url = url.to_string();
-                // URL image references only work on the web, where the browser fetches them.
-                quote!({
-                    #[cfg(target_arch = "wasm32")]
-                    { sp::load_as_html_image(#url).unwrap_or_default() }
-                    #[cfg(not(target_arch = "wasm32"))]
-                    { sp::Image::default() }
-                })
-            }
-            crate::expression_types::ImageReference::DataUri(_) => {
-                unreachable!("data: URIs are embedded before code generation")
-            }
-            crate::expression_types::ImageReference::EmbeddedData { resource_id, extension } => {
-                let symbol = format_ident!("SLINT_EMBEDDED_RESOURCE_{}", resource_id.0);
-                let format = proc_macro2::Literal::byte_string(extension.as_bytes());
-                quote!(sp::load_image_from_embedded_data(#symbol.into(), sp::Slice::from_slice(#format)))
-            }
-            crate::expression_types::ImageReference::EmbeddedTexture { resource_id } => {
-                let symbol = format_ident!("SLINT_EMBEDDED_RESOURCE_{}", resource_id.0);
-                quote!(
-                    sp::Image::from(sp::ImageInner::StaticTextures(&#symbol))
-                )
-            }
-        };
-        tokens.extend(tks);
-    }
-}
-
 /// Compile `expr` to a Rust expression which may potentially return a reference.
 ///
 /// The body of every non-trivial match arm lives in its own helper
@@ -4092,7 +4067,7 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
                     let info = compile_expression(info, ctx);
                     quote!(
                         {
-                            let #known_size_ident = box_ortho_solved.as_slice()[cursor * 2 + 1] as f32;
+                            let #known_size_ident = sp::layout_cache_entry(&box_ortho_solved, cursor * 2 + 1) as f32;
                             let _ = #known_size_ident;
                             cells_vec.push(sp::LayoutItemInfo { constraint: { #info }, ..::core::default::Default::default() });
                             cursor += 1;
@@ -4106,7 +4081,7 @@ fn compile_expression(expr: &Expression, ctx: &EvaluationContext) -> TokenStream
                         for i in 0.._self.#repeater_id.len() {
                             if let Some(sub_comp) = _self.#repeater_id.instance_at(i) {
                                 cells_vec.push(sub_comp.as_pin_ref().layout_item_info_at_cross_width(
-                                    box_ortho_solved.as_slice()[cursor * 2 + 1] as f32,
+                                    sp::layout_cache_entry(&box_ortho_solved, cursor * 2 + 1) as f32,
                                 ));
                             } else {
                                 cells_vec.push(::core::default::Default::default());
@@ -4485,8 +4460,60 @@ fn compile_binary_operator(
     }
 }
 
+/// The optional `ImageHeader` that the image loaders take.
+fn rust_image_header(header: &Option<crate::expression_types::ImageHeader>) -> TokenStream {
+    match header {
+        Some(crate::expression_types::ImageHeader { width, height, animated }) => {
+            quote!(Some(sp::ImageHeader { width: #width, height: #height, animated: #animated }))
+        }
+        None => quote!(None),
+    }
+}
+
 fn compile_image_reference(expr: &Expression) -> TokenStream {
     let Expression::ImageReference { resource_ref, nine_slice } = expr else { unreachable!() };
+    let resource_ref = match resource_ref {
+        crate::expression_types::ImageReference::None => {
+            quote!(sp::Image::default())
+        }
+        crate::expression_types::ImageReference::Source {
+            path: SourcePath::File(path),
+            header,
+        } => {
+            let path = path.to_string_lossy();
+            let header = rust_image_header(header);
+            quote!(sp::load_image_from_path(::std::path::Path::new(#path), #header).unwrap_or_default())
+        }
+        crate::expression_types::ImageReference::Source { path: url, .. } => {
+            let url = url.to_string();
+            // URL image references only work on the web, where the browser fetches them.
+            quote!({
+                #[cfg(target_arch = "wasm32")]
+                { sp::load_as_html_image(#url).unwrap_or_default() }
+                #[cfg(not(target_arch = "wasm32"))]
+                { sp::Image::default() }
+            })
+        }
+        crate::expression_types::ImageReference::DataUri(_) => {
+            unreachable!("data: URIs are embedded before code generation")
+        }
+        crate::expression_types::ImageReference::EmbeddedData {
+            resource_id,
+            extension,
+            header,
+        } => {
+            let symbol = format_ident!("SLINT_EMBEDDED_RESOURCE_{}", resource_id.0);
+            let format = proc_macro2::Literal::byte_string(extension.as_bytes());
+            let header = rust_image_header(header);
+            quote!(sp::load_image_from_embedded_data(#symbol.into(), sp::Slice::from_slice(#format), #header))
+        }
+        crate::expression_types::ImageReference::EmbeddedTexture { resource_id } => {
+            let symbol = format_ident!("SLINT_EMBEDDED_RESOURCE_{}", resource_id.0);
+            quote!(
+                sp::Image::from(sp::ImageInner::StaticTextures(&#symbol))
+            )
+        }
+    };
     match &nine_slice {
         Some([a, b, c, d]) => {
             quote! {{ let mut image = #resource_ref; image.set_nine_slice_edges(#a, #b, #c, #d); image }}
@@ -4639,21 +4666,43 @@ fn compile_struct(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
     }
 }
 
+fn compile_gradient_color_space(color_space: GradientColorSpace) -> TokenStream {
+    let variant = match color_space {
+        GradientColorSpace::Srgb => quote!(Srgb),
+        GradientColorSpace::Oklch => quote!(Oklch),
+        GradientColorSpace::Oklab => quote!(Oklab),
+        GradientColorSpace::Hsl => quote!(Hsl),
+    };
+    quote!(sp::GradientColorSpace::#variant)
+}
+
+fn compile_gradient_color_space_suffix(color_space: GradientColorSpace) -> TokenStream {
+    if color_space == GradientColorSpace::Srgb {
+        return quote!();
+    }
+    let color_space = compile_gradient_color_space(color_space);
+    quote!(.with_color_space(#color_space))
+}
+
 fn compile_linear_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
-    let Expression::LinearGradient { angle, stops } = expr else { unreachable!() };
+    let Expression::LinearGradient { angle, color_space, stops } = expr else { unreachable!() };
     let angle = compile_expression(angle, ctx);
+    let color_space = compile_gradient_color_space_suffix(*color_space);
     let stops = stops.iter().map(|(color, stop)| {
         let color = compile_expression(color, ctx);
         let position = compile_expression(stop, ctx);
         quote!(sp::GradientStop{ color: #color, position: #position as _ })
     });
     quote!(slint::Brush::LinearGradient(
-        sp::LinearGradientBrush::new(#angle as _, [#(#stops),*])
+        sp::LinearGradientBrush::new(#angle as _, [#(#stops),*]) #color_space
     ))
 }
 
 fn compile_radial_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
-    let Expression::RadialGradient { center, shape, stops } = expr else { unreachable!() };
+    let Expression::RadialGradient { center, shape, color_space, stops } = expr else {
+        unreachable!()
+    };
+    let color_space = compile_gradient_color_space_suffix(*color_space);
     let stops = stops.iter().map(|(color, stop)| {
         let color = compile_expression(color, ctx);
         let position = compile_expression(stop, ctx);
@@ -4676,6 +4725,7 @@ fn compile_radial_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenS
             quote!(sp::RadialGradientBrush::new_ellipse([#(#stops),*]).with_radii(#rx as f32, #ry as f32))
         }
     };
+    let brush_expr = quote!(#brush_expr #color_space);
     let brush_expr = if let Some((cx, cy)) = center {
         let cx = compile_expression(cx, ctx);
         let cy = compile_expression(cy, ctx);
@@ -4687,14 +4737,21 @@ fn compile_radial_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenS
 }
 
 fn compile_conic_gradient(expr: &Expression, ctx: &EvaluationContext) -> TokenStream {
-    let Expression::ConicGradient { from_angle, center, stops } = expr else { unreachable!() };
+    let Expression::ConicGradient { from_angle, center, color_space, stops } = expr else {
+        unreachable!()
+    };
     let from_angle = compile_expression(from_angle, ctx);
     let stops = stops.iter().map(|(color, stop)| {
         let color = compile_expression(color, ctx);
         let position = compile_expression(stop, ctx);
         quote!(sp::GradientStop{ color: #color, position: #position as _ })
     });
-    let brush_expr = quote!(sp::ConicGradientBrush::new(#from_angle as _, [#(#stops),*]));
+    let brush_expr = if *color_space == GradientColorSpace::Srgb {
+        quote!(sp::ConicGradientBrush::new(#from_angle as _, [#(#stops),*]))
+    } else {
+        let color_space = compile_gradient_color_space(*color_space);
+        quote!(sp::ConicGradientBrush::new_with_color_space(#from_angle as _, #color_space, [#(#stops),*]))
+    };
     let brush_expr = if let Some((cx, cy)) = center {
         let cx = compile_expression(cx, ctx);
         let cy = compile_expression(cy, ctx);
@@ -4720,10 +4777,10 @@ fn compile_layout_cache_access(expr: &Expression, ctx: &EvaluationContext) -> To
             let offset = compile_expression(ri, ctx);
             quote!({
                 let cache = #cache.get();
-                *cache.get((cache[#index] as usize) + #offset as usize * #entries_per_item).unwrap_or(&(0 as _))
+                *cache.get((sp::layout_cache_entry(&cache, #index) as usize) + #offset as usize * #entries_per_item).unwrap_or(&(0 as _))
             })
         } else {
-            quote!(#cache.get()[#index])
+            quote!(sp::layout_cache_entry(&#cache.get(), #index))
         }
     })
 }
@@ -4918,7 +4975,8 @@ fn compile_builtin_function_call(
                     &local_reference.sub_component_path,
                     |parent_ctx| {
                 let popup = &ctx.compilation_unit.sub_components[parent_ctx.sub_component]
-                    .popup_windows[*popup_index as usize];
+                    .sub_windows[*popup_index as usize];
+                let llr::SubWindowKind::Popup { position, is_tooltip } = &popup.kind;
                 let popup_window_id =
                     inner_component_id(&ctx.compilation_unit.sub_components[popup.item_tree.root]);
                 let popup_ctx = EvaluationContext::new_sub_component(
@@ -4927,10 +4985,10 @@ fn compile_builtin_function_call(
                     RustGeneratorContext { global_access: quote!(_self.globals()) },
                     Some(&parent_ctx),
                 );
-                let position = compile_expression(&popup.position.borrow(), &popup_ctx);
+                let position = compile_expression(&position.borrow(), &popup_ctx);
                 let close_policy = compile_expression(close_policy, ctx);
                 let popup_id_name = internal_popup_id(*popup_index as usize);
-                let window_kind = if popup.is_tooltip {
+                let window_kind = if *is_tooltip {
                     quote!(sp::WindowKind::ToolTip)
                 } else {
                     quote!(sp::WindowKind::Popup)
@@ -4977,7 +5035,7 @@ fn compile_builtin_function_call(
                         let window = sp::WindowInner::from_pub(window_adapter.window());
                         let globals = #globals_init;
 
-                        let popup_instance = #popup_window_id::new(sp::unwrap(#compo.self_weak.get()).clone(), globals).unwrap();
+                        let popup_instance = #popup_window_id::new(sp::unwrap(#compo.self_weak.get()).clone(), globals);
                         let popup_instance_vrc = sp::VRc::map(popup_instance.clone(), |x| x);
                         if let Some(current_id) = #compo.#popup_id_name.take() {
                             window.close_popup(current_id);
@@ -5108,7 +5166,7 @@ fn compile_builtin_function_call(
                     let window_adapter = #window_adapter_tokens;
                     let shared_global = sp::unwrap(_self.globals.get());
                     let globals = #menu_globals;
-                    let popup_instance = #popup_id::new(globals).unwrap();
+                    let popup_instance = #popup_id::new(globals);
                     let popup_instance_vrc = sp::VRc::map(popup_instance.clone(), |x| x);
                     let parent_weak = sp::unwrap(_self.self_weak.get()).clone();
                 };
@@ -5122,7 +5180,7 @@ fn compile_builtin_function_call(
                     );
                     quote! {{
                         #common_init
-                        let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap();
+                        let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone());
                         let context_menu_item_tree = sp::VRc::new(sp::MenuFromItemTree::new(sp::VRc::into_dyn(menu_item_tree_instance)));
                         let context_menu_item_tree_ = context_menu_item_tree.clone();
                         {
@@ -5398,7 +5456,7 @@ fn compile_builtin_function_call(
             };
 
             quote!({
-                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap();
+                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone());
                 #native_impl
                 // These handlers keep the menu item tree alive on the component; the native menu bar
                 // holds only a weak reference to it.
@@ -5466,7 +5524,7 @@ fn compile_builtin_function_call(
             ));
 
             quote!({
-                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone()).unwrap();
+                let menu_item_tree_instance = #item_tree_id::new(sp::unwrap(_self.self_weak.get()).clone());
                 let menu_vrc = sp::VRc::into_dyn(sp::VRc::new(#menu_from_item_tree));
                 #system_tray.set_menu(&#system_tray_rc, menu_vrc);
             })
@@ -6201,14 +6259,13 @@ fn embedded_file_tokens(path: &SourcePath) -> TokenStream {
     }
 }
 
-fn generate_resources(doc: &Document) -> Vec<TokenStream> {
+fn generate_resources(llr: &llr::CompilationUnit) -> Vec<TokenStream> {
     #[cfg(feature = "renderer-software")]
     let link_section = std::env::var("SLINT_ASSET_SECTION")
         .ok()
         .map(|section| quote!(#[unsafe(link_section = #section)]));
 
-    doc.embedded_file_resources
-        .borrow()
+    llr.embedded_file_resources
         .iter_enumerated()
         .map(|(resource_id, er)| {
             let resource_id = resource_id.0;

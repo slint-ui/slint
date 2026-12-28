@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::io::Write;
 
@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("example_vector_as_grid", "examples/layouts/vector-as-grid.slint"),
         ("example_vlayout", "examples/layouts/vertical-layout-with-model.slint"),
         ("example_flexbox_interactive", "examples/layouts/flexbox-interactive.slint"),
+        ("example_thermostat", "examples/smart-home/thermostat/main.slint"),
     ];
 
     let filter = std::env::var("SLINT_TEST_FILTER").ok();

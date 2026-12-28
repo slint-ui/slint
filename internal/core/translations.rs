@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore cntr demangle fichier fichiers indice
 use crate::SharedString;
@@ -779,6 +779,7 @@ mod ffi {
 #[cfg(feature = "std")]
 fn test_bundled_translations_per_context() {
     use crate::testing::NoWindowPlatform as TestPlatform;
+    use core::assert_matches;
     let languages = || [("".into(), '.'), ("fr".into(), ',')];
     let strings = BundledStrings { text: "HelloBonjour", ranges: &[0..5, 5..12], count: 1 };
     let no_args: &[SharedString] = &[];
@@ -802,10 +803,10 @@ fn test_bundled_translations_per_context() {
     other.select_bundled_translation("en").unwrap();
     assert_eq!(other.translate_from_bundled_strings(&strings, 0, no_args), "Hello");
 
-    assert!(matches!(
+    assert_matches!(
         other.select_bundled_translation("de"),
         Err(SelectBundledTranslationError::LanguageNotFound { .. })
-    ));
+    );
 }
 
 #[test]

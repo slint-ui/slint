@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore altgr rpos Unapply
 /*! Module handling mouse events
@@ -43,6 +43,9 @@ pub enum MouseEvent {
         touch_finger_id: i32,
         /// Original sample time on the animation clock, independent of event delivery.
         event_time: Option<crate::animations::Instant>,
+        /// True when this press is the click that activated the window
+        /// (macOS "first mouse"). Always false on other platforms.
+        is_activation_click: bool,
     },
     /// The mouse or finger was released
     Released {
@@ -56,6 +59,9 @@ pub enum MouseEvent {
         touch_finger_id: i32,
         /// Original sample time on the animation clock, independent of event delivery.
         event_time: Option<crate::animations::Instant>,
+        /// True when this release belongs to the click that activated the
+        /// window (macOS "first mouse"). Always false on other platforms.
+        is_activation_click: bool,
     },
     /// The position of the pointer has changed
     Moved {
@@ -78,6 +84,8 @@ pub enum MouseEvent {
         delta_y: Coord,
         /// The gesture phase reported for the wheel event.
         phase: TouchPhase,
+        /// Original sample time on the animation clock, independent of event delivery.
+        event_time: Option<crate::animations::Instant>,
     },
     /// The mouse is being dragged over this item.
     /// [`InputEventResult::EventIgnored`] means that the item does not handle the drag operation
@@ -132,6 +140,16 @@ impl MouseEvent {
     pub fn is_from_touch(&self) -> bool {
         // touch events carry the finger id + 1, events from a mouse carry 0
         self.touch_finger_id() != 0
+    }
+
+    /// Whether this press or release belongs to the click that activated the
+    /// window (macOS "first mouse"). Always false for other event kinds.
+    pub fn is_activation_click(&self) -> bool {
+        match self {
+            MouseEvent::Pressed { is_activation_click, .. } => *is_activation_click,
+            MouseEvent::Released { is_activation_click, .. } => *is_activation_click,
+            _ => false,
+        }
     }
 
     /// The position of the cursor for this event, if any
@@ -240,6 +258,7 @@ pub enum BackendMouseEvent {
         button: PointerEventButton,
         click_count: u8,
         touch_finger_id: i32,
+        is_activation_click: bool,
     },
     /// The mouse or finger was released
     Released {
@@ -247,6 +266,7 @@ pub enum BackendMouseEvent {
         button: PointerEventButton,
         click_count: u8,
         touch_finger_id: i32,
+        is_activation_click: bool,
     },
     /// The position of the pointer has changed.
     Moved { position: LogicalPoint, touch_finger_id: i32 },
@@ -260,23 +280,49 @@ pub enum BackendMouseEvent {
     Exit,
 }
 
-impl From<BackendMouseEvent> for MouseEvent {
-    fn from(event: BackendMouseEvent) -> Self {
+impl MouseEvent {
+    /// The event a backend delivered, sampled at `event_time` if the backend knows it.
+    pub fn from_backend(
+        event: BackendMouseEvent,
+        event_time: Option<crate::animations::Instant>,
+    ) -> Self {
         match event {
-            BackendMouseEvent::Pressed { position, button, click_count, touch_finger_id } => {
-                Self::Pressed { position, button, click_count, touch_finger_id, event_time: None }
-            }
-            BackendMouseEvent::Released { position, button, click_count, touch_finger_id } => {
-                Self::Released { position, button, click_count, touch_finger_id, event_time: None }
-            }
+            BackendMouseEvent::Pressed {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                is_activation_click,
+            } => Self::Pressed {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+            },
+            BackendMouseEvent::Released {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                is_activation_click,
+            } => Self::Released {
+                position,
+                button,
+                click_count,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+            },
             BackendMouseEvent::Moved { position, touch_finger_id } => Self::Moved {
                 position,
                 touch_finger_id,
-                event_time: None,
+                event_time,
                 history: TouchHistory { history: Default::default() },
             },
             BackendMouseEvent::Wheel { position, delta_x, delta_y, phase } => {
-                Self::Wheel { position, delta_x, delta_y, phase }
+                Self::Wheel { position, delta_x, delta_y, phase, event_time }
             }
             BackendMouseEvent::PinchGesture { position, delta, phase } => {
                 Self::PinchGesture { position, delta, phase }
@@ -987,6 +1033,45 @@ impl Keys {
         let first_char = key_str.chars().next();
 
         if let Some(first_char) = first_char {
+            // Labels follow Qt's QKeySequence::NativeText, except Enter on Windows.
+            if crate::is_apple_platform() {
+                match first_char {
+                    key_codes::Escape => return "⎋".into(),
+                    key_codes::Delete => return "⌦".into(),
+                    key_codes::Backspace => return "⌫".into(),
+                    key_codes::Return => return "↩".into(),
+                    key_codes::Tab => return "⇥".into(),
+                    key_codes::Backtab => return "⇤".into(),
+                    key_codes::UpArrow => return "↑".into(),
+                    key_codes::DownArrow => return "↓".into(),
+                    key_codes::LeftArrow => return "←".into(),
+                    key_codes::RightArrow => return "→".into(),
+                    key_codes::PageUp => return "⇞".into(),
+                    key_codes::PageDown => return "⇟".into(),
+                    key_codes::Home => return "↖".into(),
+                    key_codes::End => return "↘".into(),
+                    _ => {}
+                }
+            } else {
+                match first_char {
+                    key_codes::Escape => return "Esc".into(),
+                    key_codes::Delete => return "Del".into(),
+                    key_codes::Insert => return "Ins".into(),
+                    key_codes::Return
+                        if crate::detect_operating_system() == OperatingSystemType::Windows =>
+                    {
+                        return "Enter".into();
+                    }
+                    key_codes::UpArrow => return "Up".into(),
+                    key_codes::DownArrow => return "Down".into(),
+                    key_codes::LeftArrow => return "Left".into(),
+                    key_codes::RightArrow => return "Right".into(),
+                    key_codes::PageUp => return "PgUp".into(),
+                    key_codes::PageDown => return "PgDown".into(),
+                    _ => {}
+                }
+            }
+
             macro_rules! check_special_key {
                 ($($char:literal # $name:ident # $($shifted:ident)? $(=> $($_muda:ident)? # $($qt:ident)|* # $($winit:ident $(($_pos:ident))?)|* # $($xkb:ident)|*)? ;)*) => {
                     match first_char {
@@ -1056,8 +1141,8 @@ impl Display for Keys {
         } else {
             let separator = "+";
 
-            // TODO: These should probably be translated, but better to have at least
-            // platform-local names than nothing.
+            // TODO: Translate these and the key labels from `format_key_for_display`,
+            // once Slint has translations for strings in Rust.
             let (ctrl_str, alt_str, shift_str, meta_str) =
                 if crate::detect_operating_system() == OperatingSystemType::Windows {
                     ("Ctrl", "Alt", "Shift", "Win")
@@ -1172,34 +1257,59 @@ impl InternalKeyEvent {
     /// If a shortcut was pressed, this function returns `Some(StandardShortcut)`.
     /// Otherwise it returns None.
     pub fn shortcut(&self) -> Option<StandardShortcut> {
+        let os = crate::detect_operating_system();
+        let KeyboardModifiers { alt, control, shift, meta } = self.key_event.modifiers;
+
+        // For the shortcuts of each platform, see
+        // https://doc.qt.io/qt-6/qkeysequence.html#standard-shortcuts and
+        // https://en.wikipedia.org/wiki/Table_of_keyboard_shortcuts
+        if !crate::is_apple_platform() && !meta {
+            let keycode = self.key_event.text.chars().next()?;
+            let windows = os == OperatingSystemType::Windows;
+            match (keycode, control, shift, alt) {
+                #[cfg(not(target_arch = "wasm32"))]
+                (key_codes::Delete, false, true, false) => return Some(StandardShortcut::Cut),
+                #[cfg(not(target_arch = "wasm32"))]
+                (key_codes::Insert, true, false, false) => return Some(StandardShortcut::Copy),
+                #[cfg(not(target_arch = "wasm32"))]
+                (key_codes::Insert, false, true, false) => return Some(StandardShortcut::Paste),
+                (key_codes::Backspace, false, false, true) if windows => {
+                    return Some(StandardShortcut::Undo);
+                }
+                (key_codes::Backspace, false, true, true) if windows => {
+                    return Some(StandardShortcut::Redo);
+                }
+                _ => (),
+            }
+        }
+
+        if !control || alt || meta {
+            return None;
+        }
         // Compared in lower case, like `Keys::matches`, so that Caps Lock doesn't matter
         let text = self.key_event.text.to_lowercase();
-        if self.key_event.modifiers.control && !self.key_event.modifiers.shift {
-            match text.as_str() {
-                #[cfg(not(target_arch = "wasm32"))]
-                "c" => Some(StandardShortcut::Copy),
-                #[cfg(not(target_arch = "wasm32"))]
-                "x" => Some(StandardShortcut::Cut),
-                #[cfg(not(target_arch = "wasm32"))]
-                "v" => Some(StandardShortcut::Paste),
-                "a" => Some(StandardShortcut::SelectAll),
-                "f" => Some(StandardShortcut::Find),
-                "s" => Some(StandardShortcut::Save),
-                "p" => Some(StandardShortcut::Print),
-                "z" => Some(StandardShortcut::Undo),
-                #[cfg(target_os = "windows")]
-                "y" => Some(StandardShortcut::Redo),
-                "r" => Some(StandardShortcut::Refresh),
-                _ => None,
-            }
-        } else if self.key_event.modifiers.control && self.key_event.modifiers.shift {
-            match text.as_str() {
-                #[cfg(not(target_os = "windows"))]
+        if shift {
+            return match text.as_str() {
                 "z" => Some(StandardShortcut::Redo),
+                "a" if os == OperatingSystemType::Linux => Some(StandardShortcut::Deselect),
                 _ => None,
-            }
-        } else {
-            None
+            };
+        }
+        match text.as_str() {
+            #[cfg(not(target_arch = "wasm32"))]
+            "c" => Some(StandardShortcut::Copy),
+            #[cfg(not(target_arch = "wasm32"))]
+            "x" => Some(StandardShortcut::Cut),
+            #[cfg(not(target_arch = "wasm32"))]
+            "v" => Some(StandardShortcut::Paste),
+            "a" => Some(StandardShortcut::SelectAll),
+            "f" => Some(StandardShortcut::Find),
+            "s" => Some(StandardShortcut::Save),
+            "p" => Some(StandardShortcut::Print),
+            "z" => Some(StandardShortcut::Undo),
+            "y" if !crate::is_apple_platform() => Some(StandardShortcut::Redo),
+            "r" => Some(StandardShortcut::Refresh),
+            _ => None,
         }
     }
 
@@ -1211,6 +1321,15 @@ impl InternalKeyEvent {
 
         let is_apple = crate::is_apple_platform();
 
+        // The browser sends a cut event for Shift+Delete
+        #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+        if !is_apple
+            && keycode == key_codes::Delete
+            && ke.modifiers == (KeyboardModifiers { shift: true, ..Default::default() })
+        {
+            return None;
+        }
+
         let move_mod = if is_apple {
             ke.modifiers.alt && !ke.modifiers.control && !ke.modifiers.meta
         } else {
@@ -1218,6 +1337,8 @@ impl InternalKeyEvent {
         };
 
         if move_mod {
+            let linux_shift = ke.modifiers.shift
+                && crate::detect_operating_system() == OperatingSystemType::Linux;
             match keycode {
                 key_codes::LeftArrow => {
                     return Some(TextShortcut::Move(TextCursorDirection::BackwardByWord));
@@ -1229,7 +1350,13 @@ impl InternalKeyEvent {
                     return Some(TextShortcut::Move(TextCursorDirection::StartOfParagraph));
                 }
                 key_codes::DownArrow => {
-                    return Some(TextShortcut::Move(TextCursorDirection::EndOfParagraph));
+                    return Some(TextShortcut::Move(TextCursorDirection::ForwardByParagraph));
+                }
+                key_codes::Backspace if linux_shift => {
+                    return Some(TextShortcut::DeleteToStartOfLine);
+                }
+                key_codes::Delete if linux_shift => {
+                    return Some(TextShortcut::DeleteToEndOfParagraph);
                 }
                 key_codes::Backspace => {
                     return Some(TextShortcut::DeleteWordBackward);
@@ -1277,6 +1404,46 @@ impl InternalKeyEvent {
             };
         }
 
+        // The Control key, which is `meta` on Apple platforms: https://support.apple.com/102650
+        // AppKit's `StandardKeyBinding.dict` has the complete list.
+        if is_apple && ke.modifiers.meta && !ke.modifiers.control {
+            match (keycode.to_ascii_lowercase(), ke.modifiers.alt) {
+                ('a' | key_codes::LeftArrow, false) => {
+                    return Some(TextShortcut::Move(TextCursorDirection::StartOfLine));
+                }
+                ('e' | key_codes::RightArrow, false) => {
+                    return Some(TextShortcut::Move(TextCursorDirection::EndOfLine));
+                }
+                ('f', false) => return Some(TextShortcut::Move(TextCursorDirection::Forward)),
+                ('b', false) => return Some(TextShortcut::Move(TextCursorDirection::Backward)),
+                ('n', false) => return Some(TextShortcut::Move(TextCursorDirection::NextLine)),
+                ('p', false) => return Some(TextShortcut::Move(TextCursorDirection::PreviousLine)),
+                ('v', false) => return Some(TextShortcut::Move(TextCursorDirection::PageDown)),
+                ('d', false) => return Some(TextShortcut::DeleteForward),
+                ('h', false) => return Some(TextShortcut::DeleteBackward),
+                ('k', false) => return Some(TextShortcut::DeleteToEndOfParagraph),
+                ('o', false) => return Some(TextShortcut::OpenLine),
+                ('t', false) => return Some(TextShortcut::Transpose),
+                ('f', true) => return Some(TextShortcut::Move(TextCursorDirection::ForwardByWord)),
+                ('b', true) => {
+                    return Some(TextShortcut::Move(TextCursorDirection::BackwardByWord));
+                }
+                (key_codes::Backspace, true) => return Some(TextShortcut::DeleteWordBackward),
+                _ => (),
+            }
+        }
+
+        // Without Shift, these scroll
+        if is_apple && ke.modifiers.shift {
+            match keycode {
+                key_codes::Home => {
+                    return Some(TextShortcut::Move(TextCursorDirection::StartOfText));
+                }
+                key_codes::End => return Some(TextShortcut::Move(TextCursorDirection::EndOfText)),
+                _ => (),
+            }
+        }
+
         if let Ok(direction) = TextCursorDirection::try_from(keycode) {
             Some(TextShortcut::Move(direction))
         } else {
@@ -1299,6 +1466,8 @@ pub enum StandardShortcut {
     Paste,
     /// Select All
     SelectAll,
+    /// Clear the selection
+    Deselect,
     /// Find/Search Something
     Find,
     /// Save Something
@@ -1327,6 +1496,13 @@ pub enum TextShortcut {
     DeleteWordBackward,
     /// Delete to the left of the cursor until the start of the line
     DeleteToStartOfLine,
+    /// Delete to the right of the cursor until the end of the paragraph,
+    /// or the line break when the cursor is already there
+    DeleteToEndOfParagraph,
+    /// Insert a line break after the cursor
+    OpenLine,
+    /// Swap the characters around the cursor, or the two before it at the end of a line
+    Transpose,
 }
 
 /// Represents how an item's key_event handler dealt with a key event.
@@ -1414,7 +1590,14 @@ impl ClickState {
     /// come from the same clock, which only the context can name.
     pub fn check_repeat(&self, mouse_event: MouseEvent, ctx: &crate::SlintContext) -> MouseEvent {
         match mouse_event {
-            MouseEvent::Pressed { position, button, touch_finger_id, event_time, .. } => {
+            MouseEvent::Pressed {
+                position,
+                button,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+                ..
+            } => {
                 self.last_press_position.set(position);
                 self.pressed.set(true);
                 let instant_now = crate::animations::Instant::now(ctx);
@@ -1440,9 +1623,17 @@ impl ClickState {
                     click_count: self.click_count.get(),
                     touch_finger_id,
                     event_time,
+                    is_activation_click,
                 };
             }
-            MouseEvent::Released { position, button, touch_finger_id, event_time, .. } => {
+            MouseEvent::Released {
+                position,
+                button,
+                touch_finger_id,
+                event_time,
+                is_activation_click,
+                ..
+            } => {
                 self.pressed.set(false);
                 return MouseEvent::Released {
                     position,
@@ -1450,6 +1641,7 @@ impl ClickState {
                     click_count: self.click_count.get(),
                     touch_finger_id,
                     event_time,
+                    is_activation_click,
                 };
             }
             // A cancelled press doesn't count towards a double click.
@@ -1654,7 +1846,8 @@ pub(crate) fn handle_mouse_grab(
         let g = item.geometry();
         event.translate(-g.origin.to_vector());
         if window_adapter.renderer().supports_transformations()
-            && let Some(inverse_transform) = item.inverse_children_transform()
+            && let Some(inverse_transform) =
+                item.children_transform().and_then(|transform| transform.inverse())
         {
             event.transform(inverse_transform);
         }
@@ -1743,19 +1936,13 @@ pub(crate) fn send_exit_events(
     new_input_state.delayed_exit_items.extend(old_input_state.delayed_exit_items.iter().cloned());
     new_input_state.send_delayed_exit_events(window_adapter);
 
+    let supports_transformations = window_adapter.renderer().supports_transformations();
     let mut clipped = false;
     for (idx, it) in old_input_state.item_stack.iter().enumerate() {
         let Some(item) = it.0.upgrade() else { break };
         let g = item.geometry();
         let contains = pos.is_some_and(|p| g.contains(p));
-        if let Some(p) = pos.as_mut() {
-            *p -= g.origin.to_vector();
-            if window_adapter.renderer().supports_transformations()
-                && let Some(inverse_transform) = item.inverse_children_transform()
-            {
-                *p = inverse_transform.transform_point(p.cast()).cast();
-            }
-        }
+        pos = pos.and_then(|p| item.map_to_children(p, supports_transformations));
         if !contains || clipped {
             if item.borrow().as_ref().clips_children() {
                 clipped = true;
@@ -2027,10 +2214,14 @@ fn send_mouse_event_to_item(
     let mut event_for_children = mouse_event.clone();
     // Unapply the translation to go from 'world' space to local space
     event_for_children.translate(-geom.origin.to_vector());
-    if window_adapter.renderer().supports_transformations() {
-        // Unapply other transforms.
-        if let Some(inverse_transform) = item_rc.inverse_children_transform() {
-            event_for_children.transform(inverse_transform);
+    let mut children_reachable = true;
+    // Unapply other transforms.
+    if window_adapter.renderer().supports_transformations()
+        && let Some(transform) = item_rc.children_transform()
+    {
+        match transform.inverse() {
+            Some(inverse_transform) => event_for_children.transform(inverse_transform),
+            None => children_reachable = false,
         }
     }
 
@@ -2084,7 +2275,7 @@ fn send_mouse_event_to_item(
     };
 
     result.item_stack.push((item_rc.downgrade(), filter_result));
-    if forward_to_children {
+    if forward_to_children && children_reachable {
         let mut actual_visitor =
             |component: &ItemTreeRc, index: u32, _: Pin<ItemRef>| -> VisitChildrenResult {
                 let child = ItemRc::new(component.clone(), index);
@@ -2203,7 +2394,13 @@ fn send_mouse_event_to_item(
 pub(crate) struct TextCursorBlinker {
     cursor_visible: Property<bool>,
     cursor_blink_timer: crate::timers::Timer,
+    /// How many more times the cursor toggles before it stays visible until the next `show`.
+    toggles_left: core::cell::Cell<u32>,
 }
+
+/// How long the cursor blinks without being moved or typed with, as in GTK's
+/// `gtk-cursor-blink-timeout`, after which it stays visible.
+const BLINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl TextCursorBlinker {
     /// Creates a new instance, wrapped in a Pin<Rc<_>> because the boolean property
@@ -2212,6 +2409,7 @@ impl TextCursorBlinker {
         Rc::pin(Self {
             cursor_visible: Property::new(true),
             cursor_blink_timer: Default::default(),
+            toggles_left: Default::default(),
         })
     }
 
@@ -2236,7 +2434,11 @@ impl TextCursorBlinker {
         self.cursor_visible.set(true);
         if cycle_duration.is_zero() {
             self.stop();
-        } else if self.cursor_blink_timer.running() {
+            return;
+        }
+        let half_cycle = (cycle_duration / 2).max(Duration::from_millis(1));
+        self.toggles_left.set((BLINK_TIMEOUT.div_duration_f32(half_cycle) as u32).max(1));
+        if self.cursor_blink_timer.running() {
             self.cursor_blink_timer.restart();
         } else {
             let toggle_cursor = {
@@ -2247,7 +2449,14 @@ impl TextCursorBlinker {
                             .cursor_visible()
                             .apply_pin(blinker.as_ref())
                             .get();
-                        blinker.cursor_visible.set(!visible);
+                        let left = blinker.toggles_left.get().saturating_sub(1);
+                        blinker.toggles_left.set(left);
+                        if left == 0 {
+                            blinker.cursor_visible.set(true);
+                            blinker.cursor_blink_timer.stop();
+                        } else {
+                            blinker.cursor_visible.set(!visible);
+                        }
                     }
                 }
             };
@@ -2503,6 +2712,7 @@ impl TouchState {
                 click_count: 0,
                 touch_finger_id: id + 1,
                 event_time: None,
+                is_activation_click: false,
             });
         } else if total == 2 {
             // Second finger: transition Idle → TwoFingersDown.
@@ -2531,6 +2741,7 @@ impl TouchState {
                 click_count: 0,
                 touch_finger_id: id + 1,
                 event_time: None,
+                is_activation_click: false,
             });
         }
         // 3+ fingers: tracked in active_touches but ignored for gesture.
@@ -2604,11 +2815,16 @@ impl TouchState {
 
                     let current_scale =
                         if initial_distance > 0.0 { dist / initial_distance } else { 1.0 };
-                    let scale_delta = current_scale - last_scale;
+                    // Fingers on one point have neither a scale nor an angle, so the gesture keeps the last ones,
+                    // and continues from them once the fingers separate.
+                    let coincide = current_scale <= 0.0;
+                    // ScaleRotateGestureHandler multiplies its scale by `1 + delta`, as for a trackpad's magnification.
+                    let scale_delta = if coincide { 0.0 } else { current_scale / last_scale - 1.0 };
 
                     // `.signed()` wraps to [-pi, pi] so crossing the ±180°
                     // atan2 boundary doesn't produce a full-revolution jump.
-                    let rotation_delta = (angle - last_angle).signed().to_degrees();
+                    let rotation_delta =
+                        if coincide { 0.0 } else { (angle - last_angle).signed().to_degrees() };
 
                     // Update the mutable state for next frame.
                     if let GestureRecognitionState::Pinching {
@@ -2616,6 +2832,7 @@ impl TouchState {
                         last_angle: ref mut la,
                         ..
                     } = self.gesture_state
+                        && !coincide
                     {
                         *ls = current_scale;
                         *la = angle;
@@ -2661,6 +2878,7 @@ impl TouchState {
                             click_count: 0,
                             touch_finger_id: id + 1,
                             event_time: None,
+                            is_activation_click: false,
                         });
                     }
                     events.push(MouseEvent::Exit);
@@ -2678,6 +2896,7 @@ impl TouchState {
                             click_count: 0,
                             touch_finger_id: remaining.id + 1,
                             event_time: None,
+                            is_activation_click: false,
                         });
                     } else {
                         self.primary_touch_id = None;
@@ -2723,6 +2942,7 @@ impl TouchState {
                         click_count: 0,
                         touch_finger_id: rid + 1,
                         event_time: None,
+                        is_activation_click: false,
                     });
                 } else {
                     events.push(MouseEvent::Exit);
@@ -2738,6 +2958,7 @@ mod touch_tests {
     extern crate alloc;
     use alloc::vec;
     use alloc::vec::Vec;
+    use core::assert_matches;
 
     use super::*;
     use crate::lengths::LogicalPoint;
@@ -2968,12 +3189,12 @@ mod touch_tests {
         // Finger 2 down → synthesized release for finger 1.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::Released(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move finger 2 far enough to trigger pinch (> 8px threshold).
         let evs = state.process(2, pt(220.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert_eq!(classify(&evs), vec![Ev::PinchStarted, Ev::RotationStarted]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
     }
 
     #[test]
@@ -2986,7 +3207,7 @@ mod touch_tests {
         // Small movement within threshold.
         let evs = state.process(2, pt(202.0, 200.0), TouchPhase::Moved, None, Default::default());
         assert!(classify(&evs).is_empty());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
     }
 
     #[test]
@@ -2999,7 +3220,7 @@ mod touch_tests {
 
         // Move finger 2 to (120, 0) to exceed threshold and start pinching.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Now move finger 2 further to (180, 0).
         // New distance = 180, initial distance (re-snapshotted) = 120.
@@ -3012,6 +3233,33 @@ mod touch_tests {
         } else {
             panic!("expected PinchMoved, got {:?}", classified[0]);
         }
+
+        // Scale = 240/120 = 2.0, which is 1.5 * (1 + delta), so delta = 1/3.
+        let evs = state.process(2, pt(240.0, 0.0), TouchPhase::Moved, None, Default::default());
+        if let Ev::PinchMoved(delta) = classify(&evs)[0] {
+            assert!((delta - 1.0 / 3.0).abs() < 0.01, "expected ~0.333, got {}", delta);
+        } else {
+            panic!("expected PinchMoved");
+        }
+    }
+
+    #[test]
+    fn pinch_continues_after_the_fingers_meet() {
+        let mut state = TouchState::default();
+        state.process(1, pt(0.0, 0.0), TouchPhase::Started, None, Default::default());
+        state.process(2, pt(100.0, 0.0), TouchPhase::Started, None, Default::default());
+        // Pinching, from a distance of 120.
+        state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
+
+        // The fingers meet: no change, instead of a scale of 0 that a ratio can't leave.
+        let evs = state.process(2, pt(0.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(0.0), Ev::RotationMoved(0.0)]);
+        let evs = state.process(2, pt(0.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(0.0), Ev::RotationMoved(0.0)]);
+
+        // Apart again at 240: twice the distance of the last scale before they met, 1.0.
+        let evs = state.process(2, pt(240.0, 0.0), TouchPhase::Moved, None, Default::default());
+        assert_eq!(classify(&evs), vec![Ev::PinchMoved(1.0), Ev::RotationMoved(0.0)]);
     }
 
     #[test]
@@ -3025,7 +3273,7 @@ mod touch_tests {
 
         // Move finger 2 far enough to trigger gesture.
         state.process(2, pt(120.0, 0.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate ~45° clockwise: move finger 2 from (120, 0) to roughly
         // (70.7, 70.7) which is at 45° from origin.
@@ -3052,7 +3300,7 @@ mod touch_tests {
 
         // Trigger gesture by moving far enough.
         state.process(2, pt(-120.0, -10.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
 
         // Rotate across the ±180° boundary: move finger 2 to (-100, 10).
         // New angle = atan2(10, -100) ≈ 174.3°.
@@ -3088,7 +3336,7 @@ mod touch_tests {
         let evs = state.process(2, pt(120.0, 0.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         assert_eq!(classified, vec![Ev::PinchEnded, Ev::RotationEnded, Ev::Pressed(0.0, 0.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3113,14 +3361,14 @@ mod touch_tests {
 
         state.process(1, pt(100.0, 200.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(200.0, 200.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Lift finger 2 without exceeding movement threshold.
         let evs = state.process(2, pt(200.0, 200.0), TouchPhase::Ended, None, Default::default());
         let classified = classify(&evs);
         // Remaining finger 1 gets re-pressed.
         assert_eq!(classified, vec![Ev::Pressed(100.0, 200.0)]);
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Idle));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Idle);
         assert_eq!(state.primary_touch_id, Some(1));
     }
 
@@ -3181,11 +3429,11 @@ mod touch_tests {
         // Two fingers at the exact same position → distance = 0.
         state.process(1, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
         state.process(2, pt(100.0, 100.0), TouchPhase::Started, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::TwoFingersDown { .. });
 
         // Move one finger far enough to trigger gesture.
         let evs = state.process(2, pt(120.0, 100.0), TouchPhase::Moved, None, Default::default());
-        assert!(matches!(state.gesture_state, GestureRecognitionState::Pinching { .. }));
+        assert_matches!(state.gesture_state, GestureRecognitionState::Pinching { .. });
         let classified = classify(&evs);
         assert_eq!(classified.len(), 2);
         assert_eq!(classified[0], Ev::PinchStarted);
@@ -3233,9 +3481,9 @@ mod tests {
                 KeyboardModifiers { alt: false, control: true, shift: true, meta: false },
                 false,
                 false,
-                "⇧⌘Escape",
-                "Ctrl+Shift+Escape",
-                "Ctrl+Shift+Escape",
+                "⇧⌘⎋",
+                "Ctrl+Shift+Esc",
+                "Ctrl+Shift+Esc",
             ),
             (
                 "+",
@@ -3269,8 +3517,8 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Return",
-                "Return",
+                "↩",
+                "Enter",
                 "Return",
             ),
             (
@@ -3278,7 +3526,7 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
-                "Tab",
+                "⇥",
                 "Tab",
                 "Tab",
             ),
@@ -3296,9 +3544,54 @@ mod tests {
                 KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
                 false,
                 false,
+                "⌫",
                 "Backspace",
                 "Backspace",
-                "Backspace",
+            ),
+            (
+                "\u{0019}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⇤",
+                "Backtab",
+                "Backtab",
+            ),
+            (
+                "\u{F700}",
+                KeyboardModifiers { alt: true, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌥↑",
+                "Alt+Up",
+                "Alt+Up",
+            ),
+            (
+                "\u{F72D}",
+                KeyboardModifiers { alt: false, control: true, shift: false, meta: false },
+                false,
+                false,
+                "⌘⇟",
+                "Ctrl+PgDown",
+                "Ctrl+PgDown",
+            ),
+            (
+                "\u{007f}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "⌦",
+                "Del",
+                "Del",
+            ),
+            (
+                "\u{F72B}",
+                KeyboardModifiers { alt: false, control: false, shift: false, meta: false },
+                false,
+                false,
+                "↘",
+                "End",
+                "End",
             ),
         ];
 

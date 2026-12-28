@@ -35,6 +35,10 @@ Use the `slint-lsp` language server for hover, go-to-definition, and source diag
    If a `slint-project.json` applies, pass its containing directory as the absolute `projectRoot`.
    For a self-contained snippet, pass `source` instead of `path`.
    Pass `style` if the project uses a specific standard widget style.
+   Pass `colorScheme: "dark"` or `colorScheme: "light"` to set `Palette.color-scheme`, such as when asked for the dark mode version.
+   Only what reads `Palette.color-scheme` changes.
+   To show both schemes, check with each `colorScheme` rather than adding a light/dark switch to the UI.
+   Build a switch only when the design itself includes one, such as an appearance setting.
 2. Inspect the compiler diagnostics and the first-frame PNG.
    Check that layout children align as expected.
    Fix issues and run the check again.

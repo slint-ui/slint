@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 export component TestCase inherits Window {
 
@@ -64,10 +64,13 @@ export component TestCase inherits Window {
 
     in-out property<length> offset_x: -f.content_x;
     in-out property<length> offset_y: -f.content_y;
+    in-out property<length> content_y <=> f.content_y;
+    in-out property<length> flickable_x <=> f.x;
     in-out property<bool> inner_ta_pressed: inner_ta.pressed;
     in-out property<bool> inner_ta_has_hover: inner_ta.has_hover;
     in-out property<string> inner_ta_events;
     in-out property<bool> ta2_has_hover: ta2.has_hover;
+    in-out property<bool> ta2_pressed: ta2.pressed;
     in-out property<length> inner_offset_x: -inner_f.content_x;
     in-out property<length> inner_offset_y: -inner_f.content_y;
     in-out property<int> clicked;
@@ -77,8 +80,7 @@ export component TestCase inherits Window {
 
 /*
 
-```rust
-// Test 0
+```rust scroll_then_release_animates
 // Test that basic scrolling works, and that releasing the mouse animates
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::AutoBool;
@@ -139,8 +141,7 @@ assert_eq!(instance.get_clicked(), 0);
 assert_eq!(instance.get_double_clicked(), 0);
 ```
 
-```rust
-// Test 1
+```rust pan_from_inner_touch_area
 // Test interaction with inner mouse area
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::AutoBool;
@@ -281,9 +282,8 @@ assert!((instance.get_offset_x() - 75.).abs() < 5.); // only small animation on 
 assert!((instance.get_offset_y() - 55.).abs() < 5.);
 ```
 
-```rust
-// Test 1b
-// Same idea as Test 1's pan, but the pan threshold is crossed by a *gradual* drag
+```rust gradual_pan_within_forwarding_delay
+// Same idea as the pan in `pan_from_inner_touch_area`, but the pan threshold is crossed by a *gradual* drag
 // (a small move under the 8px threshold, then a bigger one) instead of a single big jump,
 // and entirely within the 100ms DelayForwarding window (no mock_elapsed_time before the pan
 // is detected). A gradual real-world drag routinely produces small moves before crossing the
@@ -308,11 +308,10 @@ assert!(!instance.get_inner_ta_pressed());
 assert!(!instance.get_inner_ta_has_hover(), "inner_ta should no longer be hovered once the Flickable took over the pan");
 ```
 
-```rust
-// Test 1c
-// Bounding case for Test 1b: same gradual drag, but the 100ms delay is allowed to resolve
+```rust gradual_pan_after_forwarding_delay
+// Bounding case for `gradual_pan_within_forwarding_delay`: same gradual drag, but the 100ms delay is allowed to resolve
 // (delivering a real Pressed to inner_ta) *before* the drag crosses the pan threshold, matching
-// Test 1's ordering. The press is no longer pending when the Flickable claims the pan,
+// `pan_from_inner_touch_area`'s ordering. The press is no longer pending when the Flickable claims the pan,
 // so the ordinary exit-event path in `send_exit_events` applies.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 let instance = TestCase::new().unwrap();
@@ -336,8 +335,7 @@ assert!(!instance.get_inner_ta_pressed());
 assert!(!instance.get_inner_ta_has_hover());
 ```
 
-```rust
-// Test 1d
+```rust pan_takes_inner_out_of_dispatch
 // A sub-threshold move during the delayed press enters inner_ta for the first time.
 // Crossing the pan threshold then takes inner_ta out of the dispatch path.
 // #5262
@@ -358,8 +356,7 @@ assert!(!instance.get_inner_ta_pressed());
 assert_eq!(instance.get_inner_ta_events(), "");
 ```
 
-```rust
-// Test 1e
+```rust nested_flickable_ignores_outer_pan
 // A nested Flickable also leaves the dispatch path when the outer one claims the pan.
 // The nested Flickable never received the press, so it holds no capture and must not scroll.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
@@ -383,8 +380,7 @@ assert_eq!(instance.get_inner_offset_x(), 0.);
 assert_eq!(instance.get_inner_offset_y(), 0.);
 ```
 
-```rust
-// Test 1f
+```rust pan_cancels_inner_grab_once
 // The Flickable takes the grab from a pressed inner_ta and cancels it.
 // inner_ta reports one Cancel for the whole pan, not one per event.
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
@@ -405,8 +401,7 @@ assert_eq!(instance.get_inner_ta_events(), "DC");
 assert!(!instance.get_inner_ta_pressed());
 ```
 
-```rust
-// Test 2
+```rust wheel_events_stay_synchronous
 // Test high-level wheel events stay synchronous
 use slint::{LogicalPosition, platform::{WindowEvent, Key} };
 use slint_testing::AutoBool;
@@ -430,8 +425,7 @@ if !cfg!(target_os = "macos") {
 }
 ```
 
-```rust
-// Test 2b
+```rust wheel_moves_animate_without_settle
 // Standalone wheel move events animate without a synthetic settle callback
 use slint::platform::WindowEvent;
 use slint_testing::{LogicalPoint, BackendMouseEvent, TouchPhase};
@@ -464,8 +458,7 @@ assert!((instance.get_offset_y() - 50.).abs() < 0.01, "Expected ~50, Received: {
 assert_eq!(instance.get_flicked(), 0);
 ```
 
-```rust
-// Test3
+```rust flicked_after_quick_release
 // Test flicked-Callback behavior
 // The pointer will be released after a short time after the last move event, so we start the animation
 use slint::{LogicalPosition, platform::{WindowEvent, PointerEventButton} };
@@ -503,8 +496,7 @@ instance.set_flicked(0);
 
 ```
 
-```rust
-// Test4
+```rust flicked_after_late_release
 // Test flicked-Callback behavior
 // The pointer will be released long after the last move event, so we don't start the animation
 use slint::{LogicalPosition, platform::{WindowEvent, PointerEventButton} };
@@ -541,8 +533,7 @@ assert_eq!(instance.get_flicked(), 0, "We should not execute the animation Flick
 instance.set_flicked(0);
 ```
 
-```rust
-// Test double click
+```rust double_click_reaches_inner_touch_area
 // Test interaction with inner mouse area
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::AutoBool;
@@ -590,8 +581,8 @@ assert_eq!(instance.get_offset_x(), 0.);
 assert_eq!(instance.get_offset_y(), 0.);
 ```
 
-```rust
-// Same as first test, but wait a bit before moving the mouse, and move only a tiny  ()
+```rust tiny_move_after_wait
+// Same as `scroll_then_release_animates`, but wait a bit before moving the mouse, and move only a tiny  ()
 use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
 use slint_testing::AutoBool;
 let instance = TestCase::new().unwrap();
@@ -626,7 +617,7 @@ assert_eq!(instance.get_offset_x(), 200.);
 assert_eq!(instance.get_offset_y(), 50.);
 slint_testing::mock_elapsed_time(50);
 // middle of the animation
-// NOTE: the value were changed compared to the first test because the timing is different
+// NOTE: the value were changed compared to `scroll_then_release_animates` because the timing is different
 assert!(instance.get_offset_x() > 210., "Expected > 210, Received: {}", instance.get_offset_x());
 assert!(instance.get_offset_y() > 41.);
 assert!(instance.get_offset_x() < 290.);
@@ -639,6 +630,137 @@ assert!(!instance.get_inner_ta_pressed());
 assert!(!instance.get_inner_ta_has_hover());
 assert_eq!(instance.get_clicked(), 0);
 assert_eq!(instance.get_double_clicked(), 0);
+```
+
+```rust virtual_keyboard
+// A virtual keyboard beside the Flickable doesn't take input from it.
+// Android below API 30 reports a visible navigation bar in landscape as a keyboard on the right,
+// which used to give the Flickable a negative height, so it dropped every press.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition, LogicalSize};
+use slint_testing::AutoBool;
+let instance = TestCase::new().unwrap();
+instance.window().set_size(LogicalSize::new(500., 500.));
+let flickable = slint_testing::ElementHandle::find_by_element_id(&instance, "TestCase::f")
+    .next()
+    .unwrap();
+slint_testing::set_flickable_physics(&flickable, AutoBool::Off, AutoBool::Off);
+let drag = |from: LogicalPosition, to: LogicalPosition| {
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: from });
+    slint_testing::mock_elapsed_time(5000);
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position: from, button: PointerEventButton::Left });
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position: to });
+    let offset_y = instance.get_offset_y();
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position: to, button: PointerEventButton::Left });
+    slint_testing::mock_elapsed_time(5000);
+    offset_y
+};
+
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(480., 0.),
+    LogicalSize::new(20., 500.),
+    i_slint_core::InternalToken,
+);
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(175.0, 175.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(50);
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(175.0, 175.0), button: PointerEventButton::Left });
+assert_eq!(instance.get_clicked(), 15_00015);
+assert_eq!(drag(LogicalPosition::new(300., 300.), LogicalPosition::new(300., 250.)), 50.);
+
+// A keyboard that starts below the Flickable's top but lies beside it doesn't clip it either.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(495., 300.),
+    LogicalSize::new(5., 200.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 400.), LogicalPosition::new(300., 350.)), before + 50.);
+
+// Nor does one on the left.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 0.),
+    LogicalSize::new(20., 500.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 300.), LogicalPosition::new(300., 250.)), before + 50.);
+
+// A keyboard over the bottom of the Flickable stops presses on the keyboard from reaching it.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 300.),
+    LogicalSize::new(500., 200.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 400.), LogicalPosition::new(300., 350.)), before);
+assert_eq!(drag(LogicalPosition::new(300., 250.), LogicalPosition::new(300., 200.)), before + 50.);
+
+// It also does when the Flickable extends past the window's left or right edge.
+for x in [-100., 100.] {
+    instance.set_flickable_x(x);
+    let before = instance.get_offset_y();
+    assert_eq!(drag(LogicalPosition::new(300., 400.), LogicalPosition::new(300., 350.)), before, "x: {x}");
+    assert_eq!(drag(LogicalPosition::new(300., 250.), LogicalPosition::new(300., 200.)), before + 50., "x: {x}");
+}
+instance.set_flickable_x(10.);
+
+// A keyboard that starts at or above the Flickable's top covers all of it.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 0.),
+    LogicalSize::new(500., 500.),
+    i_slint_core::InternalToken,
+);
+let before = instance.get_offset_y();
+assert_eq!(drag(LogicalPosition::new(300., 250.), LogicalPosition::new(300., 200.)), before);
+
+// A keyboard below the Flickable's bottom doesn't change how far it scrolls.
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(0., 495.),
+    LogicalSize::new(500., 5.),
+    i_slint_core::InternalToken,
+);
+instance.set_content_y(-1620.);
+slint_testing::mock_elapsed_time(5000);
+assert_eq!(instance.get_offset_y(), 1620.);
+
+// Beside the window, only a keyboard as wide as the window changes how far it scrolls.
+instance.set_flickable_x(500.);
+for (keyboard_x, keyboard_y, max_offset) in [(480., 0., 1620.), (0., 300., 1810.)] {
+    instance.window().set_virtual_keyboard(
+        LogicalPosition::new(keyboard_x, keyboard_y),
+        LogicalSize::new(500. - keyboard_x, 500. - keyboard_y),
+        i_slint_core::InternalToken,
+    );
+    instance.set_content_y(-2000.);
+    slint_testing::mock_elapsed_time(5000);
+    assert_eq!(instance.get_offset_y(), max_offset, "keyboard x: {keyboard_x}");
+}
+```
+
+```rust side_virtual_keyboard_keeps_input_above_window_top
+// A Flickable that starts above the window's top edge, scrolled up inside another one,
+// still gets input next to a keyboard rectangle that doesn't span its width.
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition, LogicalSize};
+use slint_testing::AutoBool;
+let instance = TestCase::new().unwrap();
+for id in ["TestCase::f", "TestCase::inner_f"] {
+    let flickable = slint_testing::ElementHandle::find_by_element_id(&instance, id).next().unwrap();
+    slint_testing::set_flickable_physics(&flickable, AutoBool::Off, AutoBool::Off);
+}
+// inner_f now spans window x 260..360 and y -30..70.
+instance.set_content_y(-290.);
+instance.window().set_virtual_keyboard(
+    LogicalPosition::new(300., 0.),
+    LogicalSize::new(200., 500.),
+    i_slint_core::InternalToken,
+);
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(280.0, 20.0) });
+assert!(instance.get_ta2_has_hover());
+slint_testing::mock_elapsed_time(5000);
+instance.window().dispatch_event(WindowEvent::PointerPressed { position: LogicalPosition::new(280.0, 20.0), button: PointerEventButton::Left });
+slint_testing::mock_elapsed_time(200);
+assert!(instance.get_ta2_pressed());
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(280.0, 20.0), button: PointerEventButton::Left });
+assert!(!instance.get_ta2_pressed());
 ```
 
 */

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The pre-rendered textures and bitmap fonts of a design, in the form the software renderer
 //! takes them.
@@ -49,8 +49,8 @@ pub struct PreRendered(TiVec<EmbeddedResourcesIdx, Option<Resource>>);
 
 impl PreRendered {
     #[cfg(feature = "std")]
-    pub fn from_document(document: &i_slint_compiler::object_tree::Document) -> Self {
-        Self::from_sendable(i_slint_compiler::embedded_resources::pre_rendered_resources(document))
+    pub fn from_compilation_unit(unit: &i_slint_compiler::llr::CompilationUnit) -> Self {
+        Self::from_sendable(i_slint_compiler::embedded_resources::pre_rendered_resources(unit))
     }
 
     pub fn from_sendable(resources: impl IntoIterator<Item = Option<PreRenderedResource>>) -> Self {

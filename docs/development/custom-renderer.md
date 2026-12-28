@@ -262,7 +262,7 @@ Ignored cases run when the command includes `-- --ignored`.
 
 References live under `tests/screenshots/references/femtovg/`.
 The tests use bundled fonts and the Fluent style for consistent output across platforms.
-Separate shadow checks verify cache invalidation and corner geometry.
+Checks a reference image can't express, such as shadow cache invalidation, run once per renderer in `tests/renderers/`.
 
 ### Testing Backend
 
@@ -308,7 +308,8 @@ internal/renderers/
 │   ├── itemrenderer.rs  # SkiaItemRenderer (ItemRenderer impl)
 │   ├── opengl_surface.rs
 │   ├── software_surface.rs
-│   ├── wgpu_29_surface.rs / wgpu_30_surface.rs
+│   ├── wgpu_30_surface.rs
+│   ├── wgpu_31_surface.rs
 │   └── wgpu_renderer.rs
 └── software/
     ├── api.rs           # SoftwareRenderer, LineBufferProvider

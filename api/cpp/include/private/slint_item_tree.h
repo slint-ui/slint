@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #pragma once
 
@@ -32,6 +32,14 @@ constexpr inline ItemTreeNode make_dyn_node(std::uint32_t offset, std::uint32_t 
 {
     return ItemTreeNode { ItemTreeNode::DynamicTree_Body { ItemTreeNode::Tag::DynamicTree, offset,
                                                            parent_index } };
+}
+
+/// Returns true if the node at `index` is an item without children.
+inline bool is_leaf_item(const cbindgen_private::Slice<ItemTreeNode> item_tree_array,
+                         std::intptr_t index)
+{
+    return index >= 0 && item_tree_array.ptr[index].tag == ItemTreeNode::Tag::Item
+            && item_tree_array.ptr[index].item.children_count == 0;
 }
 
 inline ItemRef get_item_ref(ItemTreeRef item_tree,
