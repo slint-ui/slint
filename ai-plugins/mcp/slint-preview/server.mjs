@@ -634,6 +634,16 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
     .replace("__INTERPRETER_URL__", interpreter.url)
     .replace("__CHANNEL__", channel);
 
+const skillInstructions =
+    "Load the slint skill, when available, before writing or changing Slint code: these tools check and show Slint, but the skill explains how to write it.";
+const previewInstructions = [
+    skillInstructions,
+    "Show the user each Slint UI you write as an interactive preview.",
+    "Call check_slint with prepare_preview: true, fix any diagnostics, then call publish_preview with the returned previewId.",
+    "The live preview is the visual result: share a screenshot only when the user asks for one.",
+    "Its toolbar switches Palette.color-scheme between light and dark, so don't publish a second preview for the other scheme.",
+].join("\n");
+
 const handlers = {
     initialize: (params) => {
         if (detectMcpApps) headless = !supportsMcpApps(params?.capabilities);
@@ -641,6 +651,7 @@ const handlers = {
             protocolVersion: params?.protocolVersion ?? "2025-06-18",
             capabilities: { tools: {}, resources: {} },
             serverInfo: { name: "slint-preview", version: pluginVersion, icons },
+            instructions: headless ? skillInstructions : previewInstructions,
         };
     },
     ping: () => ({}),

@@ -1,6 +1,6 @@
 ---
 name: slint
-description: Write, edit, debug, or review Slint UIs and host-language integration in Claude Code. Use for Slint docs, development guidance, compiler diagnostics, and first-frame screenshots.
+description: Load before using check_slint or publish_preview, and before writing Slint code. Write, edit, debug, or review Slint UIs and host-language integration in Claude Code. Use for Slint docs, development guidance, compiler diagnostics, first-frame screenshots, and inline previews.
 ---
 
 # Slint Skill for Claude Code
@@ -29,21 +29,32 @@ If the documentation tools are unavailable, open the matching release at
 
 Use the `slint-lsp` language server for hover, go-to-definition, and source diagnostics when it is installed.
 
-## Check Slint and Inspect the First Frame
+## Check and Preview
 
-1. Call `slint-preview`'s `check_slint` with the saved file's absolute `path`.
+`slint-preview` offers `publish_preview` where the host shows MCP Apps, such as Claude Desktop's Code tab.
+When it's available, set `prepare_preview: true` to show the user an interactive preview.
+
+1. Call `check_slint` with the saved file's absolute `path`.
    If a `slint-project.json` applies, pass its containing directory as the absolute `projectRoot`.
    For a self-contained snippet, pass `source` instead of `path`.
    Pass `style` if the project uses a specific standard widget style.
-   Pass `colorScheme: "dark"` or `colorScheme: "light"` to set `Palette.color-scheme`, such as when asked for the dark mode version.
+   Pass `colorScheme: "dark"` or `colorScheme: "light"` to set `Palette.color-scheme` for the check and the preview, such as when asked for the dark mode version.
    Only what reads `Palette.color-scheme` changes.
-   To show both schemes, check with each `colorScheme` rather than adding a light/dark switch to the UI.
-   Build a switch only when the design itself includes one, such as an appearance setting.
 2. Inspect the compiler diagnostics and the first-frame PNG.
    Check that layout children align as expected.
    Fix issues and run the check again.
+3. After a successful check, call `publish_preview` with the returned `previewId` if you prepared a preview.
+   Run another check if the preparation has expired or was already used.
 
-Use the returned PNG when sharing a screenshot.
+Use the live preview as the visual result when it is available.
+Share a screenshot only if the user requests one or the live preview is unavailable.
+Call `get_preview_screenshot` for the preview's current frame after the user interacts with it.
+Every preview has Light and Dark buttons in its toolbar, which set `Palette.color-scheme` for the previewed UI.
+Make light and dark colors follow `Palette.color-scheme`, and the toolbar switches them.
+Don't add a light/dark switch to the UI just to show both schemes, and don't publish a second preview for the other scheme.
+Without a live preview, check with each `colorScheme` to show both.
+Build a switch only when the design itself includes one, such as an appearance setting.
+
 Use the running app or its tests to verify host-language callbacks, models, and application state.
 
 ## `.slint` in 30 Seconds

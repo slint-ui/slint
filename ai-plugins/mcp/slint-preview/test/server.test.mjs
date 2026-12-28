@@ -88,6 +88,12 @@ test("reports the plugin version", async () => {
     );
 });
 
+test("tells the model to load the skill and publish a preview", async () => {
+    const { result } = await request("initialize", { protocolVersion: "2025-11-25" });
+    assert.match(result.instructions, /^Load the slint skill/);
+    assert.match(result.instructions, /prepare_preview: true.*publish_preview/s);
+});
+
 test("lists check_slint, publish_preview with its view, and app-only tools", async () => {
     const { result } = await request("tools/list");
     const preview = result.tools.find((t) => t.name === "publish_preview");
@@ -119,6 +125,7 @@ test("headless mode lists only check_slint and rejects preview calls", async () 
     const { result } = await request("tools/list");
     const previewTools = result.tools.filter((tool) => tool.name !== "check_slint");
     const requests = [
+        { method: "initialize", params: { protocolVersion: "2025-11-25" } },
         { method: "tools/list" },
         ...previewTools.map(({ name }) => ({
             method: "tools/call",
@@ -140,7 +147,9 @@ test("headless mode lists only check_slint and rejects preview calls", async () 
         timeout: 5000,
     });
     const responses = output.trim().split("\n").map((line) => JSON.parse(line));
-    const [listing, ...calls] = responses.sort((left, right) => left.id - right.id);
+    const [initialized, listing, ...calls] = responses.sort((left, right) => left.id - right.id);
+    assert.match(initialized.result.instructions, /^Load the slint skill/);
+    assert.doesNotMatch(initialized.result.instructions, /publish_preview/);
     const [checkTool] = listing.result.tools;
     assert.deepEqual(listing.result.tools.map((tool) => tool.name), ["check_slint"]);
     assert.ok(!Object.hasOwn(checkTool.inputSchema.properties, "prepare_preview"));
