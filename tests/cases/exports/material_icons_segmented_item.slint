@@ -16,5 +16,5 @@ export component TestCase inherits Window {
         items: root.items;
     }
 
-    out property <bool> test: root.items.length == 2 && root.items[0].icon.width > 0 && root.items[1].icon.width > 0;
+    out property <bool> test: root.items.length == 2 && root.items[0].icon == Icons.check && root.items[1].icon == Icons.close;
 }
