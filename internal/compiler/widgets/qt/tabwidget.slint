@@ -41,6 +41,14 @@ component QtTabBarBase inherits TabBarBase {
                 root.current = root.next-tab();
                 return accept;
             }
+            if (event.text == Key.Home) {
+                root.current = 0;
+                return accept;
+            }
+            if (event.text == Key.End) {
+                root.current = root.num-tabs - 1;
+                return accept;
+            }
             return reject;
         }
     }

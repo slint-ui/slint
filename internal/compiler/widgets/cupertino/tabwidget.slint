@@ -148,6 +148,14 @@ component CupertinoTabBarBase inherits TabBarBase {
                  self.focused-tab = Math.min(self.focused-tab + 1, root.num-tabs - 1);
                  return accept;
             }
+            if (event.text == Key.Home) {
+                self.focused-tab = 0;
+                return accept;
+            }
+            if (event.text == Key.End) {
+                self.focused-tab = root.num-tabs - 1;
+                return accept;
+            }
             return reject;
         }
 
