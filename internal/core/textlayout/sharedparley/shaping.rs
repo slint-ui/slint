@@ -10,6 +10,7 @@
 //! dependencies, so neither may shape through anything narrower.
 
 use super::*;
+use crate::lengths::LengthRound;
 
 /// Font size of inline `code` runs, as a fraction of the surrounding body
 /// text. Matches the convention used by GitHub-style markdown renderers — the
@@ -50,7 +51,7 @@ pub(super) struct LayoutWithoutLineBreaksBuilder {
 impl LayoutWithoutLineBreaksBuilder {
     /// The x offset of one block quote level, in whole pixels.
     pub(super) fn quote_step(&self) -> PhysicalLength {
-        PhysicalLength::new((self.pixel_size * self.scale_factor * QUOTE_INDENT_EM).get().round())
+        (self.pixel_size * self.scale_factor * QUOTE_INDENT_EM).round()
     }
 
     pub(super) fn new(

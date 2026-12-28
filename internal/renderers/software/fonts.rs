@@ -11,7 +11,7 @@ use i_slint_core::graphics::OwnedStorage;
 use i_slint_core::graphics::{BitmapFont, FontRequest, Storage};
 #[cfg(feature = "systemfonts")]
 use i_slint_core::graphics::{Rgba8Pixel, SharedPixelBuffer};
-use i_slint_core::lengths::ScaleFactor;
+use i_slint_core::lengths::{LengthRound, ScaleFactor};
 use i_slint_core::shared_pointer::SharedPtr;
 #[cfg(feature = "owned-pre-rendered-resources")]
 use i_slint_core::shared_pointer::SharedWeak;
@@ -165,7 +165,7 @@ pub trait GlyphRenderer {
     fn scale_delta(&self) -> Fixed<u16, 8>;
 }
 
-pub(super) use i_slint_core::textlayout::DEFAULT_FONT_SIZE;
+use i_slint_core::textlayout::DEFAULT_FONT_SIZE;
 
 mod pixelfont;
 #[cfg(feature = "systemfonts")]
@@ -229,6 +229,10 @@ impl i_slint_core::textlayout::FontMetrics<TextLength> for Font {
     }
 }
 
+fn physical_pixel_size(request: &FontRequest, scale_factor: ScaleFactor) -> PhysicalLength {
+    (request.pixel_size.unwrap_or(DEFAULT_FONT_SIZE).cast() * scale_factor).round().cast()
+}
+
 pub fn match_font(
     request: &FontRequest,
     scale_factor: ScaleFactor,
@@ -239,8 +243,7 @@ pub fn match_font(
         .weight
         .and_then(|weight| weight.try_into().ok())
         .unwrap_or(/* CSS normal */ 400);
-    let requested_pixel_size: PhysicalLength =
-        (request.pixel_size.unwrap_or(DEFAULT_FONT_SIZE).cast() * scale_factor).cast();
+    let requested_pixel_size = physical_pixel_size(request, scale_factor);
     let nearest_weight = |family: Option<&str>, italic: Option<bool>| {
         BITMAP_FONTS.with(|fonts| {
             fonts

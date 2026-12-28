@@ -63,6 +63,17 @@ impl<T: Copy, U> PointLengths for euclid::Vector2D<T, U> {
     }
 }
 
+/// Rounding for [`euclid::Length`], which euclid only provides for points, sizes, and rects.
+pub trait LengthRound {
+    fn round(self) -> Self;
+}
+
+impl<T: euclid::num::Round, U> LengthRound for euclid::Length<T, U> {
+    fn round(self) -> Self {
+        euclid::Length::new(self.0.round())
+    }
+}
+
 pub trait RectLengths {
     type SizeType;
     type LengthType;
