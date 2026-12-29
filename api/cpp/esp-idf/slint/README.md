@@ -31,6 +31,7 @@ On ESP32 devices, use it under either of these licenses, at your choice:
 
 - [GNU GPLv3](https://github.com/slint-ui/slint/blob/master/LICENSES/GPL-3.0-only.txt): free of charge for open-source firmware.
 - [Commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-4.0.md): for closed-source firmware.
+  It's free for one person's own projects with the Individual plan, including the self-employed. Companies need a paid plan.
   See the [pricing](https://slint.dev/pricing).
 
 The [Licensing FAQ](https://github.com/slint-ui/slint/blob/master/FAQ.md#licensing) covers the details.
