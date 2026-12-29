@@ -92,6 +92,15 @@ export component InspectorPane inherits Rectangle {
 
                 if InspectorContext.is-title-selection(): InspectorTitleSection { history-key(event) => { return root.history-key(event); } }
 
+                if InspectorContext.has-no-frame-selection(): InspectorSection {
+                    title: @tr("InspectorWindowSection" => "Window");
+
+                    InspectorBooleanPropertyRow {
+                        label: @tr("InspectorWindowSection" => "No Frame");
+                        property-name: "no-frame";
+                    }
+                }
+
                 if InspectorContext.has-text-property-selection(): InspectorTextContentSection { history-key(event) => { return root.history-key(event); } }
 
                 if ((InspectorContext.has-root-background-selection() && !InspectorContext.is-title-selection()) || InspectorContext.is-rectangle-selection()): InspectorSection {
