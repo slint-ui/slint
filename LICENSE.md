@@ -19,7 +19,6 @@ You can use the Slint framework under ***any*** of the following licenses, at yo
 1. [Royalty-free License](LICENSES/LicenseRef-Slint-Royalty-free-2.0.md) - Permits use in **proprietary** desktop, mobile, and web applications **at no cost**. Use in embedded systems is excluded.
 2. [GNU GPLv3](LICENSES/GPL-3.0-only.txt) - Permits use in **open source software** under GPL-compatible terms, **at no cost**, for desktop, mobile, and web applications, as well as for embedded systems.
 3. [Commercial license](LICENSES/LicenseRef-Slint-Software-4.0.md) - Permits use in **proprietary** applications, including desktop, mobile, web, and embedded systems.
-   The Individual plan is **free** for one person's own projects, including embedded systems.
    See the [pricing page](https://slint.dev/pricing) for the available plans.
 
 ### What This Means in Practice
@@ -31,8 +30,6 @@ You can use the Slint framework under ***any*** of the following licenses, at yo
   Both the Royalty-free and Commercial licenses cover proprietary desktop, mobile, and web applications.
   The Royalty-free License is free, as long as you disclose that you use Slint (for example with the `AboutSlint` widget or the Slint badge); without that disclosure, use the Commercial license.
   A Commercial license is required for embedded systems, regardless of disclosure.
-- **Are you one person, working on your own projects?**
-  The Individual plan gives you the Commercial license for free, for proprietary applications and embedded systems, up to a yearly number of devices.
 
 The Royalty-free License is meant for applications that run on a user's own general-purpose computer or phone, installed as one application among many.
 It does not cover embedded systems — computer systems that perform a specific task within a larger mechanical or electrical system — which need the Commercial license.
