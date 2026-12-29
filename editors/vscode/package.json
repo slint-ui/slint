@@ -262,17 +262,17 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "pnpm build:wasm_lsp-release && pnpm compile-production && pnpm build:ai-plugin && shx echo \"GPL-3.0-only OR LicenseRef-Slint-Software-4.0\" > LICENSE.txt",
+    "vscode:prepublish": "pnpm build:wasm_lsp-release && pnpm compile-production && pnpm build:ai-plugin && node tasks.mjs license",
     "build:ai-plugin": "node ../../ai-plugins/mcp/slint-preview/build-checker.mjs --release && node package-ai-plugin.mjs",
     "build:lsp": "cargo build -p slint-lsp",
     "build:lsp-release": "cargo build --release -p slint-lsp",
-    "build:wasm_lsp": "shx pwd | xargs -I {} wasm-pack build --dev --target web --no-pack ../../tools/lsp --out-dir {}/out -- --no-default-features --features backend-winit,renderer-femtovg,preview",
-    "build:wasm_lsp-release": "shx pwd | xargs -I {} wasm-pack build --release --target web --no-pack ../../tools/lsp --out-dir {}/out -- --no-default-features --features backend-winit,renderer-femtovg,preview",
-    "build:grammar": "node ../grammar/build.mjs && shx cp ../grammar/dist/slint.tmLanguage.json .",
+    "build:wasm_lsp": "wasm-pack build --dev --target web --no-pack ../../tools/lsp --out-dir ../../editors/vscode/out -- --no-default-features --features backend-winit,renderer-femtovg,preview",
+    "build:wasm_lsp-release": "wasm-pack build --release --target web --no-pack ../../tools/lsp --out-dir ../../editors/vscode/out -- --no-default-features --features backend-winit,renderer-femtovg,preview",
+    "build:grammar": "node ../grammar/build.mjs && node tasks.mjs copy-grammar",
     "compile": "pnpm build:grammar && node ./esbuild.js",
     "compile-production": "pnpm build:grammar && node ./esbuild.js --production",
     "package": "pnpm dlx @vscode/vsce package --no-dependencies",
-    "local-package": "shx mkdir -p bin && shx cp ../../target/debug/slint-lsp* bin/ && pnpm run package",
+    "local-package": "node tasks.mjs copy-lsp && pnpm run package",
     "watch": "pnpm build:grammar && tsc -watch -p ./",
     "pretest": "pnpm compile && pnpm check",
     "check": "biome check",
@@ -282,22 +282,18 @@
     "lint:fix": "biome lint --fix",
     "type-check": "tsc --noEmit -p src/tsconfig.json",
     "test": "node ./out/test/runTest.js",
-    "clean": "shx rm -rf out bin LICENSE.txt slint.tmLanguage.json slint-*.vsix"
+    "clean": "node tasks.mjs clean"
   },
   "dependencies": {
-    "fs-extra": "11.4.1",
-    "simple-git": "4.3.0",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-types": "3.18.6"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
-    "@types/fs-extra": "11.0.4",
     "@types/node": "catalog:",
     "@types/vscode": "1.82.0",
     "esbuild": "0.28.2",
-    "shx": "0.4.0",
     "typescript": "catalog:"
   }
 }

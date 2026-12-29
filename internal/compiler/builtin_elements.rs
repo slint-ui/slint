@@ -1404,6 +1404,18 @@ fn build(l: &mut Loader) {
         out property <length> pressed-y;
         /// Set to `true` by the `TouchArea` when the mouse is pressed over it.
         out property <bool> pressed;
+        /// Set this property to `false` to ignore the click that activates the window.
+        ///
+        /// On macOS, a click on an inactive window brings the window forward and also reaches the `TouchArea`.
+        /// By default, the `TouchArea` handles that click like any other.
+        /// Opt out for actions that users mustn't trigger by accident, such as deleting an item or another irreversible action.
+        /// Keep the default where native macOS controls react to the first click:
+        /// toolbar buttons, sliders, tabs, list rows, and links.
+        ///
+        /// With `false`, the `TouchArea` ignores the activating click: `pressed` stays `false`, and `clicked`, `double-clicked`, and `moved` aren't invoked.
+        /// `pointer-event` is invoked either way.
+        /// Use its `is-activation-click` field to tell the two cases apart.
+        @since("1.20") in property <bool> accepts-activation-clicks: true;
         /// Invoked when clicked: A finger or the left mouse button is pressed, then released on this element. \{#sls.ref.toucharea.clicked}
         ///
         /// <OnlyInSC>
@@ -2789,6 +2801,61 @@ fn build(l: &mut Loader) {
     }
 
     element! {
+        /// `DialogLayout` places one main element above a row of buttons,
+        /// in the order of the target platform, like the content of a <Link type="Dialog"/>.
+        ///
+        /// Use it to lay out dialog content in place, for example within a <Link type="PopupWindow"/>.
+        ///
+        /// ```slint
+        /// import { StandardButton } from "std-widgets.slint";
+        /// export component Example inherits Window {
+        ///     DialogLayout {
+        ///         Text { text: "Save changes?"; }
+        ///         StandardButton { kind: ok; }
+        ///         StandardButton { kind: cancel; }
+        ///     }
+        /// }
+        /// ```
+        ///
+        /// A `DialogLayout` has one child element that isn't a button,
+        /// and any number of `StandardButton` widgets or other buttons with the `dialog-button-role` property.
+        /// The `kind` of a `StandardButton` and the `dialog-button-role` must be constant,
+        /// and two `StandardButton`s can't have the same `kind`.
+        /// \group:layouts
+        @since("1.20")
+        DialogLayout {
+            //! ## Padding Properties
+            //!
+            //! ### padding
+            //! <SlintProperty propName="padding" typeName="length" defaultValue="the style's layout padding">
+            //! The padding around the content and the buttons. This single value is applied to all sides.
+            //! </SlintProperty>
+            //!
+            //! To target specific sides with different values use the following properties:
+            //!
+            //! ### padding-left
+            //! <SlintProperty propName="padding-left" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-right
+            //! <SlintProperty propName="padding-right" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-top
+            //! <SlintProperty propName="padding-top" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-bottom
+            //! <SlintProperty propName="padding-bottom" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+        }
+    }
+
+    element! {
         /// ```slint
         /// export component Foo inherits Window {
         ///     width: 200px;
@@ -3822,6 +3889,8 @@ fn build(l: &mut Loader) {
         /// callback handler, so it can be handled from the native code: For example if there is a button of kind `cancel`,
         /// a `cancel_clicked` callback will be added.
         /// Each of these automatically-generated callbacks is an alias for the `clicked` callback of the associated `StandardButton`.
+        ///
+        /// To lay out content and buttons within another element, such as a <Link type="PopupWindow"/>, use <Link type="DialogLayout"/>.
         ///
         /// ## Properties
         ///

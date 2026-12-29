@@ -121,7 +121,7 @@ jobs:
             # mesa-vulkan-drivers provides llvmpipe, the WGPU adapter for the FemtoVG screenshot tests.
             - uses: ./.github/actions/install-linux-dependencies
               with:
-                  extra-packages: clang libavcodec-dev libavformat-dev libavutil-dev libavfilter-dev libavdevice-dev libasound2-dev pkg-config libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good mesa-vulkan-drivers
+                  extra-packages: weston clang libavcodec-dev libavformat-dev libavutil-dev libavfilter-dev libavdevice-dev libasound2-dev pkg-config libunwind-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good mesa-vulkan-drivers
             - uses: ./.github/actions/install-skia-dependencies
             - uses: TheMrMilchmann/setup-msvc-dev@v4
               if: runner.os == 'Windows'

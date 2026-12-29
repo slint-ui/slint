@@ -189,6 +189,7 @@ slint = { path = "../../../api/rs/slint", default-features = false, features = [
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.14.0", default-features = false }
+tempfile = { version = "3.12.0" }
 
 [package.metadata.docs.rs]
 features = ["wayland", "renderer-software", "raw-window-handle-06"]
@@ -231,3 +232,8 @@ harness = false
 [[test]]
 name = "popup_keeps_pointer_grab"
 harness = false
+
+[[test]]
+name = "wayland_compositor_exit"
+harness = false
+required-features = ["wayland", "renderer-software"]
