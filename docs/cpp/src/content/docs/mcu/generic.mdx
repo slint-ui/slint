@@ -9,6 +9,17 @@ We aim to support many different MCUs and their respective software development 
 For those environments where we can't provide an out-of-the-box integration, we provide the
 following generic instructions on what's needed to compile and use Slint.
 
+## Cortex-M4F and Cortex-M7F: No Rust Needed
+
+Each Slint release has a prebuilt library for these chips:
+
+1. Download `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz` from the [latest release](https://github.com/slint-ui/slint/releases/latest) and extract it.
+2. Set `CMAKE_PREFIX_PATH` to the extracted directory.
+3. Set `DEFAULT_SLINT_EMBED_RESOURCES` to `embed-for-software-renderer`, to embed images and fonts in the binary.
+
+For an STM32 board, see the [step-by-step instructions](../stm32/generic/).
+For other chips, compile Slint yourself as described below.
+
 ## Prerequisites
 
 * Install Rust by following the [Rust Getting Started Guide](https://www.rust-lang.org/learn/get-started). If you already
