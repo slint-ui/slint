@@ -123,6 +123,10 @@ bind_java_type! {
             name = "clear_text_input_client",
             sig = (),
         },
+        fn hide_cursor_handle {
+            name = "hide_cursor_handle",
+            sig = (),
+        },
         fn hide_action_menu {
             name = "hide_action_menu",
             sig = (),
@@ -738,6 +742,11 @@ impl JavaHelper {
         self.with_jni_env(|env, helper| helper.show_action_menu(env))
     }
 
+    /// Hides a lone cursor handle, but not the menu that a tap on it opened.
+    pub fn hide_cursor_handle(&self) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| helper.hide_cursor_handle(env))
+    }
+
     pub fn hide_action_menu(&self) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| helper.hide_action_menu(env))
     }
@@ -1068,6 +1077,8 @@ fn callback_set_cursor_blink_suspended<'local>(
         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             i_slint_core::window::WindowInner::from_pub(&adaptor.window)
                 .set_cursor_blink_suspended(suspended);
+            // Java suspends the blinking while a handle is dragged.
+            adaptor.set_cursor_handle_dragged(suspended);
         }
     })
     .unwrap();

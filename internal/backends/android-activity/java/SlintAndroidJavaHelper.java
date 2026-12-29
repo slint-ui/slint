@@ -723,6 +723,18 @@ class SlintInputView extends View {
         }
     }
 
+    public void hideCursorHandle() {
+        hideHandle(mCursorHandle);
+        if (mNumHandles != 1) {
+            return;
+        }
+        mNumHandles = 0;
+        mSelectionRect.bottom = mSelectionRect.top + mCursorHeight;
+        if (mCurrentActionMode != null) {
+            mCurrentActionMode.invalidateContentRect();
+        }
+    }
+
     public void hideCursor() {
         setCursorPos(0, 0, 0, 0, 0, 0);
     }
@@ -1151,6 +1163,10 @@ public class SlintAndroidJavaHelper {
 
     public void defer_action_menu(boolean deferred) {
         mActivity.runOnUiThread(() -> mInputView.deferActionMenu(deferred));
+    }
+
+    public void hide_cursor_handle() {
+        mActivity.runOnUiThread(() -> mInputView.hideCursorHandle());
     }
 
     public void hide_action_menu() {

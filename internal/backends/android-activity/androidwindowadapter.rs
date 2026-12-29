@@ -45,9 +45,15 @@ pub struct AndroidWindowAdapter {
     /// The offset at which the Slint view is drawn in the native window (account for status bar)
     pub offset: Cell<PhysicalPosition>,
 
-    /// Whether the cursor handle should be shown.
-    /// They are shown when taping, but hidden whenever keys are pressed
+    /// Whether the cursor handles should be shown.
+    /// They are shown when touching the focused text input, but hidden whenever keys are pressed
     pub(crate) show_cursor_handles: Cell<bool>,
+    /// Hides a lone cursor handle after a while.
+    cursor_handle_timer: Timer,
+    cursor_handle_dragged: Cell<bool>,
+    /// Where the finger went down, until it lifts or a text input takes the focus.
+    #[cfg(feature = "native-activity")]
+    touch_position: Cell<Option<LogicalPosition>>,
 
     long_press: RefCell<Option<LongPressDetection>>,
     /// Whether a long press selected text and the text selection menu waits for the finger to lift.
@@ -123,11 +129,23 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
                 self.pending_ime_update.take();
                 let focus_item = WindowInner::from_pub(&self.window).focus_item.borrow().clone();
                 let new_client = self.ime_client.replace(focus_item.clone()) != focus_item;
+                if new_client {
+                    // The handles only show if the touch that moved the focus was in the text input,
+                    // and not for example on a button that focuses it.
+                    self.show_cursor_handles.set(false);
+                    if self
+                        .touch_position
+                        .take()
+                        .is_some_and(|p| self.focused_text_input_contains(p))
+                    {
+                        self.show_cursor_handles_for_a_while();
+                    }
+                }
                 self.java_helper
                     .set_imm_data(
                         &props,
                         self.window.scale_factor(),
-                        self.show_cursor_handles.get(),
+                        self.shows_cursor_handles_for(&props),
                         new_client,
                         true,
                     )
@@ -215,6 +233,57 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
 }
 
 impl AndroidWindowAdapter {
+    /// Shows the cursor handles with the next input method update.
+    /// Like in native text fields, a lone cursor handle hides again after a while.
+    pub(crate) fn show_cursor_handles_for_a_while(&self) {
+        self.show_cursor_handles.set(true);
+        self.cursor_handle_timer.start(
+            TimerMode::SingleShot,
+            CURSOR_HANDLE_TIMEOUT,
+            cursor_handle_timeout,
+        );
+    }
+
+    /// Keeps the cursor handle while it is dragged.
+    pub(crate) fn set_cursor_handle_dragged(&self, dragged: bool) {
+        self.cursor_handle_dragged.set(dragged);
+        if dragged {
+            self.cursor_handle_timer.stop();
+        } else if self.show_cursor_handles.get() {
+            self.show_cursor_handles_for_a_while();
+        }
+    }
+
+    /// Like native text fields, an empty text input has no cursor handle.
+    #[cfg(feature = "native-activity")]
+    fn shows_cursor_handles_for(
+        &self,
+        props: &i_slint_core::window::InputMethodProperties,
+    ) -> bool {
+        let has_selection = props.anchor_position.is_some_and(|a| a != props.cursor_position);
+        if self.show_cursor_handles.get()
+            && !has_selection
+            && !self.cursor_handle_dragged.get()
+            && !self.cursor_handle_timer.running()
+        {
+            // The timer fired while there was a selection, which has collapsed since.
+            self.show_cursor_handles_for_a_while();
+        }
+        self.show_cursor_handles.get() && !(props.text.is_empty() && props.preedit_text.is_empty())
+    }
+
+    /// Whether the position, in window coordinates, is inside the text input that has the focus.
+    fn focused_text_input_contains(&self, position: LogicalPosition) -> bool {
+        let focus_item = WindowInner::from_pub(&self.window).focus_item.borrow().upgrade();
+        focus_item.is_some_and(|item| {
+            item.downcast::<i_slint_core::items::TextInput>().is_some()
+                && item
+                    .geometry()
+                    .translate(item.map_to_window(Default::default()).to_vector())
+                    .contains(i_slint_core::lengths::logical_point_from_api(position))
+        })
+    }
+
     fn cancel_menu_on_release(&self) {
         if self.show_menu_on_release.take() {
             self.java_helper
@@ -229,7 +298,7 @@ impl AndroidWindowAdapter {
                 .set_imm_data(
                     &props,
                     self.window.scale_factor(),
-                    self.show_cursor_handles.get(),
+                    self.shows_cursor_handles_for(&props),
                     false,
                     false,
                 )
@@ -255,6 +324,10 @@ impl AndroidWindowAdapter {
             light_system_bars: Cell::new(None),
             offset: Default::default(),
             show_cursor_handles: Cell::new(false),
+            cursor_handle_timer: Timer::default(),
+            cursor_handle_dragged: Cell::new(false),
+            #[cfg(feature = "native-activity")]
+            touch_position: Cell::new(None),
             long_press: RefCell::default(),
             show_menu_on_release: Cell::new(false),
             last_pressed_state: Cell::new(ButtonState(0)),
@@ -436,7 +509,11 @@ impl AndroidWindowAdapter {
                                 .hide_action_menu()
                                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
                             self.cancel_menu_on_release();
-                            self.show_cursor_handles.set(true);
+                            #[cfg(feature = "native-activity")]
+                            self.touch_position.set(Some(position));
+                            if self.focused_text_input_contains(position) {
+                                self.show_cursor_handles_for_a_while();
+                            }
                             let _timer = Timer::default();
                             _timer.start(
                                 TimerMode::SingleShot,
@@ -478,6 +555,8 @@ impl AndroidWindowAdapter {
                                     },
                                 ));
                             }
+                            #[cfg(feature = "native-activity")]
+                            self.touch_position.take();
                             if self.show_menu_on_release.get() {
                                 self.cancel_menu_on_release();
                                 self.java_helper
@@ -583,6 +662,8 @@ impl AndroidWindowAdapter {
                         }
                         MotionAction::Cancel | MotionAction::Outside => {
                             self.long_press.take();
+                            #[cfg(feature = "native-activity")]
+                            self.touch_position.take();
                             self.cancel_menu_on_release();
                             for p in motion_event.pointers() {
                                 self.window.dispatch_event(WindowEvent::internal(
@@ -757,6 +838,27 @@ impl AndroidWindowAdapter {
     }
 }
 
+/// How long a lone cursor handle shows, as in Android's `Editor`.
+const CURSOR_HANDLE_TIMEOUT: Duration = Duration::from_secs(4);
+
+fn cursor_handle_timeout() {
+    let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) else { return };
+    let focus_item = WindowInner::from_pub(&adaptor.window).focus_item.borrow().upgrade();
+    let has_selection = focus_item
+        .and_then(|item| item.downcast::<i_slint_core::items::TextInput>())
+        .is_some_and(|text_input| {
+            let text_input = text_input.as_pin_ref();
+            text_input.cursor_position_byte_offset() != text_input.anchor_position_byte_offset()
+        });
+    // The handles of a selection stay.
+    if !has_selection && adaptor.show_cursor_handles.take() {
+        adaptor
+            .java_helper
+            .hide_cursor_handle()
+            .unwrap_or_else(|e| print_jni_error(&adaptor.app, e));
+    }
+}
+
 fn long_press_timeout() {
     let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) else { return };
     let Some(current) = adaptor.long_press.take() else { return };
@@ -765,15 +867,12 @@ fn long_press_timeout() {
     {
         if let Some(text_input) = focus_item.downcast::<i_slint_core::items::TextInput>() {
             let text_input = text_input.as_pin_ref();
-            let geometry = focus_item
-                .geometry()
-                .translate(focus_item.map_to_window(Default::default()).to_vector());
-            if !geometry.contains(i_slint_core::lengths::logical_point_from_api(current.position)) {
+            if !adaptor.focused_text_input_contains(current.position) {
                 return;
             };
             // The handles show for a selection made by touch, even if the input method moved the
             // cursor and hid them since the finger went down.
-            adaptor.show_cursor_handles.set(true);
+            adaptor.show_cursor_handles_for_a_while();
             text_input.select_word_on_long_press(
                 &(adaptor.clone() as Rc<dyn WindowAdapter>),
                 &focus_item,
