@@ -99,6 +99,7 @@ test("lists check_slint, publish_preview with its view, and app-only tools", asy
     for (const name of [
         "read_slint_file",
         "read_binary_file",
+        "read_preview_files",
         "poll_preview_capture",
         "publish_preview_capture",
     ]) {
@@ -714,25 +715,33 @@ test("tells the agent not to retry while a preview isn't drawn", async () => {
     assert.ok(!isError);
 });
 
+// Hosts can relay one request at a time, so the view's request for its files arrives before its first report.
+test("counts the request for a preview's files as its start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slint-preview-"));
+    try {
+        const path = join(dir, "main.slint");
+        writeFileSync(path, "export component Main inherits Window { width: 20px; height: 20px; }");
+        const previewId = await startPreview({ path });
+        await callTool("read_preview_files", { path, previewId });
+        const { content, structuredContent } = await callTool("get_preview_screenshot", { previewId });
+        assert.match(content[0].text, /pending \(started\)/);
+        assert.equal(structuredContent.status, "pending");
+    } finally {
+        rmSync(dir, { recursive: true });
+    }
+});
+
 test("reports the current stage and timings while rendering remains pending", async () => {
     const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
     await callTool("publish_preview_capture", { previewId, stage: "started" });
     const screenshot = callTool("get_preview_screenshot", {});
-    const stages = ["started", "reading", "loading", "compiling"];
-    for (const stage of stages.slice(1)) {
-        await callTool("publish_preview_capture", { previewId, stage });
-    }
     const { content, structuredContent } = await screenshot;
-    assert.match(content[0].text, /pending \(compiling\)/);
+    assert.match(content[0].text, /pending \(started\)/);
     assert.equal(structuredContent.status, "pending");
-    assert.equal(structuredContent.stage, "compiling");
-    assert.deepEqual(Object.keys(structuredContent.timings), stages);
-    let previous = 0;
-    for (const elapsed of Object.values(structuredContent.timings)) {
-        assert.ok(elapsed >= previous && elapsed <= structuredContent.elapsedMs);
-        previous = elapsed;
-    }
+    assert.equal(structuredContent.stage, "started");
+    assert.deepEqual(Object.keys(structuredContent.timings), ["started"]);
+    assert.ok(structuredContent.timings.started <= structuredContent.elapsedMs);
     const timeout = await callTool("get_preview_screenshot", {});
     assert.equal(timeout.structuredContent.status, "timeout");
-    assert.equal(timeout.structuredContent.stage, "compiling");
+    assert.equal(timeout.structuredContent.stage, "started");
 });

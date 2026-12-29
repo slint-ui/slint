@@ -26,6 +26,7 @@ const PREVIEW_TIMEOUT_MS = Number(
     process.env.SLINT_PREVIEW_TIMEOUT_MS ?? 60000,
 );
 const PREVIEW_POLL_TIMEOUT_MS = 5000;
+const MAX_PREVIEW_FILES_SIZE = 16 * 1024 * 1024;
 
 const pluginVersion = JSON.parse(
     readFileSync(
@@ -192,6 +193,22 @@ const mcpAppTools = [
         _meta: { ui: { visibility: ["app"] } },
     })),
     {
+        name: "read_preview_files",
+        description: "Read the local source, image, and font files that a preview uses.",
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+        inputSchema: {
+            type: "object",
+            properties: {
+                previewId: { type: "string" },
+                path: { type: "string" },
+                projectRoot: { type: "string" },
+                style: { type: "string" },
+            },
+            required: ["previewId", "path"],
+        },
+        _meta: { ui: { visibility: ["app"] } },
+    },
+    {
         name: "poll_preview_capture",
         title: "Check for a Slint Preview Capture Request",
         description: "Check whether this open preview should capture a fresh screenshot.",
@@ -216,7 +233,7 @@ const mcpAppTools = [
                 captureId: { type: "string" },
                 stage: {
                     type: "string",
-                    enum: ["started", "reading", "loading", "compiling", "rendering", "ready"],
+                    enum: ["started", "rendering", "ready"],
                 },
                 png: { type: "string" },
                 width: { type: "integer" },
@@ -255,6 +272,15 @@ function registerPreview(id, stage = "waiting") {
         listeners: [],
     };
     previews.set(id, preview);
+    return preview;
+}
+
+// A reopened card starts again with the same ID.
+function startPreview(id) {
+    let preview = previews.get(id);
+    if (!preview || preview.failure) preview = registerPreview(id);
+    if (preview.stage === "waiting") preview.stage = "started";
+    notify(preview);
     return preview;
 }
 
@@ -326,6 +352,16 @@ function readPreviewFile(path, encoding) {
     } catch (error) {
         return textResult(error.message, true);
     }
+}
+
+async function readPreviewFiles(previewInput) {
+    const encodings = new Map();
+    const { checkSlint } = await import("./checker.mjs");
+    await checkSlint(previewInput, encodings);
+    const files = Object.fromEntries(
+        [...encodings].map(([path, encoding]) => [path, readPreviewFile(path, encoding)]),
+    );
+    return JSON.stringify(files).length <= MAX_PREVIEW_FILES_SIZE ? files : undefined;
 }
 
 function textResult(text, isError = false) {
@@ -443,6 +479,11 @@ const toolCalls = {
     },
     read_slint_file: (args) => readPreviewFile(args.path, "utf8"),
     read_binary_file: (args) => readPreviewFile(args.path, "base64"),
+    read_preview_files: async ({ previewId, ...previewInput }) => {
+        startPreview(previewId);
+        const files = await readPreviewFiles(previewInput);
+        return { content: [], structuredContent: { files } };
+    },
     publish_preview: (args) => {
         if (
             typeof args.previewId !== "string" ||
@@ -589,10 +630,8 @@ const toolCalls = {
         if (typeof args.previewId !== "string") {
             throw rpcError(-32602, "'previewId' must be a string");
         }
-        let preview = previews.get(args.previewId);
-        // A reopened card starts again with the same ID.
-        const restarted = args.stage === "started" && args.captureId === undefined;
-        if (restarted && (!preview || preview.failure)) preview = registerPreview(args.previewId);
+        const starts = args.stage === "started" && args.captureId === undefined;
+        const preview = starts ? startPreview(args.previewId) : previews.get(args.previewId);
         if (!preview) {
             return textResult("This preview is unknown or inactive.");
         }
