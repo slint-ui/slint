@@ -3,7 +3,7 @@
 
 [Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device,
 with Python, Rust, C++, or JavaScript.
-Slint-python is the Python API for desktop and embedded Linux apps.
+Slint-python is the Python API for desktop, embedded Linux, and iOS apps.
 Describe your UI in the `.slint` language and connect it to your Python code.
 
 **Warning**
@@ -32,6 +32,8 @@ uv add slint
 The installation uses binaries provided for macOS, Windows, and Linux for various architectures. If your target platform
 isn't covered by binaries, `uv` automatically builds Slint from source. In that case, you need some
 software development tools on your machine, as well as [Rust](https://www.rust-lang.org/learn/get-started).
+
+For iOS, package your app with [Briefcase](https://docs.slint.dev/latest/docs/slint/guide/platforms/mobile/ios/).
 
 ## Quick Start
 

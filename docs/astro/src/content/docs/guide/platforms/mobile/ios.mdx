@@ -11,7 +11,7 @@ import scriptContent from './../../../../../../../../scripts/build_for_ios_with_
 import infoPlistContent from './../../../../../../../../examples/todo/cpp/ios/Info.plist.in?raw'
 import iosScreenshot from '/src/assets/ios-simulator.webp';
 
-Slint applications written in Rust or C++ can be cross-compiled to iOS and run on iPhones, iPads, and their
+Slint applications written in Rust, C++, or Python run on iPhones, iPads, and their
 respective simulators. This is implemented through the <Link type="WinitBackend" label="Winit backend" /> and the
 <Link type="skia_renderer" label="Skia Renderer" />.
 
@@ -19,11 +19,11 @@ respective simulators. This is implemented through the <Link type="WinitBackend"
 
  * A computer running macOS.
  * An up-to-date installation of [Xcode](https://developer.apple.com/xcode/).
- * [Rust](https://rustup.rs)
- * The Rust device and simulator toolchains. Run `rustup target add aarch64-apple-ios` and `rustup target add aarch64-apple-ios-sim`
-   to add them.
+ * For Rust and C++: [Rust](https://rustup.rs), with the device and simulator toolchains.
+   Run `rustup target add aarch64-apple-ios` and `rustup target add aarch64-apple-ios-sim` to add them.
  * For Rust: [Xcodegen](https://github.com/yonaskolb/XcodeGen?tab=readme-ov-file#installing).
  * For C++: [CMake](https://cmake.org/download/) 3.21 or newer, and optionally [Ninja](https://ninja-build.org).
+ * For Python: Python 3.12 or newer. The Slint package includes prebuilt binaries for iOS, so you don't need Rust.
 
 ## Adding iOS Support to an Existing Application
 
@@ -166,6 +166,46 @@ cmake -S . -B build-ios -GXcode -DCMAKE_SYSTEM_NAME=iOS \
 ```
 
 Open `build-ios/*.xcodeproj` in Xcode to build, deploy, and debug the app.
+
+</TabItem>
+<TabItem label="Python" icon="seti:python">
+
+Use [Briefcase](https://briefcase.beeware.org/en/stable/) with the Slint plugin to package a Python application for iOS.
+
+1. In a Python environment, install the plugin. It also installs Briefcase:
+
+```bash
+pip install briefcasex-slint
+```
+
+2. Create a new application, and answer the questions on the screen:
+
+```bash
+briefcase new -Q bootstrap=Slint
+```
+
+The generated `pyproject.toml` contains the iOS settings that Slint needs, such as the scene lifecycle that iOS 27 requires.
+
+3. In the directory of the new application, build it and run it in the simulator:
+
+```bash
+briefcase run iOS
+```
+
+4. To run it on a device instead, add `-d` and select the device:
+
+```bash
+briefcase run iOS -d
+```
+
+5. To distribute the app, open the generated project in Xcode:
+
+```bash
+briefcase open iOS
+```
+
+See [Briefcase's iOS documentation](https://briefcase.beeware.org/en/stable/reference/platforms/iOS/xcode/)
+for signing and the supported iOS versions.
 
 </TabItem>
 </Tabs>
