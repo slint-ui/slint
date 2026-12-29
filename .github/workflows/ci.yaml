@@ -1134,7 +1134,8 @@ jobs:
                     - name: "libinput"
                       features: "compat-1-20,backend-linuxkms,backend-linuxkms-libinput,renderer-software"
                     - name: "libseat + libinput"
-                      features: "compat-1-20,backend-linuxkms,backend-linuxkms-libseat,backend-linuxkms-libinput,renderer-software"
+                      # Skia, built without the svg feature.
+                      features: "compat-1-20,backend-linuxkms,backend-linuxkms-libseat,backend-linuxkms-libinput,renderer-skia-software"
         name: LinuxKMS ${{ matrix.name }}
         steps:
             - uses: useblacksmith/checkout@v1
