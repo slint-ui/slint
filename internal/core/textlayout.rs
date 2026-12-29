@@ -173,7 +173,8 @@ pub struct PositionedGlyph<Length> {
 }
 
 /// Chooses what `overflow: elide-start` and `overflow: elide-middle` keep of a line that is too
-/// wide. `widths` are the widths of the clusters the line can be cut between, from left to right,
+/// wide.
+/// `widths` are the widths of the clusters the line can be cut between, from left to right,
 /// and `available_width` is the width without the ellipsis.
 /// Returns how many clusters to keep at the left and at the right of the ellipsis.
 fn kept_clusters<Length>(
@@ -457,6 +458,8 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
                         text_byte_offset: glyph.text_byte_offset,
                     })
                 });
+                // `selection` is the range in the whole line, not in the cut one.
+                // Only `TextInput` and `StyledText` have a selection, and they don't elide text.
                 line_callback(&mut kept_glyph_it, x, y, line, selection)?;
             } else {
                 line_callback(&mut positioned_glyph_it, x, y, line, selection)?;
@@ -485,8 +488,8 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
     }
 
     /// Cuts the line of `glyph_range`, which is too wide, for `overflow: elide-start` and
-    /// `overflow: elide-middle`. Returns the glyphs to keep at the left and at the right of the
-    /// ellipsis.
+    /// `overflow: elide-middle`.
+    /// Returns the glyphs to keep at the left and at the right of the ellipsis.
     fn cut_start_or_middle(
         &self,
         glyphs: &[Glyph<Font::Length>],

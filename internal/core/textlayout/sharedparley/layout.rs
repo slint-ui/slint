@@ -681,11 +681,13 @@ impl Layout {
     }
 
     /// Cuts `line`, whose text spans `content` and is too wide, for `overflow: elide-start` and
-    /// `overflow: elide-middle`. Returns the glyphs to keep, and the x position of the ellipsis
-    /// with the index of the glyph run that draws it.
+    /// `overflow: elide-middle`.
+    /// Returns the glyphs to keep, and the x position of the ellipsis with the index of the glyph
+    /// run that draws it.
     ///
-    /// Like the cut at the end, this works on the line in visual order. The kept glyphs aren't
-    /// shaped again, so letters keep the joined form they have in the whole text.
+    /// Like the cut at the end, this works on the line in visual order.
+    /// The kept glyphs aren't shaped again, so letters keep the joined form they have in the whole
+    /// text.
     fn cut_start_or_middle(
         &self,
         line: &parley::layout::Line<Brush>,
@@ -804,7 +806,8 @@ enum LineCut {
 }
 
 /// The glyphs to keep on each side of an ellipsis at the start or in the middle of a line, and how
-/// far they move. A glyph's position is the index of its glyph run and its index within that run.
+/// far they move.
+/// A glyph's position is the index of its glyph run and its index within that run.
 struct KeptSides {
     left: Range<(usize, usize)>,
     left_shift: f32,
