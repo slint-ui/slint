@@ -686,6 +686,15 @@ test("asks the user to open the chat when startup is unconfirmed, then accepts a
     assert.equal((await screenshot).structuredContent.status, "ready");
 });
 
+// The agent can't bring a preview on screen, so it must not keep asking for one.
+test("tells the agent not to retry while a preview isn't drawn", async () => {
+    const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
+    await callTool("publish_preview_capture", { previewId, stage: "rendering" });
+    const { content, isError } = await callTool("get_preview_screenshot", {});
+    assert.match(content[0].text, /Don't retry/);
+    assert.ok(!isError);
+});
+
 test("reports the current stage and timings while rendering remains pending", async () => {
     const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
     await callTool("publish_preview_capture", { previewId, stage: "started" });
