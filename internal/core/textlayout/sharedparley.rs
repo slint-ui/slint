@@ -435,6 +435,30 @@ pub fn byte_offset_under_cursor(
     })
 }
 
+/// The cursor rectangles at byte offsets into the raw text, one logical pixel wide,
+/// in item coordinates.
+/// `None` when nothing is laid out.
+#[cfg(feature = "std")]
+pub fn cursor_rects_for_byte_offsets<const N: usize>(
+    scale_factor: ScaleFactor,
+    text: Pin<&dyn crate::item_rendering::RenderText>,
+    item_rc: &crate::item_tree::ItemRc,
+    size: LogicalSize,
+    offsets: [(usize, crate::items::TextCursorAffinity); N],
+    window: &crate::api::Window,
+    cache: Option<&TextLayoutCache>,
+) -> Option<[LogicalRect; N]> {
+    with_render_text_layout(scale_factor, text, Some(item_rc), size, window, cache, |layout| {
+        offsets.map(|(byte_offset, affinity)| {
+            layout.cursor_rect_for_byte_offset(
+                byte_offset,
+                affinity,
+                LogicalLength::new(1.) * scale_factor,
+            ) / scale_factor
+        })
+    })
+}
+
 /// Fills the highlight behind `range` and returns what recolors its glyphs.
 /// `None` when nothing of the range is on a drawn line.
 fn draw_selection_background<'a, R: GlyphRenderer>(

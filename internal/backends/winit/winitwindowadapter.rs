@@ -2903,6 +2903,7 @@ impl WindowAdapterInternal for WinitWindowAdapter {
                     let _ = winit_window
                         .request_ime_update(winit::window::ImeRequest::Update(ime_data(props)));
                 }
+                corelib::window::InputMethodRequest::ShowSelection(_) => {}
                 _ => {}
             }
         }

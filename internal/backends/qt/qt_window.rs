@@ -3126,6 +3126,7 @@ impl WindowAdapterInternal for QtWindow {
                 return;
             }
             i_slint_core::window::InputMethodRequest::Update(props) => props,
+            i_slint_core::window::InputMethodRequest::ShowSelection(_) => return,
             _ => return,
         };
 
