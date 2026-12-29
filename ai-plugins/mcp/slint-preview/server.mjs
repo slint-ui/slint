@@ -171,8 +171,8 @@ const mcpAppTools = [
             "Capture the current state of a publish_preview preview as a PNG, with the Slint version it ran on. " +
             "Pass its previewId to select a preview, or omit it for the latest opened preview. " +
             "Waits for the first render if the preview is still starting, or returns pending with its current stage. " +
-            "If pending, call again with the same previewId to keep waiting. Stop retrying on timeout. " +
-            "If it's still rendering, it's probably not on screen, and draws when the user returns to it: don't retry. " +
+            "If pending, call again with the same previewId to keep waiting, unless the stage is rendering: " +
+            "the preview is then probably off screen, and draws when the user returns to it. Stop retrying on timeout. " +
             "Use this for changes after interaction, browser rendering problems, or an explicit screenshot request. Use check_slint's PNG for the initial visual review.",
         inputSchema: {
             type: "object",
