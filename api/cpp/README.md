@@ -90,12 +90,13 @@ cmake --install .
 
 We also provide binary packages of Slint for use with C++, which eliminates the need to have Rust installed in your development environment.
 
-You can download one of our pre-built binaries for Linux or Windows on x86-64 architectures:
+You can download one of our pre-built binaries for Linux on x86-64, arm64, and armhf, or for Windows on x86-64 and arm64:
 
 1. Open <https://github.com/slint-ui/slint/releases>
 2. Click on the latest release
-3. From "Assets" download either `slint-cpp-XXX-Linux-x86_64.tar.gz` for a Linux x86-64 archive
-   or `slint-cpp-XXX-win64.exe` for a Windows x86-64 installer. ("XXX" refers to the version of the latest release)
+3. From "Assets" download the `Slint-cpp-XXX-Linux-*.tar.gz` archive for Linux,
+   or the `Slint-cpp-XXX-win64-MSVC-*.exe` installer for Windows, that matches your architecture.
+   ("XXX" refers to the version of the latest release)
 4. Uncompress the downloaded archive or run the installer.
 
 
