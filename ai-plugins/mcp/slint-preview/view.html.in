@@ -652,9 +652,9 @@
   }
 
   let instance = null;
-  async function render({ source, path, projectRoot, style }, previewId) {
+  async function render({ source, path, projectRoot, style }, previewId, files) {
     // Hosts may relay one request at a time, so the files come first.
-    const filesRequest = path &&
+    const filesRequest = path && !files &&
       request("tools/call", { name: "read_preview_files", arguments: { previewId, path, projectRoot, style } }).catch(() => {});
     publish({ previewId, stage: "started" }).catch(() => {});
     setAnnotationMode(false);
@@ -673,7 +673,7 @@
     const projectRootUrl = projectRoot ? toFileUrl(projectRoot) : null;
     if (path) {
       showStatus(`Reading ${path}…`);
-      previewFiles = (await filesRequest)?.structuredContent?.files ?? {};
+      previewFiles = files ?? (await filesRequest)?.structuredContent?.files ?? {};
       source = await readSlintFile(path);
       url = toFileUrl(path);
       // The interpreter reports only a string rejection as the import error,
@@ -847,11 +847,11 @@
           colorScheme = recipe.colorScheme;
           applyColorScheme();
         }
-        const startPreview = async (id, inputs) => {
+        const startPreview = async (id, inputs, files) => {
           activePreviewId = id;
           crashEl.hidden = true;
           try {
-            await render(inputs, id);
+            await render(inputs, id, files);
           } catch (error) {
             if (error instanceof Panic) return;
             if (error instanceof WebAssembly.RuntimeError) {
@@ -868,7 +868,7 @@
             await publish({ previewId: id, error: message }).catch(() => {});
           }
         };
-        startPreview(previewId, recipe);
+        startPreview(previewId, recipe, result._meta?.["slint/files"]);
         retryButton.onclick = async () => {
           retryButton.disabled = true;
           showStatus("Restarting preview…");
@@ -879,7 +879,7 @@
             const published = await request("tools/call", { name: "publish_preview", arguments: { previewId: id } });
             const inputs = publishedPreview(published).preview;
             if (published.isError || !inputs) throw new Error(published?.content?.[0]?.text ?? "No checked preview inputs returned");
-            await startPreview(id, inputs);
+            await startPreview(id, inputs, published._meta?.["slint/files"]);
           } catch (error) {
             showStatus(`Couldn't restart the preview: ${error.message ?? error}`, "error");
           } finally {

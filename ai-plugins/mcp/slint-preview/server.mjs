@@ -27,6 +27,7 @@ const PREVIEW_TIMEOUT_MS = Number(
 );
 const PREVIEW_POLL_TIMEOUT_MS = 5000;
 const MAX_PREVIEW_FILES_SIZE = 16 * 1024 * 1024;
+const MAX_ATTACHED_FILES_SIZE = 1024 * 1024;
 
 const pluginVersion = JSON.parse(
     readFileSync(
@@ -345,14 +346,14 @@ function readPreviewFile(path, encoding) {
     }
 }
 
-async function readPreviewFiles(previewInput) {
+async function readPreviewFiles(previewInput, maxSize) {
     const encodings = new Map();
     const { checkSlint } = await import("./checker.mjs");
     await checkSlint(previewInput, encodings);
     const files = Object.fromEntries(
         [...encodings].map(([path, encoding]) => [path, readPreviewFile(path, encoding)]),
     );
-    return JSON.stringify(files).length <= MAX_PREVIEW_FILES_SIZE ? files : undefined;
+    return JSON.stringify(files).length <= maxSize ? files : undefined;
 }
 
 function textResult(text, isError = false) {
@@ -462,10 +463,10 @@ const toolCalls = {
     read_binary_file: (args) => readPreviewFile(args.path, "base64"),
     read_preview_files: async ({ previewId, ...previewInput }) => {
         startPreview(previewId);
-        const files = await readPreviewFiles(previewInput);
+        const files = await readPreviewFiles(previewInput, MAX_PREVIEW_FILES_SIZE);
         return { content: [], structuredContent: { files } };
     },
-    publish_preview: (args) => {
+    publish_preview: async (args) => {
         if (
             typeof args.previewId !== "string" ||
             Object.keys(args).length !== 1
@@ -483,6 +484,8 @@ const toolCalls = {
             );
         }
         preparations.delete(args.previewId);
+        const files = session.attachesFiles && preview.path &&
+            await readPreviewFiles(preview, MAX_ATTACHED_FILES_SIZE);
         if (!previews.has(args.previewId)) registerPreview(args.previewId);
         latestPreviewId = args.previewId;
         const structuredContent = {
@@ -496,11 +499,11 @@ const toolCalls = {
         //
         // For Codex, we used to use the _meta key, which isn't presented to the model.
         // However, Claude does not present the _meta key to the preview again when reloading.
-        // So we have to use structuredContent anyhow for Claude, which makes the _meta key
-        // redundant.
+        // So we have to use structuredContent anyhow for Claude.
         return {
             content: [{ type: "text", text: JSON.stringify(structuredContent) }],
             structuredContent,
+            ...(files && { _meta: { "slint/files": files } }),
         };
     },
     get_preview_screenshot: async (args) => {
@@ -651,8 +654,10 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
 
 const handlers = {
     initialize: (params) => {
+        const isClaudeCode = params?.clientInfo?.name === "claude-code";
+        session.attachesFiles = isClaudeCode;
         session.headless ||=
-            params?.clientInfo?.name === "claude-code" &&
+            isClaudeCode &&
             !params.capabilities?.extensions?.["io.modelcontextprotocol/ui"];
         return {
             protocolVersion: params?.protocolVersion ?? "2025-06-18",
