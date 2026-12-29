@@ -1,0 +1,72 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// A layer holds all of a scaled or rotated element whose container is offset inside the layer.
+// The left column has layers for their opacity, the right one for their rendering hint.
+
+// The software renderer doesn't scale or rotate elements.
+//ignore: software
+
+component Scaled inherits Rectangle {
+    width: 32px;
+    height: 32px;
+
+    Rectangle {
+        x: 11px;
+        y: 11px;
+        width: 10px;
+        height: 10px;
+
+        Rectangle {
+            background: green;
+            transform-scale: 2;
+        }
+    }
+}
+
+component Rotated inherits Rectangle {
+    width: 32px;
+    height: 32px;
+
+    Rectangle {
+        x: 6px;
+        y: 14px;
+        width: 20px;
+        height: 4px;
+
+        Rectangle {
+            background: blue;
+            transform-rotation: 90deg;
+        }
+    }
+}
+
+export component TestCase inherits Window {
+    width: 64px;
+    height: 64px;
+    background: white;
+
+    Scaled {
+        x: 0px;
+        y: 0px;
+        opacity: 0.8;
+    }
+
+    Scaled {
+        x: 32px;
+        y: 0px;
+        cache-rendering-hint: true;
+    }
+
+    Rotated {
+        x: 0px;
+        y: 32px;
+        opacity: 0.8;
+    }
+
+    Rotated {
+        x: 32px;
+        y: 32px;
+        cache-rendering-hint: true;
+    }
+}

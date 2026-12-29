@@ -372,15 +372,17 @@ impl EventLoopState {
                 Ok(Self::new(shared_backend_data, None))
             }
             _ => {
-                winit_loop
+                let result = winit_loop
                     .run_on_demand_ext()
                     .ok_or_else(|| PlatformError::from("The winit event loop can't run on demand"))?
-                    .run_app_on_demand(&mut self)
-                    .map_err(|e| format!("Error running winit event loop: {e}"))?;
+                    .run_app_on_demand(&mut self);
 
                 // Keep the EventLoop instance alive and re-use it in future invocations of run_event_loop().
                 // Winit does not support creating multiple instances of the event loop.
+                // Also keep it on error: the clipboard thread still uses its Wayland connection.
                 self.shared_backend_data.not_running_event_loop.replace(Some(winit_loop));
+
+                result.map_err(|e| format!("Error running winit event loop: {e}"))?;
 
                 if let Some(error) = self.loop_error {
                     return Err(error);

@@ -45,7 +45,7 @@ use crate::lengths::{
 use crate::once_box::OnceBox;
 #[cfg(feature = "rtti")]
 use crate::rtti::*;
-use crate::window::WindowAdapter;
+use crate::window::{WindowAdapter, WindowInner};
 use crate::{Callback, Coord, Property};
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
@@ -464,14 +464,27 @@ impl Flickable {
         let mut geometry = self_rc.geometry();
 
         // subtract keyboard rect if needed
-        if let Some(keyboard_rect) = self_rc.window_adapter().and_then(|window_adapter| {
-            window_adapter.window().virtual_keyboard(crate::InternalToken)
-        }) {
-            let keyboard_pos = keyboard_rect.0;
-
+        if let Some((window_width, (keyboard_pos, keyboard_size))) =
+            self_rc.window_adapter().and_then(|window_adapter| {
+                let window = window_adapter.window();
+                let keyboard_rect = window.virtual_keyboard(crate::InternalToken)?;
+                let window_item = WindowInner::from_pub(window).window_item()?;
+                Some((window_item.as_pin_ref().width().get(), keyboard_rect))
+            })
+        {
             let self_in_window_coordinates = self_rc.map_to_native_window(geometry.origin);
-            if (keyboard_pos.y as Coord) < (self_in_window_coordinates.y + geometry.height()) {
-                // Keyboard is below the flickable and overlapping
+            // Only a keyboard that spans the part of the flickable inside the window clips it,
+            // or the whole window if the flickable is beside it.
+            let mut visible_left = self_in_window_coordinates.x.max(0 as Coord);
+            let mut visible_right =
+                (self_in_window_coordinates.x + geometry.width()).min(window_width);
+            if visible_left >= visible_right {
+                (visible_left, visible_right) = (0 as Coord, window_width);
+            }
+            if (keyboard_pos.x as Coord) <= visible_left
+                && ((keyboard_pos.x + keyboard_size.width) as Coord) >= visible_right
+                && (keyboard_pos.y as Coord) < (self_in_window_coordinates.y + geometry.height())
+            {
                 geometry.size.height = keyboard_pos.y as Coord - self_in_window_coordinates.y;
             }
         }

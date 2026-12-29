@@ -380,7 +380,7 @@ fn item_with_children_bounding_rect_transformed(
             .unwrap_or_default()
             .then_translate(item_geom.origin.to_vector().cast());
 
-        let children_absolute_transform = transform.then(&children_relative_transform);
+        let children_absolute_transform = children_relative_transform.then(&transform);
 
         item_children_bounding_rect_transformed(
             item_rc,

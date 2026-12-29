@@ -128,13 +128,26 @@ fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
     }
 
     let font_resolver = sharedfontique::svg::FontResolver::new(find_font);
-    let resolvers = usvg::Resolvers { font: &font_resolver, ..Default::default() };
+    let resolvers = usvg::Resolvers { font: &font_resolver, image_href: image_href_resolver() };
     usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
 }
 
 #[cfg(not(feature = "shared-parley"))]
 fn parse_svg(data: &[u8]) -> Result<usvg::Tree, usvg::Error> {
-    usvg::Tree::from_data(data, &usvg::Options::default(), &usvg::Resolvers::default())
+    let resolvers = usvg::Resolvers { image_href: image_href_resolver(), ..Default::default() };
+    usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
+}
+
+/// Resolves only images embedded as data URIs, not links to files,
+/// like browsers do for an SVG used as an image.
+fn image_href_resolver() -> usvg::ImageHrefResolver<'static> {
+    usvg::ImageHrefResolver {
+        resolve_string: alloc::boxed::Box::new(|href, _, _| {
+            crate::debug_log!("Ignoring the linked image '{href}' in an SVG");
+            None
+        }),
+        ..Default::default()
+    }
 }
 
 pub fn load_from_data(slice: &[u8]) -> Result<ParsedSVG, usvg::Error> {
