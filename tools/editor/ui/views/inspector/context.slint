@@ -108,12 +108,17 @@ export global InspectorContext {
         return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "CheckBox";
     }
 
+    public pure function is-switch-selection() -> bool {
+        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "Switch";
+    }
+
     public pure function is-radio-button-selection() -> bool {
         return Api.selection.highlight-index >= 0 && InspectorContext.element-information.builtin-type-name == "RadioButton";
     }
 
     public pure function is-checked-selection() -> bool {
         return InspectorContext.is-checkbox-selection()
+            || InspectorContext.is-switch-selection()
             || ((InspectorContext.is-button-selection() || InspectorContext.is-menu-item-selection()) && InspectorContext.is-checkable())
             || InspectorContext.is-radio-button-selection();
     }

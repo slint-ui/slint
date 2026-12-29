@@ -3281,7 +3281,9 @@ mod tests {
         api.set_selection(selection);
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [("CheckBox", true), ("Button", false), ("Rectangle", false)] {
+        for (type_name, expected) in
+            [("CheckBox", true), ("Switch", true), ("Button", false), ("Rectangle", false)]
+        {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
