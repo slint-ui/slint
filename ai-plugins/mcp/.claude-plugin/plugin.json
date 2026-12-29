@@ -13,6 +13,7 @@
   "keywords": ["slint", "gui", "ui", "hmi", "declarative", "rust", "cpp", "javascript", "python", "embedded", "mcu", "esp32", "stm32", "desktop", "mobile", "android", "ios", "live-preview"],
   "license": "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0",
   "skills": "./claude-skills/",
+  "hooks": "./claude-hooks/hooks.json",
   "lspServers": {
     "slint": {
       "command": "slint-lsp",

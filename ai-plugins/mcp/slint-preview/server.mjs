@@ -207,6 +207,16 @@ const mcpAppTools = [
         _meta: { ui: { visibility: ["app"] } },
     },
     {
+        name: "annotate",
+        description: "Report whether the plugin's Claude Code hook put an annotation into the prompt draft.",
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        inputSchema: {
+            type: "object",
+            properties: { png: { type: "string" }, text: { type: "string" }, isDrafted: { type: "boolean" } },
+        },
+        _meta: { ui: { visibility: ["app"] } },
+    },
+    {
         name: "poll_preview_capture",
         title: "Check for a Slint Preview Capture Request",
         description: "Check whether this open preview should capture a fresh screenshot.",
@@ -591,6 +601,7 @@ const toolCalls = {
             ],
         };
     },
+    annotate: ({ isDrafted }) => textResult(isDrafted ? "Added." : "The prompt draft is unavailable.", !isDrafted),
     // The card polls for requests because the server cannot call an open card directly.
     // https://apps.extensions.modelcontextprotocol.io/api/documents/patterns.html#polling-for-live-data
     poll_preview_capture: (args) => {
@@ -654,7 +665,8 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
 
 const handlers = {
     initialize: (params) => {
-        const isClaudeCode = params?.clientInfo?.name === "claude-code";
+        session.client = params?.clientInfo?.name;
+        const isClaudeCode = session.client === "claude-code";
         session.attachesFiles = isClaudeCode;
         session.headless ||=
             isClaudeCode &&
@@ -692,7 +704,7 @@ const handlers = {
                 {
                     uri: VIEW_URI,
                     mimeType: VIEW_MIME_TYPE,
-                    text: viewHtml,
+                    text: viewHtml.replace("__CLIENT__", session.client),
                     _meta: {
                         ui: {
                             csp: {

@@ -156,7 +156,7 @@ before(async () => {
     ).result.contents[0].text.replace(
         /const INTERPRETER_URL = "[^"]*"/,
         `const INTERPRETER_URL = "${origin}/interpreter/slint_wasm_interpreter.js"`,
-    );
+    ).replace(/IS_CLAUDE = "[^"]*"/, 'IS_CLAUDE = "another-host"');
 
     // Headless Chromium renders WebGL only in software.
     // Use scrollbars that take up layout space so the iframe sizing test can reproduce the feedback loop.
@@ -421,11 +421,11 @@ test("stacks annotations in the existing chat draft with matching screenshots an
     await layer.click({ position: { x: bounds.width / 4, y: bounds.height / 2 } });
     const comment = frame.getByRole("textbox");
     await comment.fill("Make this part green");
-    await comment.press("Enter");
+    await comment.press("Shift+Enter");
     assert.equal(await comment.inputValue(), "Make this part green\n");
     assert.equal(await page.evaluate(() => window.annotationMessages.length), 0);
     const snapshot = await frame.locator("#annotation-snapshot").getAttribute("src");
-    await comment.press("Control+Enter");
+    await comment.press("Enter");
     await page.waitForFunction(() => window.annotationMessages.length === 1);
     const message = await page.evaluate(() => window.annotationMessages[0]);
     assert.equal(message.role, "user");
@@ -680,12 +680,43 @@ test("keeps the preferred height while the host moves the loaded preview to a sh
     assert.equal(measuredHeight, preferredHeight);
 });
 
+// Claude has no draft API for a view, so the plugin's hook marks the call as drafted.
+test("hands annotations to the annotate tool in Claude", async () => {
+    await page.evaluate(() => {
+        window.annotationMessages = [];
+        window.viewInitialized = false;
+        const callServer = window.callServer;
+        window.callServer = (params) => {
+            if (params.name !== "annotate") return callServer(params);
+            window.annotateCall = params.arguments;
+            return callServer({ ...params, arguments: { isDrafted: window.isDrafted } });
+        };
+        const frame = document.querySelector("iframe");
+        window.otherClientView = frame.srcdoc;
+        frame.srcdoc = frame.srcdoc.replace(/IS_CLAUDE = "[^"]*"/, 'IS_CLAUDE = "claude-code"');
+    });
+    await page.waitForFunction(() => window.viewInitialized);
+    await preview({ source: "export component Main inherits Window { width: 320px; height: 200px; background: blue; }" });
+    const frame = page.frameLocator("iframe");
+    await frame.getByRole("button", { name: "Annotate", exact: true }).click();
+    await frame.locator("#annotation-layer").click({ position: { x: 80, y: 100 } });
+    await frame.getByRole("textbox").fill("Make this green");
+    await frame.getByRole("textbox").press("Enter");
+    await frame.getByRole("alert").filter({ hasText: "Try again" }).waitFor();
+    await page.evaluate(() => { window.isDrafted = true; });
+    await frame.getByRole("textbox").press("Enter");
+    await frame.locator("#annotation-layer").waitFor({ state: "hidden" });
+    const { png, text } = await page.evaluate(() => window.annotateCall);
+    assert.ok(png);
+    assert.equal(text, "[Slint preview: x=80, y=100 in a 320×200 UI] Make this green");
+    assert.equal(await page.evaluate(() => window.annotationMessages.length), 0);
+});
+
 test("hides Annotate when the host cannot stage a draft", async () => {
     await page.evaluate(() => {
         window.noDraftSupport = true;
         window.viewInitialized = false;
-        const frame = document.querySelector("iframe");
-        frame.srcdoc = frame.srcdoc;
+        document.querySelector("iframe").srcdoc = window.otherClientView;
     });
     await page.waitForFunction(() => window.viewInitialized);
     await preview({ source: "export component Main inherits Window { width: 320px; height: 200px; background: blue; }" });
