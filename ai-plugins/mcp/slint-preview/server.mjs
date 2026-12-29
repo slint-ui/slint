@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { systemColorScheme } from "./system-color-scheme.mjs";
 
-const headless = process.argv.slice(2).includes("--headless");
+const session = { headless: process.argv.slice(2).includes("--headless") };
 const VIEW_URI = "ui://slint/preview.html";
 const VIEW_MIME_TYPE = "text/html;profile=mcp-app";
 const VIEW_START_TIMEOUT_MS = Number(
@@ -76,7 +76,7 @@ const widgetStyles = [
 
 const colorSchemes = ["light", "dark"];
 
-const headlessTools = [
+const headlessTools = () => [
     {
         name: "check_slint",
         title: "Check Slint",
@@ -84,16 +84,16 @@ const headlessTools = [
         description:
             "Compile Slint source and render its initial frame with the MCP Wasm interpreter. " +
             "Inspect all diagnostics and the returned PNG" +
-            (headless ? ". " : " before publishing. ") +
+            (session.headless ? ". " : " before publishing. ") +
             "Pass path for a saved file with imports, images, and optional projectRoot, or source for a snippet. " +
-            (headless
+            (session.headless
                 ? ""
                 : "Set prepare_preview to retain a successful check for 15 minutes; publish_preview accepts its previewId. ") +
             "The MCP checker supports PNG, JPEG, SVG, and SVGZ images.",
         inputSchema: {
             type: "object",
             properties: {
-                ...(!headless && {
+                ...(!session.headless && {
                     prepare_preview: {
                         type: "boolean",
                         default: false,
@@ -125,7 +125,7 @@ const headlessTools = [
                     type: "string",
                     enum: colorSchemes,
                     description:
-                        `Sets Palette.color-scheme for the check${headless ? "" : " and the preview"}, such as dark when asked for the dark mode version. ` +
+                        `Sets Palette.color-scheme for the check${session.headless ? "" : " and the preview"}, such as dark when asked for the dark mode version. ` +
                         "Only what reads Palette.color-scheme changes.",
                 },
             },
@@ -171,7 +171,8 @@ const mcpAppTools = [
             "Capture the current state of a publish_preview preview as a PNG, with the Slint version it ran on. " +
             "Pass its previewId to select a preview, or omit it for the latest opened preview. " +
             "Waits for the first render if the preview is still starting, or returns pending with its current stage. " +
-            "If pending, call again with the same previewId to keep waiting. Stop retrying on timeout. " +
+            "If pending, call again with the same previewId to keep waiting, unless the stage is rendering: " +
+            "the preview is then probably off screen, and draws when the user returns to it. Stop retrying on timeout. " +
             "Use this for changes after interaction, browser rendering problems, or an explicit screenshot request. Use check_slint's PNG for the initial visual review.",
         inputSchema: {
             type: "object",
@@ -229,7 +230,7 @@ const mcpAppTools = [
     },
 ];
 
-const tools = headless ? headlessTools : [...headlessTools, ...mcpAppTools];
+const tools = () => session.headless ? headlessTools() : [...headlessTools(), ...mcpAppTools];
 
 const preparations = new Map();
 const MAX_PREPARATIONS = 16;
@@ -355,7 +356,7 @@ const toolCalls = {
         ) {
             throw rpcError(-32602, "'prepare_preview' must be a boolean");
         }
-        if (headless && args.prepare_preview !== undefined) {
+        if (session.headless && args.prepare_preview !== undefined) {
             throw rpcError(-32602, "'prepare_preview' is unavailable in headless mode");
         }
         if (args.style === "qt") {
@@ -523,6 +524,8 @@ const toolCalls = {
                 ...textResult(
                     structuredContent.status === "timeout"
                         ? `Preview ${id} timed out (${structuredContent.stage}). Stop retrying automatically.`
+                        : preview.stage === "rendering"
+                        ? `Preview ${id} hasn't been drawn yet. It's probably not on screen, and draws when the user returns to it. Don't retry or publish it again.`
                         : `Preview ${id} is pending (${preview.stage}). Call get_preview_screenshot again to keep waiting for this preview.`,
                     ready,
                 ),
@@ -611,16 +614,21 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
     .replace("__CHANNEL__", channel);
 
 const handlers = {
-    initialize: (params) => ({
-        protocolVersion: params?.protocolVersion ?? "2025-06-18",
-        capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "slint-preview", version: pluginVersion, icons },
-    }),
+    initialize: (params) => {
+        session.headless ||=
+            params?.clientInfo?.name === "claude-code" &&
+            !params.capabilities?.extensions?.["io.modelcontextprotocol/ui"];
+        return {
+            protocolVersion: params?.protocolVersion ?? "2025-06-18",
+            capabilities: { tools: {}, resources: {} },
+            serverInfo: { name: "slint-preview", version: pluginVersion, icons },
+        };
+    },
     ping: () => ({}),
-    "tools/list": () => ({ tools }),
+    "tools/list": () => ({ tools: tools() }),
     "tools/call": (params) => {
         const name = params?.name;
-        if (!tools.some((tool) => tool.name === name)) {
+        if (!tools().some((tool) => tool.name === name)) {
             throw rpcError(-32602, `Unknown tool: ${name}`);
         }
         return toolCalls[name](params.arguments ?? {});

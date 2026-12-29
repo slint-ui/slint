@@ -575,6 +575,10 @@ export default defineSlintDocsConfig({
                                                 label: "FlexboxLayout",
                                                 slug: "reference/layouts/flexboxlayout",
                                             },
+                                            {
+                                                label: "DialogLayout",
+                                                slug: "reference/layouts/dialoglayout",
+                                            },
                                         ],
                                     },
                                     {

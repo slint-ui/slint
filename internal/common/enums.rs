@@ -152,7 +152,7 @@ macro_rules! for_each_enums {
             }
 
             /// This enum represents the value of the `dialog-button-role` property which can be added to
-            /// any element within a `Dialog` to put that item in the button row, and its exact position
+            /// any element within a `Dialog` or `DialogLayout` to put that item in the button row, and its exact position
             /// depends on the role and the platform.
             #[non_exhaustive]
             enum DialogButtonRole {

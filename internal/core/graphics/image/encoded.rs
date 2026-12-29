@@ -310,7 +310,10 @@ fn load(source: ImageCacheKey, data: EncodedData, extension: &[u8]) -> Option<En
     if is_svg(&data, extension) {
         return cfg_select! {
             feature = "svg" => load_svg(source, &data),
-            _ => None,
+            _ => {{
+                crate::debug_log!("Error loading SVG: Slint's SVG support isn't enabled in this build");
+                None
+            }}
         };
     }
     let format = image_format(extension).or_else(|| image::guess_format(&data).ok());

@@ -1210,8 +1210,10 @@ fn load_image(
                 ImageCacheKey::new(image_inner),
                 ImageVariant::Sized { width: render_size.width, height: render_size.height },
                 || {
-                    let svg = cache.svg_cache().get(encoded)?;
-                    let pixels = match svg.render(Some(render_size)).ok()? {
+                    let pixels = match cache
+                        .svg_cache()
+                        .render_to_premultiplied_buffer(image_inner, Some(render_size))?
+                    {
                         SharedImageBuffer::RGBA8Premultiplied(pixels) => pixels,
                         _ => unreachable!(),
                     };

@@ -9,7 +9,6 @@
   "workspaces": {
     ".": {
       "ignoreBinaries": ["build", "biome"],
-      "ignoreDependencies": ["cookie"],
       "ignoreFiles": ["editors/tree-sitter-slint/grammar.js", "api/cpp/slint_emscripten.js"]
     },
     "api/node": {

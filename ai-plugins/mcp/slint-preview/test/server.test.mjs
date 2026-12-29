@@ -150,6 +150,25 @@ test("headless mode lists only check_slint and rejects preview calls", async () 
     ]);
 });
 
+// Claude Code in a terminal can't show MCP Apps, so a published preview would never appear.
+test("offers Claude Code the preview only when it shows MCP Apps", () => {
+    const toolNames = (capabilities) => {
+        const requests = [
+            { method: "initialize", params: { clientInfo: { name: "claude-code" }, capabilities } },
+            { method: "tools/list" },
+        ];
+        const output = execFileSync(process.execPath, [serverPath.pathname], {
+            input: requests.map((request, id) => JSON.stringify({ jsonrpc: "2.0", id, ...request }) + "\n").join(""),
+            encoding: "utf8",
+            timeout: 5000,
+        });
+        const responses = output.trim().split("\n").map((line) => JSON.parse(line));
+        return responses.find(({ id }) => id === 1).result.tools.map((tool) => tool.name);
+    };
+    assert.deepEqual(toolNames({}), ["check_slint"]);
+    assert.ok(toolNames({ extensions: { "io.modelcontextprotocol/ui": {} } }).includes("publish_preview"));
+});
+
 test("all tools declare their annotations", async () => {
     const { result } = await request("tools/list");
     for (const tool of result.tools) {
@@ -421,7 +440,6 @@ test("the plugin manifests configure the preview server", () => {
     ];
     assert.deepEqual(claude.args, [
         "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
-        "--headless",
     ]);
 
     // Codex expands no variables in plugin MCP args and resolves `cwd` against the plugin root.
@@ -685,6 +703,15 @@ test("asks the user to open the chat when startup is unconfirmed, then accepts a
     const captureId = await captureRequestId(previewId);
     await callTool("publish_preview_capture", { previewId, captureId, png: "iVBORw0K" });
     assert.equal((await screenshot).structuredContent.status, "ready");
+});
+
+// The agent can't bring a preview on screen, so it must not keep asking for one.
+test("tells the agent not to retry while a preview isn't drawn", async () => {
+    const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
+    await callTool("publish_preview_capture", { previewId, stage: "rendering" });
+    const { content, isError } = await callTool("get_preview_screenshot", {});
+    assert.match(content[0].text, /Don't retry/);
+    assert.ok(!isError);
 });
 
 test("reports the current stage and timings while rendering remains pending", async () => {

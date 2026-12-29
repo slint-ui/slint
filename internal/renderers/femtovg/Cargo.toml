@@ -18,6 +18,7 @@ version.workspace = true
 path = "lib.rs"
 
 [features]
+svg = ["i-slint-core/svg"]
 image-pixel-format-gray8 = ["i-slint-core/image-pixel-format-gray8"]
 image-pixel-format-rgb565 = ["i-slint-core/image-pixel-format-rgb565"]
 default = []
@@ -53,9 +54,9 @@ wasm-bindgen = { version = "0.2" }
 # headless Chromium without a usable WebGPU device).
 wgpu-31 = { workspace = true, optional = true, features = ["webgl"] }
 
-# The browser decodes images on the web; decode with the image and resvg crates elsewhere.
+# The browser decodes images on the web; decode them with the image crate elsewhere.
 [target.'cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))'.dependencies]
-i-slint-core = { workspace = true, features = ["image-decoders", "svg"] }
+i-slint-core = { workspace = true, features = ["image-decoders"] }
 
 [dev-dependencies]
 slint = { path = "../../../api/rs/slint", default-features = false, features = ["std", "compat-1-2"] }
