@@ -51,11 +51,10 @@ pub(crate) fn as_skia_image(
     match image_inner {
         ImageInner::None => None,
         ImageInner::EmbeddedImage(buffer) => image_buffer_to_skia_image(buffer).map(Into::into),
-        ImageInner::Encoded(encoded) if image_inner.is_svg() => {
-            let svg = cache.svg_cache().get(encoded)?;
+        ImageInner::Encoded(_) if image_inner.is_svg() => {
             // Query target_width/height here again to ensure that changes will invalidate the item rendering cache.
             let target_size = i_slint_core::graphics::transformed_scalable_render_size(
-                svg.size(),
+                image_inner.size(),
                 image_fit,
                 target_size_fn(),
                 scale_factor,
@@ -63,7 +62,7 @@ pub(crate) fn as_skia_image(
                 transform_scale,
             )?;
             let SharedImageBuffer::RGBA8Premultiplied(pixels) =
-                svg.render(Some(target_size)).ok()?
+                cache.svg_cache().render_to_premultiplied_buffer(image_inner, Some(target_size))?
             else {
                 unreachable!()
             };
