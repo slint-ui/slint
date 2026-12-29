@@ -307,6 +307,7 @@ pub fn initialize_editor(
 
         source_property_value(&properties_api, property_name, fallback)
     });
+    properties_api.on_enum_options(enum_options);
     properties_api.on_combo_option_index(combo_option_index);
     properties_api.on_combo_option_values(|options| {
         Rc::new(slint::MapModel::new(options, |option| option.value)).into()
@@ -1130,6 +1131,20 @@ fn source_property_value_data(
     }
 
     None
+}
+
+fn enum_options(enum_name: SharedString) -> ModelRc<InspectorComboOption> {
+    let options = i_slint_compiler::typeregister::BUILTIN
+        .enums
+        .all()
+        .filter(|enumeration| enumeration.name == enum_name.as_str())
+        .flat_map(|enumeration| &enumeration.values)
+        .map(|value| {
+            let mut label = value.replace('-', " ");
+            label[..1].make_ascii_uppercase();
+            InspectorComboOption { value: value.as_str().into(), label: label.into() }
+        });
+    Rc::new(options.collect::<VecModel<_>>()).into()
 }
 
 fn combo_option_index(value: SharedString, options: ModelRc<InspectorComboOption>) -> i32 {
@@ -3829,6 +3844,7 @@ mod tests {
             }]))
             .into()
         });
+        properties_api.on_enum_options(super::enum_options);
         properties_api.on_combo_option_index(super::combo_option_index);
         properties_api.on_source_property_value_data(|name, fallback| match name.as_str() {
             "horizontal-alignment" => alignment(&name, "start"),

@@ -83,7 +83,7 @@ export component InspectorImageSection inherits InspectorSection {
                     fit-combo := InspectorComboBox {
                         commit-key: InspectorContext.inspector-key;
                         accessible-name: @tr("Image fit");
-                        value: root.fit;
+                        value: InspectorEnumOptions.option-label("image-fit", "fill", InspectorEnumOptions.image-fit-options);
                         selected-index: InspectorEnumOptions.option-index("image-fit", "fill", InspectorEnumOptions.image-fit-options);
                         options: InspectorEnumOptions.image-fit-options;
                         wide: true;
@@ -154,7 +154,7 @@ export component InspectorImageSection inherits InspectorSection {
                 InspectorComboBox {
                     commit-key: InspectorContext.inspector-key;
                     accessible-name: @tr("Image rendering");
-                    value: InspectorEnumOptions.option-value("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
+                    value: InspectorEnumOptions.option-label("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
                     selected-index: InspectorEnumOptions.option-index("image-rendering", "smooth", InspectorEnumOptions.image-rendering-options);
                     options: InspectorEnumOptions.image-rendering-options;
                     wide: true;
@@ -224,7 +224,7 @@ export component InspectorImageSection inherits InspectorSection {
                 InspectorComboBox {
                     commit-key: InspectorContext.inspector-key;
                     accessible-name: @tr("Horizontal tiling");
-                    value: InspectorEnumOptions.option-value("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
+                    value: InspectorEnumOptions.option-label("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
                     selected-index: InspectorEnumOptions.option-index("horizontal-tiling", "none", InspectorEnumOptions.image-tiling-options);
                     options: InspectorEnumOptions.image-tiling-options;
                     wide: true;
@@ -263,7 +263,7 @@ export component InspectorImageSection inherits InspectorSection {
                 InspectorComboBox {
                     commit-key: InspectorContext.inspector-key;
                     accessible-name: @tr("Vertical tiling");
-                    value: InspectorEnumOptions.option-value("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
+                    value: InspectorEnumOptions.option-label("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
                     selected-index: InspectorEnumOptions.option-index("vertical-tiling", "none", InspectorEnumOptions.image-tiling-options);
                     options: InspectorEnumOptions.image-tiling-options;
                     wide: true;

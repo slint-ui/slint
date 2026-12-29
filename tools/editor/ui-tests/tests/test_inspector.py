@@ -958,7 +958,11 @@ def test_each_image_fit_value_writes_exact_source(
         select_element(window, "Image")
         if fit == "cover":
             open_combo_and_accept(
-                window, "Image fit", ("fill", "preserve", "contain", "cover"), fit
+                window,
+                "Image fit",
+                ("Fill", "Contain", "Cover", "Preserve"),
+                fit,
+                selected_label="Cover",
             )
         else:
             edit_field(window, "Image fit", fit, slint_testing.AccessibleRole.Combobox)
@@ -1305,9 +1309,9 @@ def test_each_text_wrap_writes_exact_source(
             open_combo_and_accept(
                 window,
                 "Text Wrap",
-                ("No wrap", "Word wrap", "Character wrap"),
+                ("No wrap", "Word wrap", "Char wrap"),
                 wrap,
-                selected_label="Character wrap",
+                selected_label="Char wrap",
             )
         else:
             edit_field(window, "Text Wrap", wrap, slint_testing.AccessibleRole.Combobox)
@@ -2753,14 +2757,16 @@ def test_image_fit_hover_preview_is_transient_and_survives_commit(
         preview = element(window, "Image fit example")
         value_text = element(combo, id="InspectorComboBox::value-text")
         options = element(window, id="InspectorComboBox::options-content")
-        cover = element(options, "cover", role=slint_testing.AccessibleRole.ListItem)
+        cover = element(options, "Cover", role=slint_testing.AccessibleRole.ListItem)
         option_text = element(cover, id="InspectorComboBox::option-text")
         assert (
             value_text.absolute_position.x
             == combo.absolute_position.x + option_text.absolute_position.x
         )
         for value in ("contain", "cover"):
-            option = element(options, value, role=slint_testing.AccessibleRole.ListItem)
+            option = element(
+                options, value.capitalize(), role=slint_testing.AccessibleRole.ListItem
+            )
             window.dispatch_event(
                 slint_testing.PointerMoveEvent(
                     upward_combo_popup_position(window, combo, option)
@@ -2768,7 +2774,7 @@ def test_image_fit_hover_preview_is_transient_and_survives_commit(
             )
             expect(preview).to_have_value(value)
         expect(
-            element(options, "contain", role=slint_testing.AccessibleRole.ListItem)
+            element(options, "Contain", role=slint_testing.AccessibleRole.ListItem)
         ).to_be_checked()
         snapshot.assert_unchanged()
         press_key(window, keys.Escape)
