@@ -442,11 +442,7 @@ fn loaded_files(diag: &BuildDiagnostics) -> Vec<PathBuf> {
 ///
 /// rust-analyzer may report a subtraction such as `foo-bar - 10` as an unknown identifier
 /// `foo-bar-10`, even though `cargo build` accepts it.
-/// By default, rust-analyzer doesn't tell the macro where the spaces are,
-/// so the macro reads a `-` after a name as part of that name.
-/// To fix this, set `RUST_ANALYZER_USE_POSTCARD=1` in rust-analyzer's environment,
-/// for example with the `rust-analyzer.server.extraEnv` setting in VS Code.
-/// Or put the operand before the `-` in parentheses: `(foo-bar) - 10`.
+/// To avoid this, put the operand before the `-` in parentheses: `(foo-bar) - 10`.
 #[proc_macro]
 pub fn slint(stream: TokenStream) -> TokenStream {
     let token_iter = stream.into_iter();
