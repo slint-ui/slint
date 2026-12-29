@@ -552,7 +552,7 @@ impl SharedBackendData {
             builder.build().map_err(|e| format!("Error initializing winit event loop: {e}"))?;
 
         #[cfg(target_os = "macos")]
-        Self::disable_macos_automatic_shortcut_localization();
+        macos::install_application_delegate();
 
         core::cfg_select! {
             all(unix, not(target_vendor = "apple"), feature = "wayland") => {
@@ -609,44 +609,6 @@ impl SharedBackendData {
             #[cfg(target_os = "ios")]
             scene_lifecycle,
         })
-    }
-
-    /// Installs an application delegate that keeps macOS from localizing the keyboard shortcuts
-    /// declared in Slint.
-    #[cfg(target_os = "macos")]
-    fn disable_macos_automatic_shortcut_localization() {
-        use objc2::rc::Retained;
-        use objc2::runtime::{NSObject, ProtocolObject};
-        use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-        use objc2_app_kit::{NSApplication, NSApplicationDelegate};
-        use objc2_foundation::NSObjectProtocol;
-
-        define_class!(
-            #[unsafe(super(NSObject))]
-            #[thread_kind = MainThreadOnly]
-            #[name = "SlintApplicationDelegate"]
-            struct ApplicationDelegate;
-
-            unsafe impl NSObjectProtocol for ApplicationDelegate {}
-
-            unsafe impl NSApplicationDelegate for ApplicationDelegate {
-                #[unsafe(method(applicationShouldAutomaticallyLocalizeKeyEquivalents:))]
-                fn should_localize_key_equivalents(&self, _application: &NSApplication) -> bool {
-                    false
-                }
-            }
-        );
-
-        let Some(mtm) = MainThreadMarker::new() else { return };
-        let application = NSApplication::sharedApplication(mtm);
-        if application.delegate().is_some() {
-            return;
-        }
-        let delegate: Retained<ApplicationDelegate> =
-            unsafe { msg_send![ApplicationDelegate::alloc(mtm), init] };
-        application.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        // `NSApplication` doesn't retain its delegate.
-        std::mem::forget(delegate);
     }
 
     pub fn register_window(&self, id: winit::window::WindowId, window: Rc<WinitWindowAdapter>) {
