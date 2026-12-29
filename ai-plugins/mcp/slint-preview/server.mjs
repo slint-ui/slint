@@ -97,7 +97,7 @@ const headlessTools = () => [
                         type: "boolean",
                         default: false,
                         description:
-                            "On success, return a previewId for publish_preview.",
+                            "On success, return a previewId for live_preview.",
                     },
                 }),
                 path: {
@@ -141,14 +141,14 @@ const headlessTools = () => [
 
 const mcpAppTools = [
     {
-        name: "publish_preview",
-        title: "Publish Slint Preview",
+        name: "live_preview",
+        title: "Slint Live Preview",
         icons,
         description:
             "Open a successful prepared Slint check as a live browser preview. " +
             "Call check_slint with prepare_preview first and inspect its diagnostics and image. " +
-            "Pass only its previewId. Use the PNG returned by check_slint for the initial visual review; no additional screenshot is needed after publication. " +
-            "Preparations are consumed on publication; unknown or used IDs require a new check.",
+            "Pass only its previewId. Use the PNG returned by check_slint for the initial visual review; no additional screenshot is needed after opening it. " +
+            "A preparation is used up once its preview opens; unknown or used IDs require a new check.",
         inputSchema: {
             type: "object",
             properties: { previewId: { type: "string" } },
@@ -167,7 +167,7 @@ const mcpAppTools = [
         title: "Get Slint Preview Screenshot",
         icons,
         description:
-            "Capture the current state of a publish_preview preview as a PNG, with the Slint version it ran on. " +
+            "Capture the current state of a live_preview card as a PNG, with the Slint version it ran on. " +
             "Pass its previewId to select a preview, or omit it for the latest opened preview. " +
             "Waits for the first render if the preview is still starting, or returns pending with its current stage. " +
             "If pending, call again with the same previewId to keep waiting, unless the stage is rendering: " +
@@ -219,7 +219,7 @@ const mcpAppTools = [
         _meta: { ui: { visibility: ["app"] } },
     },
     {
-        name: "publish_preview_capture",
+        name: "live_preview_capture",
         title: "Publish Slint Preview Capture",
         description:
             "Report preview startup and progress, or hand the server the preview's PNG capture or why there is none.",
@@ -466,7 +466,7 @@ const toolCalls = {
         const files = await readPreviewFiles(previewInput, MAX_PREVIEW_FILES_SIZE);
         return { content: [], structuredContent: { files } };
     },
-    publish_preview: async (args) => {
+    live_preview: async (args) => {
         if (
             typeof args.previewId !== "string" ||
             Object.keys(args).length !== 1
@@ -479,7 +479,7 @@ const toolCalls = {
         const preview = preparations.get(args.previewId);
         if (!preview) {
             return textResult(
-                "This preparation is unknown or was already used. Run check_slint with prepare_preview: true, inspect its diagnostics and image, then publish the returned previewId.",
+                "This preparation is unknown or was already used. Run check_slint with prepare_preview: true, inspect its diagnostics and image, then pass the returned previewId to live_preview.",
                 true,
             );
         }
@@ -512,7 +512,7 @@ const toolCalls = {
         }
         const id = args.previewId ?? latestPreviewId;
         if (id === null) {
-            return textResult("Call check_slint with prepare_preview, then publish_preview first.", true);
+            return textResult("Call check_slint with prepare_preview, then live_preview first.", true);
         }
         const preview = previews.get(id);
         if (!preview) {
@@ -609,7 +609,7 @@ const toolCalls = {
             },
         };
     },
-    publish_preview_capture: (args) => {
+    live_preview_capture: (args) => {
         if (typeof args.previewId !== "string") {
             throw rpcError(-32602, "'previewId' must be a string");
         }

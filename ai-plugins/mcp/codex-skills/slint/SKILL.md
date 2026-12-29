@@ -38,7 +38,7 @@ Set `prepare_preview: true` when the session supports MCP Apps and you want to s
 2. Inspect the diagnostics and PNG.
    Check that layout children align as expected.
    Fix issues and run the check again.
-3. After a successful check, call `publish_preview` with the returned `previewId` if you prepared a preview.
+3. After a successful check, call `live_preview` with the returned `previewId` if you prepared a preview.
    Run another check if the preparation is unknown or was already used.
 
 Use the live preview as the visual result when it is available.
