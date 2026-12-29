@@ -9,8 +9,8 @@ export component InspectorPropertyRow inherits HorizontalLayout {
     padding-left: Style.inspector-layout.padding;
     padding-right: Style.inspector-layout.padding;
     cross-axis-alignment: center;
-    Text {
-        width: Style.inspector-layout.label-width;
+    label-text := Text {
+        width: max(Style.inspector-layout.label-width, self.preferred-width);
         text: root.label;
         color: Colors.muted;
         font-size: Typography.control.size;
