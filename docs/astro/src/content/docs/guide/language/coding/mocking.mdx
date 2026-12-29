@@ -111,7 +111,7 @@ so a broken mock file fails the build instead of only the preview.
 ## Mocking several properties at once
 
 Repeating `Platform.uses-mock-data ? ... : ...` on every property that needs placeholder data gets noisy.
-Use a [`states`](states/) block instead.
+Use a [`states`](../states/) block instead.
 Give every property its real, empty-by-default value as its normal binding.
 Then add a single state that overrides all of them while `Platform.uses-mock-data` is `true`.
 
