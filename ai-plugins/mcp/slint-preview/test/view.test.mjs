@@ -29,6 +29,7 @@ function startView({
     failFirstCallTo,
     callTool = () => ({}),
     requestAnimationFrame = (callback) => setTimeout(callback, 0),
+    setTimeout = globalThis.setTimeout,
 } = {}) {
     const captures = [];
     let requestedPreviewId;
@@ -434,14 +435,16 @@ test("shows the message of a refused tool call", {
 });
 
 // Browsers run no animation frames in a hidden page or an off-screen iframe, so Slint can't draw there.
-test("isn't ready before the browser draws the preview", { timeout: 5000 }, async () => {
+// The view's timers fire at once, so the preview would be ready early if it waited for one instead of a frame.
+test("isn't ready before the browser draws the preview", { timeout: 3000 }, async () => {
     const frames = [];
     let hidden = true;
     const view = startView({
         requestAnimationFrame: (callback) => hidden ? frames.push(callback) : setTimeout(callback, 0),
+        setTimeout: (callback) => setTimeout(callback, 0),
     });
     await view.preview();
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(view.captures.length, 0);
 
     hidden = false;
