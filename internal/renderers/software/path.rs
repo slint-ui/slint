@@ -85,7 +85,6 @@ fn render_path_with_style<T: TargetPixel>(
 
     let mask_buffer = mask(commands, path_width, path_height, style);
 
-    // `iter_box` rectangles can overlap, which would blend the mask twice there.
     for (pos, size) in region.iter() {
         let clip_geometry = PhysicalRect::new(
             euclid::point2(pos.x as i16, pos.y as i16),
