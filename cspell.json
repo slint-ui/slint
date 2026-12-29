@@ -150,6 +150,7 @@
     "datastructures",
     "dealloc",
     "desync",
+    "dialoglayout",
     "distros",
     "embedders",
     "emsdk", // the Emscripten SDK, one of Skia's DEPS entries

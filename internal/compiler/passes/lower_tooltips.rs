@@ -47,7 +47,7 @@ const TOOLTIP_AREA_ELEMENT: &str = "TooltipArea";
 const POPUP_WINDOW_ELEMENT: &str = "PopupWindow";
 const TOOLTIP_POPUP_ID_PREFIX: &str = "tooltip-popup-overlay-";
 const LAYOUT_ELEMENTS_DISALLOWING_TOOLTIP: &[&str] =
-    &["GridLayout", "VerticalLayout", "HorizontalLayout", "FlexboxLayout"];
+    &["GridLayout", "VerticalLayout", "HorizontalLayout", "FlexboxLayout", "DialogLayout"];
 
 const MOUSE_X: &str = "mouse-x";
 const MOUSE_Y: &str = "mouse-y";
