@@ -167,6 +167,8 @@ pub fn test(testcase: &test_driver_lib::TestCase) -> Result<(), Box<dyn Error>> 
         .arg("3.12")
         .arg(format!("ty@{}", *TY_VERSION))
         .arg("check")
+        // Some cases name properties like `slint.Component` members, such as `show`. #3816
+        .arg("--ignore=incompatible-attribute-override")
         .arg(&python_file)
         .env("PYTHONPATH", PYTHON_PATH.clone())
         .stdout(std::process::Stdio::piped())
