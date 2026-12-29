@@ -108,44 +108,39 @@ slint::slint! {
     export component OverlappingPrimitives inherits Window {
         width: 200px;
         height: 40px;
-        fill-only := Rectangle { background: red; opacity: 0.5; }
-        bordered := Rectangle {
-            background: red;
-            border-width: 20px;
+        public function select-all() { input.select-all(); }
+        // Rectangles: the renderers keep the fill and the border apart.
+        Rectangle { background: red; opacity: 0.5; }
+        Rectangle { background: red; border-width: 4px; border-color: blue; opacity: 0.5; }
+        Rectangle { background: red; border-width: 4px; border-color: #0000ff80; opacity: 0.5; }
+        Rectangle { border-width: 4px; border-color: #0000ff80; opacity: 0.5; }
+        // A translucent border can't be flattened when a gradient is involved.
+        Rectangle {
+            background: @linear-gradient(90deg, red, green);
+            border-width: 4px;
             border-color: #0000ff80;
             opacity: 0.5;
         }
-        border-only := Rectangle {
-            border-width: 4px;
-            border-color: blue;
+        Path {
             opacity: 0.5;
-        }
-        filled-path := Path {
-            opacity: 0.5;
-            width: 40px;
-            height: 40px;
             fill: red;
             stroke: blue;
             stroke-width: 4px;
-            MoveTo { x: 0; y: 0; }
-            LineTo { x: 40; y: 0; }
-            LineTo { x: 40; y: 40; }
-            Close {}
+            commands: "M 0 0 L 40 0 L 40 40 Z";
         }
-        stroke-only := Path {
+        Path {
             opacity: 0.5;
-            width: 40px;
-            height: 40px;
             stroke: blue;
             stroke-width: 4px;
-            MoveTo { x: 0; y: 0; }
-            LineTo { x: 40; y: 40; }
+            commands: "M 0 0 L 40 40";
         }
+        Text { text: "plain"; opacity: 0.5; }
+        Text { text: "stroked"; stroke: blue; stroke-width: 1px; opacity: 0.5; }
+        input := TextInput { text: "input"; opacity: 0.5; }
     }
 }
 
-// A fill and a border, or a fill and a stroke, cover the same pixels.
-// Group opacity has to composite them once. Per-primitive opacity darkens the overlap (#13671).
+// Per-primitive opacity darkens the pixels that an item paints twice (#13671).
 #[test]
 fn overlapping_primitives_need_a_layer() {
     i_slint_backend_testing::init_no_event_loop();
@@ -154,10 +149,13 @@ fn overlapping_primitives_need_a_layer() {
     let need_layer = |opacity| -> Vec<bool> {
         items.iter().map(|item| Opacity::need_layer(item, opacity)).collect()
     };
-    assert_eq!(
-        need_layer(0.5),
-        [false, true, false, true, false],
-        "fill-only, bordered rectangle, border-only, filled path, stroke-only"
-    );
-    assert_eq!(need_layer(1.0), [false; 5]);
+    let mut expected = [false, false, false, false, true, true, false, false, true, false];
+    assert_eq!(need_layer(0.5), expected);
+
+    // The glyphs are on top of the selection background.
+    instance.invoke_select_all();
+    expected[9] = true;
+    assert_eq!(need_layer(0.5), expected);
+
+    assert_eq!(need_layer(1.0), [false; 10]);
 }

@@ -1,0 +1,51 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// The border and the background blend with the window once, not on top of each other (#13671).
+
+//ignore: software
+//ignore: software-embed-assets
+//ignore: anyrender
+//ignore: vello_cpu
+
+// SIZE=64x64
+
+export component TestCase inherits Window {
+    width: 64px;
+    height: 64px;
+    background: white;
+
+    // Opaque border
+    Rectangle {
+        x: 2px; y: 2px; width: 28px; height: 28px;
+        opacity: 0.5;
+        background: red;
+        border-width: 6px;
+        border-color: blue;
+    }
+    // Translucent border
+    Rectangle {
+        x: 34px; y: 2px; width: 28px; height: 28px;
+        opacity: 0.5;
+        background: red;
+        border-width: 6px;
+        border-color: #0000ff80;
+    }
+    // Translucent border and background, rounded
+    Rectangle {
+        x: 2px; y: 34px; width: 28px; height: 28px;
+        opacity: 0.5;
+        background: #ff000080;
+        border-radius: 10px;
+        border-width: 6px;
+        border-color: #0000ff80;
+    }
+    // The border covers the whole background
+    Rectangle {
+        x: 34px; y: 34px; width: 28px; height: 28px;
+        opacity: 0.5;
+        background: red;
+        border-width: 14px;
+        border-color: blue;
+    }
+}

@@ -707,14 +707,18 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         size: LogicalSize,
         _: &CachedRenderingData,
     ) {
-        let Some(layout) = BorderRectLayout::new(rect, size, self.scale_factor) else {
+        let Some(mut layout) = BorderRectLayout::new(rect, size, self.scale_factor) else {
             return;
         };
+        if self.current_state.alpha < 1.0 {
+            layout = layout.without_overlap(&rect.background());
+        }
         let brush_width = layout.brush_size.width_length();
         let brush_height = layout.brush_size.height_length();
 
-        if let Some(mut fill_paint) =
-            self.brush_to_paint(rect.background(), brush_width, brush_height)
+        if !layout.background_rect.is_empty()
+            && let Some(mut fill_paint) =
+                self.brush_to_paint(rect.background(), brush_width, brush_height)
         {
             let background_rect = to_skia_rrect(&layout.background_rect, &layout.background_radius);
             fill_paint.set_style(skia_safe::PaintStyle::Fill);
