@@ -10,6 +10,7 @@ use slint::ComponentHandle;
 use slint::platform::software_renderer::{PremultipliedRgbaColor, RepaintBufferType};
 
 slint::slint! {
+    #[edition = "1.20"]
     export component Scene inherits Window {
         background: black;
         in property <bool> change;
