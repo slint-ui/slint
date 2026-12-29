@@ -44,6 +44,32 @@ export component InspectorLayoutAlignmentSection inherits InspectorSection {
             Rectangle { }
         }
 
+        if InspectorContext.is-flexbox-layout-selection(): Row {
+            InspectorFieldLabel {
+                text: @tr("Wrap");
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+
+            InspectorBindingGuard {
+                bound: Properties.editor-property-value-data("flex-wrap").is-expression;
+                property-name: "flex-wrap";
+                accessible-name: @tr("Flex Wrap");
+                InspectorComboBox {
+                    commit-key: InspectorContext.inspector-key;
+                    accessible-name: @tr("Flex Wrap");
+                    value: InspectorEnumOptions.option-label("flex-wrap", "wrap", InspectorEnumOptions.flex-wrap-options);
+                    selected-index: InspectorEnumOptions.option-index("flex-wrap", "wrap", InspectorEnumOptions.flex-wrap-options);
+                    options: InspectorEnumOptions.flex-wrap-options;
+                    accepted(text) => {
+                        return text != "" && InspectorContext.commit-enum("flex-wrap", text);
+                    }
+                }
+            }
+
+            Rectangle { }
+        }
+
         Row {
             InspectorFieldLabel {
                 text: @tr("Main axis");
