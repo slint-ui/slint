@@ -86,9 +86,6 @@ const headlessTools = () => [
             "Inspect all diagnostics and the returned PNG" +
             (session.headless ? ". " : " before publishing. ") +
             "Pass path for a saved file with imports, images, and optional projectRoot, or source for a snippet. " +
-            (session.headless
-                ? ""
-                : "Set prepare_preview to retain a successful check for 15 minutes; publish_preview accepts its previewId. ") +
             "The MCP checker supports PNG, JPEG, SVG, and SVGZ images.",
         inputSchema: {
             type: "object",
@@ -98,7 +95,7 @@ const headlessTools = () => [
                         type: "boolean",
                         default: false,
                         description:
-                            "Retain successful checked inputs for publish_preview.",
+                            "On success, return a previewId for publish_preview.",
                     },
                 }),
                 path: {
