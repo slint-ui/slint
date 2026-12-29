@@ -270,16 +270,16 @@ impl FullscreenWindowAdapter {
     }
 }
 
-/// The arrow drawn for the built-in cursors, rasterized once instead of in every frame.
+/// The arrow drawn for the built-in cursors, decoded once instead of in every frame.
 fn mouse_cursor_image() -> Image {
-    let svg = i_slint_core::graphics::load_image_from_embedded_data(
-        Slice::from_slice(include_bytes!("mouse-pointer.svg")),
-        Slice::from_slice(b"svg"),
+    let png = i_slint_core::graphics::load_image_from_embedded_data(
+        Slice::from_slice(include_bytes!("mouse-pointer.png")),
+        Slice::from_slice(b"png"),
         None,
     );
-    let inner: &i_slint_core::ImageInner = (&svg).into();
+    let inner: &i_slint_core::ImageInner = (&png).into();
     match inner.render_to_buffer(None) {
         Some(buffer) => i_slint_core::ImageInner::EmbeddedImage(buffer).into(),
-        None => svg.clone(),
+        None => png.clone(),
     }
 }
