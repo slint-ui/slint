@@ -17,6 +17,9 @@ Every piece of text follows the Universal Principles, plus the section that matc
 - Commit messages: [Commit Messages](#commit-messages).
 - PR Descriptions: [PR Descriptions](#pull-request-descriptions)
 
+When an agent writes or reviews text,
+use the [writing style skill](../../.agents/skills/slint-writing-style/SKILL.md) to check it against this guide.
+
 Apply the guide to text you add or change.
 Don't reformat existing text just to match it.
 
