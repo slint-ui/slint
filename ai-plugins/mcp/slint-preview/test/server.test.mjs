@@ -421,7 +421,6 @@ test("the plugin manifests configure the preview server", () => {
     ];
     assert.deepEqual(claude.args, [
         "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
-        "--headless",
     ]);
 
     // Codex expands no variables in plugin MCP args and resolves `cwd` against the plugin root.

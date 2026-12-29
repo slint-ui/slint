@@ -150,6 +150,7 @@
     "datastructures",
     "dealloc",
     "desync",
+    "dialoglayout",
     "distros",
     "embedders",
     "emsdk", // the Emscripten SDK, one of Skia's DEPS entries
@@ -470,22 +471,6 @@
         "worksteal",
         "xdist"
       ]
-    },
-    {
-      "filename": "demos/printerdemo/lang/fr/**",
-      "language": "en,fr",
-            "dictionaries": [
-                "slint-project-words",
-                "fr-fr-printerdemo"
-            ],
-            "words": [
-                "Lokalize",
-                "msgctxt",
-                "msgid",
-                "msgstr",
-                "nplurals",
-                "YCMB"
-            ]
     },
     {
       "filename": "**/*.rst",

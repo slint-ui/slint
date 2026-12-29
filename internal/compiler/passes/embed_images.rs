@@ -701,8 +701,14 @@ fn parse_svg(
     use resvg::usvg;
 
     let options = usvg::Options::default();
+    // Like at runtime, only load images embedded as data URIs, not linked files.
+    let image_href = || usvg::ImageHrefResolver {
+        resolve_string: Box::new(|_, _, _| None),
+        ..Default::default()
+    };
     let Some(font_collection) = font_collection else {
-        return usvg::Tree::from_data(data, &options, &usvg::Resolvers::default());
+        let resolvers = usvg::Resolvers { image_href: image_href(), ..Default::default() };
+        return usvg::Tree::from_data(data, &options, &resolvers);
     };
     let font_resolver = svg_fonts::FontResolver::new(|families, attributes, require_char| {
         let mut fonts = font_collection.lock().ok()?;
@@ -715,7 +721,7 @@ fn parse_svg(
             require_char,
         )
     });
-    let resolvers = usvg::Resolvers { font: &font_resolver, ..Default::default() };
+    let resolvers = usvg::Resolvers { font: &font_resolver, image_href: image_href() };
     usvg::Tree::from_data(data, &options, &resolvers)
 }
 

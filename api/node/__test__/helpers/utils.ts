@@ -1,8 +1,6 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-import { hook } from "capture-console";
-
 export function captureAsyncStderr() {
     const chunks: string[] = [];
 
@@ -14,11 +12,16 @@ export function captureAsyncStderr() {
         streams.add(consoleStderr);
     }
 
-    const unhooks = Array.from(streams).map((stream) =>
-        hook(stream, { quiet: true }, (chunk) => {
-            chunks.push(chunk);
-        }),
-    );
+    const unhooks = Array.from(streams).map((stream) => {
+        const originalWrite = stream.write;
+        stream.write = (chunk: Uint8Array | string) => {
+            chunks.push(chunk.toString());
+            return true;
+        };
+        return () => {
+            stream.write = originalWrite;
+        };
+    });
 
     return {
         output() {

@@ -3,7 +3,6 @@
 
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
 import starlight from "@astrojs/starlight";
-import sitemap from "@astrojs/sitemap";
 import starlightTypeDoc from "starlight-typedoc";
 import { slintStarlightFaviconHead } from "@slint/common-files/src/utils/starlight-favicon-head";
 import { starlightExpandAllSidebarGroups } from "@slint/common-files/src/utils/starlight-expand-all-sidebar-groups";
@@ -36,7 +35,6 @@ export default defineSlintDocsConfig({
     trailingSlash: SLINT_STARLIGHT_TRAILING_SLASH,
     markdown: slintStarlightMarkdownRehypeExternalLinksOnly(),
     integrations: [
-        sitemap(),
         starlight({
             title: "Slint Node.js API",
             logo: {

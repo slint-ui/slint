@@ -270,7 +270,7 @@ export async function packCompilerMeta(opts: {
 
 /**
  * Publish every *.tgz in `dir` to a registry. Used identically against the
- * throwaway Verdaccio registry (the e2e gate) and the real npm registry; only
+ * throwaway local registry (the e2e gate) and the real npm registry; only
  * the registry URL (and the ambient auth in env) differ.
  */
 export async function publishAll(opts: {

@@ -34,7 +34,6 @@ export default defineConfig(() => {
                     "../../api/wasm-interpreter/pkg",
                 ),
                 "~@lumino": "node_modules/@lumino/", // work around strange defaults in @lumino
-                path: "path-browserify", // To make path.sep available to monaco
             },
         },
     };
