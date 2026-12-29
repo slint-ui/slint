@@ -118,7 +118,6 @@ impl SkiaWGPU30Renderer {
             surface.backend.make_surface(gr_context, texture).ok_or_else(|| {
                 PlatformError::from("Failed to wrap WGPU texture as Skia render target")
             })?;
-        surface.clear_color_target(texture);
         surface.transition_to_color_target(texture);
 
         let drawn = self.renderer.render_to_canvas(
@@ -134,7 +133,7 @@ impl SkiaWGPU30Renderer {
         // Also after a frame that failed, for Skia to know the image's layout in the next one,
         // and to submit Skia's work after the transition it was recorded for.
         let released = surface.backend.release_surface(gr_context, &mut skia_surface);
-        let submitted = surface.flush_and_submit(gr_context);
+        let submitted = surface.flush_and_submit(gr_context, Some(texture));
         drawn?;
         released?;
         submitted?;
