@@ -124,6 +124,37 @@ test("with a linkMap, <Link> resolves to a .md sibling under the base path", asy
     );
 });
 
+// An agent follows a link as written, so links between pages must lead to a
+// page that exists: with the base path, and to the `.md` sibling.
+test("links between pages resolve to .md siblings under the base path", async () => {
+    const render = (body: string) =>
+        renderMarkdownResponse(entry({ id: "guide/tooling/viewer", body }), {
+            basePath: "/docs/",
+        }).text();
+    const cases = {
+        "[a](/tutorial/quickstart/)": "[a](/docs/tutorial/quickstart.md)",
+        "[a](/guide/x/#part)": "[a](/docs/guide/x.md#part)",
+        "[a](../project-file/#b)": "[a](/docs/guide/tooling/project-file.md#b)",
+        "[a](child/)": "[a](/docs/guide/tooling/viewer/child.md)",
+        "[a](/)": "[a](/docs/index.md)",
+        "[`a`](/guide/x/)": "[`a`](/docs/guide/x.md)",
+        "[a](/api/enum.A.html)": "[a](/docs/api/enum.A.html)",
+    };
+    for (const [source, expected] of Object.entries(cases)) {
+        assert.ok((await render(source)).endsWith(expected), source);
+    }
+    for (const unchanged of [
+        "[a](https://slint.dev/x/)",
+        "[a](//example.com/x/)",
+        "[a](#part)",
+        "![a](../../assets/a.webp)",
+        "`[a](/x/)`",
+        "```md\n[a](/x/)\n```",
+    ]) {
+        assert.ok((await render(unchanged)).endsWith(unchanged), unchanged);
+    }
+});
+
 test("unknown link types are passed through unchanged", async () => {
     const res = renderMarkdownResponse(
         entry({ body: '<Link type="Nope" />' }),
