@@ -12,7 +12,7 @@ import { pathToFileURL } from "node:url";
 import { createInterface } from "node:readline";
 import { systemColorScheme } from "./system-color-scheme.mjs";
 
-const headless = process.argv.slice(2).includes("--headless");
+let headless = process.argv.slice(2).includes("--headless");
 const VIEW_URI = "ui://slint/preview.html";
 const VIEW_MIME_TYPE = "text/html;profile=mcp-app";
 const VIEW_START_TIMEOUT_MS = Number(
@@ -76,7 +76,7 @@ const widgetStyles = [
 
 const colorSchemes = ["light", "dark"];
 
-const headlessTools = [
+const headlessTools = () => [
     {
         name: "check_slint",
         title: "Check Slint",
@@ -229,7 +229,7 @@ const mcpAppTools = [
     },
 ];
 
-const tools = headless ? headlessTools : [...headlessTools, ...mcpAppTools];
+const tools = () => headless ? headlessTools() : [...headlessTools(), ...mcpAppTools];
 
 const preparations = new Map();
 const PREPARATION_TTL_MS = 15 * 60 * 1000;
@@ -628,16 +628,21 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
     .replace("__CHANNEL__", channel);
 
 const handlers = {
-    initialize: (params) => ({
-        protocolVersion: params?.protocolVersion ?? "2025-06-18",
-        capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "slint-preview", version: pluginVersion, icons },
-    }),
+    initialize: (params) => {
+        if (params?.clientInfo?.name === "claude-code" && !params.capabilities?.extensions?.["io.modelcontextprotocol/ui"]) {
+            headless = true;
+        }
+        return {
+            protocolVersion: params?.protocolVersion ?? "2025-06-18",
+            capabilities: { tools: {}, resources: {} },
+            serverInfo: { name: "slint-preview", version: pluginVersion, icons },
+        };
+    },
     ping: () => ({}),
-    "tools/list": () => ({ tools }),
+    "tools/list": () => ({ tools: tools() }),
     "tools/call": (params) => {
         const name = params?.name;
-        if (!tools.some((tool) => tool.name === name)) {
+        if (!tools().some((tool) => tool.name === name)) {
             throw rpcError(-32602, `Unknown tool: ${name}`);
         }
         return toolCalls[name](params.arguments ?? {});
