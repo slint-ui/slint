@@ -434,7 +434,7 @@ def test_selector_modify_data(
 def test_replacing_socket_callback(event: int) -> None:
     reader, writer = socket.socketpair()
     with reader, writer, contextlib.closing(slint.loop.SlintEventLoop()) as loop:
-        selector = typing.cast(slint.loop._SlintSelector, loop._selector)  # ty: ignore[unresolved-attribute]
+        selector = typing.cast(slint.loop._SlintSelector, loop._selector)  # ty: ignore[missing-attribute]
         calls: list[str] = []
         if event == selectors.EVENT_READ:
             add_callback = loop.add_reader
