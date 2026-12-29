@@ -28,7 +28,6 @@ default = [
   "accessibility",
   "compat-1-2",
   "system-tray",
-  "svg",
 ]
 
 ## Mandatory feature:
@@ -44,11 +43,9 @@ default = [
 ## Enable use of the Rust standard library.
 std = ["i-slint-core/std", "i-slint-renderer-software?/std"]
 
-## Render `.svg` images with the Android backend, or with the Skia renderer on a custom platform.
-##
-## Without it, these don't show SVG images, including the icons of the std-widgets,
+## Render `.svg` images, including the icons of the std-widgets,
 ## such as the check mark of a `CheckBox`.
-## The winit and LinuxKMS backends render SVG either way.
+## This also provides `Image::load_from_svg_data()`.
 svg = ["i-slint-core/svg"]
 
 ## Enable the translations using [gettext](https://www.gnu.org/software/gettext/gettext)

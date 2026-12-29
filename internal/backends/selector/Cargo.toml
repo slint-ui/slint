@@ -112,8 +112,8 @@ unstable-libinput-09 = ["dep:input", "i-slint-backend-linuxkms?/libinput"]
 
 backend-android-activity = ["dep:i-slint-backend-android-activity"]
 
-# SVG support in the core, only if a backend or renderer that needs `std` is enabled.
-# `compat-1-18` of `slint` uses it, since it can't enable SVG support on `no_std` targets.
+# SVG support in the core, only if a backend or renderer that needs it is enabled.
+# `compat-1-18` of `slint` uses it, so that microcontroller and WebAssembly builds don't include resvg.
 svg = ["i-slint-renderer-skia?/svg", "i-slint-backend-android-activity?/svg"]
 
 default = ["backend-winit"]
