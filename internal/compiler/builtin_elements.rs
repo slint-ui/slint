@@ -2304,6 +2304,7 @@ fn build(l: &mut Loader) {
         @since("1.15") out property <Point> virtual-keyboard-position;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the width and height of the rectangle covered by it in window coordinates.
         @since("1.15") out property <Size> virtual-keyboard-size;
+        private property <bool> is-dialog;
         /// Request that the window be closed.
         /// This invokes the close request handler that the application set on the window,
         /// which can cancel the close.
