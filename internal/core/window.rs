@@ -473,12 +473,6 @@ impl WindowProperties<'_> {
         self.0.is_fullscreen()
     }
 
-    /// Returns true if the window's root element is a `Dialog`.
-    /// Backends can use this to show the window as a dialog of the platform.
-    pub fn is_dialog(&self) -> bool {
-        self.0.is_dialog()
-    }
-
     /// true if the window is in a maximized state, otherwise false
     pub fn is_maximized(&self) -> bool {
         self.0.is_maximized()
@@ -3599,11 +3593,6 @@ impl WindowInner {
             CloseRequestResponse::HideWindow => true,
             CloseRequestResponse::KeepWindowShown => false,
         }
-    }
-
-    /// Returns whether the window's root element is a `Dialog`.
-    pub fn is_dialog(&self) -> bool {
-        self.window_item().is_some_and(|window_item| window_item.as_pin_ref().is_dialog())
     }
 
     /// Returns if the window is currently in fullscreen mode
