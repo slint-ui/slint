@@ -118,10 +118,10 @@ export component Console inherits VerticalLayout {
         padding-right: Metrics.space-medium;
         spacing: Metrics.space-small;
         alignment: stretch;
+        cross-axis-alignment: center;
 
         PrimerTextInput {
             width: 180px;
-            y: (parent.height - self.height) / 2;
             height: Metrics.control-compact;
             placeholder: @tr("Filter");
             accessible-name: @tr("Filter the console");
@@ -130,7 +130,6 @@ export component Console inherits VerticalLayout {
         }
 
         ToolbarButton {
-            y: (parent.height - self.height) / 2;
             text: @tr("Errors");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-errors;
@@ -138,7 +137,6 @@ export component Console inherits VerticalLayout {
         }
 
         ToolbarButton {
-            y: (parent.height - self.height) / 2;
             text: @tr("Warnings");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-warnings;
@@ -146,7 +144,6 @@ export component Console inherits VerticalLayout {
         }
 
         ToolbarButton {
-            y: (parent.height - self.height) / 2;
             text: @tr("Info");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-infos;
@@ -154,7 +151,6 @@ export component Console inherits VerticalLayout {
         }
 
         ToolbarButton {
-            y: (parent.height - self.height) / 2;
             text: @tr("Debug");
             checkable: true;
             checked <=> DebuggerConsoleApi.show-debug;
@@ -167,24 +163,20 @@ export component Console inherits VerticalLayout {
             text: @tr("Auto clear");
             color: Colors.muted;
             font-size: Typography.control.size;
-            vertical-alignment: center;
         }
 
         Switch {
-            y: (parent.height - self.height) / 2;
             accessible-label: @tr("Auto clear");
             checked <=> DebuggerConsoleApi.auto-clear;
             toggled => { DebuggerConsoleApi.auto-clear-changed(); }
         }
 
         ToolbarButton {
-            y: (parent.height - self.height) / 2;
             text: @tr("Copy");
             clicked => { DebuggerConsoleApi.copy-selection(); }
         }
 
         InspectorIconButton {
-            y: (parent.height - self.height) / 2;
             icon: Icons.trash;
             label: @tr("Clear the console");
             focus-on-click: false;
