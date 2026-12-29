@@ -380,12 +380,15 @@ pub struct SubWindow {
 #[derive(Debug, Clone)]
 pub enum SubWindowKind {
     Popup(PopupWindow),
+    /// A `Dialog` declared within another component, shown with `show()` or `show-modal()`.
+    Dialog,
 }
 
 impl SubWindow {
     pub fn as_popup(&self) -> Option<&PopupWindow> {
         match &self.kind {
             SubWindowKind::Popup(p) => Some(p),
+            SubWindowKind::Dialog => None,
         }
     }
 
@@ -400,6 +403,7 @@ impl SubWindow {
                     vis(is_open);
                 }
             }
+            SubWindowKind::Dialog => {}
         }
     }
 }
@@ -908,6 +912,10 @@ impl Component {
     /// True if this component's root resolves to the `SystemTrayIcon` builtin.
     pub fn inherits_system_tray_icon(&self) -> bool {
         self.root_element.borrow().builtin_type().is_some_and(|b| b.name == "SystemTrayIcon")
+    }
+
+    pub fn inherits_dialog(&self) -> bool {
+        self.root_element.borrow().builtin_type().is_some_and(|b| b.name == "Dialog")
     }
 
     /// Returns the names of aliases to global singletons, exactly as

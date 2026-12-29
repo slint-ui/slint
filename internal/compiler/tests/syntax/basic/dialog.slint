@@ -57,7 +57,11 @@ component MyDialog4 inherits Dialog {
 
 export component Test inherits Rectangle {
     MyDiag1 {}
+//  >      <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
     MyDiag2 {}
+//  >      <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
     MyDiag3 {}
+//  >      <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
     MyDialog4 {}
+//  >        <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
 }

@@ -1,0 +1,26 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// From edition 1.20, a Dialog inside another component is always in its own window.
+
+import { StandardButton } from "std-widgets.slint";
+
+component Confirm inherits Dialog {
+    Text { text: "Sure?"; }
+    StandardButton { kind: ok; }
+}
+
+export component Test inherits Window {
+    never := Confirm { }
+//           >      <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
+
+    shown := Confirm { }
+
+    if true: Confirm { }
+//           >      <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
+//           >      <^error{'Dialog' cannot be directly repeated or conditional: wrap it in another element}
+
+    TouchArea {
+        clicked => { shown.show(); }
+    }
+}

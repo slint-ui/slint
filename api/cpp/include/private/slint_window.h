@@ -82,6 +82,20 @@ T optional_or_default(const std::optional<T> &o)
     return o.value_or(T {});
 }
 
+/// Where a `Dialog` declared within another component is shown, if it's shown.
+class ShownDialog
+{
+public:
+    ShownDialog() = default;
+    ~ShownDialog() { cbindgen_private::slint_shown_dialog_drop(&inner); }
+    ShownDialog(const ShownDialog &) = delete;
+    ShownDialog &operator=(const ShownDialog &) = delete;
+
+private:
+    friend class WindowAdapterRc;
+    cbindgen_private::ShownDialogOpaque inner { nullptr };
+};
+
 class WindowAdapterRc
 {
 public:
@@ -217,6 +231,51 @@ public:
         if (popup_id > 0) {
             cbindgen_private::slint_windowrc_close_popup(&inner, popup_id);
         }
+    }
+
+    /// Shows the dialog `Component`, declared within `parent_component`, unless `shown` is shown.
+    /// It gets a window of its own with this window as parent,
+    /// or is shown inside this window if the backend can't create one.
+    /// `parent_item` is the root item of `parent_component`.
+    template<typename Component, typename Parent>
+    void show_dialog(const Parent *parent_component, ShownDialog &shown,
+                     cbindgen_private::ItemRc parent_item,
+                     std::optional<cbindgen_private::WindowModality> modality) const
+    {
+        if (cbindgen_private::slint_windowrc_is_dialog_shown(&inner, &shown.inner)) {
+            return;
+        }
+        if (auto dialog_window =
+                    create_child_window_adapter(cbindgen_private::WindowKind::Dialog)) {
+            auto dialog = Component::create(
+                    parent_component,
+                    std::make_shared<std::remove_cvref_t<decltype(*parent_component->globals)>>(
+                            *parent_component->globals, *dialog_window));
+            auto dialog_dyn = dialog.into_dyn();
+            // The window only keeps a weak reference until it's shown.
+            cbindgen_private::slint_windowrc_set_component(&dialog_window->inner, &dialog_dyn);
+            dialog->user_init();
+            cbindgen_private::slint_shown_dialog_set_window(&shown.inner, &dialog_window->inner);
+            cbindgen_private::WindowOptions options {
+                .parent = &inner,
+                .modality = modality ? &*modality : nullptr,
+            };
+            dialog_window->show_with_options(options);
+        } else {
+            auto dialog = Component::create(
+                    parent_component,
+                    std::to_address(parent_component->globals)->shared_from_this());
+            auto dialog_dyn = dialog.into_dyn();
+            cbindgen_private::slint_windowrc_show_dialog_in_window(&inner, &dialog_dyn,
+                                                                   &parent_item, &shown.inner);
+            dialog->user_init();
+        }
+    }
+
+    /// Hides the dialog that `shown` refers to, if it's shown.
+    void hide_dialog(ShownDialog &shown) const
+    {
+        cbindgen_private::slint_windowrc_hide_dialog(&inner, &shown.inner);
     }
 
     /// Try to create a window adapter for a popup window.
@@ -394,9 +453,19 @@ struct WindowOptions
     /// The window always stays above its parent, even while the parent has focus.
     /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
     /// Hiding the parent hides the window.
-    /// The window doesn't block input to its parent.
+    /// The window doesn't block input to its parent, unless it has a \a modality.
     /// If the platform doesn't support parent windows, Slint shows it as a normal window.
     const Window *parent = nullptr;
+
+    /// Makes the window modal: it blocks input to other windows until it's hidden.
+    ///
+    /// `WindowModality::WindowModal` blocks the \a parent.
+    /// Without a parent, the window is application modal.
+    /// `WindowModality::ApplicationModal` blocks all other windows of the application.
+    ///
+    /// If the platform doesn't support modal windows, Slint blocks input to the other windows
+    /// itself. The windowing system then doesn't keep the window above the windows it blocks.
+    std::optional<slint::language::WindowModality> modality = std::nullopt;
 };
 
 /// This class represents a window towards the windowing system, that's used to render the
@@ -437,12 +506,13 @@ public:
     /// Pass the options directly instead of keeping them:
     /// the windows they point to must exist during this call.
     ///
-    /// Returns false if the window is already shown and \a options have a parent.
+    /// Returns false if the window is already shown and \a options have a parent or a modality.
     bool show(const WindowOptions &options)
     {
         private_api::assert_main_thread();
         return inner.show_with_options(cbindgen_private::WindowOptions {
                 .parent = options.parent ? &options.parent->inner.handle() : nullptr,
+                .modality = options.modality ? &*options.modality : nullptr,
         });
     }
     /// Hides the window, so that it is not visible anymore. The additional strong
