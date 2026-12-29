@@ -67,8 +67,6 @@ impl DebuggerWindow {
     }
 
     fn show(&self) -> Result<&DebuggerUi, slint::PlatformError> {
-        use slint::winit_031::WinitWindowAccessor;
-
         let ui = match self.ui.get() {
             Some(ui) => ui,
             None => {
@@ -121,11 +119,15 @@ impl DebuggerWindow {
                 self.ui.get_or_init(|| ui)
             }
         };
+        // winit can't raise an open window on Wayland, but compositors focus a newly mapped one.
+        if ui.window().is_visible() && is_wayland_window(ui.window()) {
+            ui.hide()?;
+        }
         ui.show()?;
         if let Some(inspector) = self.inspector.borrow_mut().as_mut() {
             inspector.set_visible(true);
         }
-        ui.window().with_winit_window(|window| window.focus_window());
+        crate::preview::bring_to_front(ui.window())?;
         Ok(ui)
     }
 
@@ -137,6 +139,19 @@ impl DebuggerWindow {
             tracing::warn!("Failed to hide the Slint Debugger window: {err}");
         }
     }
+}
+
+fn is_wayland_window(window: &slint::Window) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use slint::winit_031::{WinitWindowAccessor, winit::raw_window_handle};
+
+    window
+        .with_winit_window(|window| {
+            window
+                .window_handle()
+                .is_ok_and(|handle| matches!(handle.as_raw(), RawWindowHandle::Wayland(_)))
+        })
+        .unwrap_or(false)
 }
 
 fn close_with_editor(editor_ui: &EditorUi, debugger: Rc<DebuggerWindow>) {

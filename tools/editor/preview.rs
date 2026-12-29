@@ -2802,7 +2802,7 @@ pub fn set_remote_connection_state(
     });
 }
 
-fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
+pub fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
     let window_inner = i_slint_core::window::WindowInner::from_pub(window);
     if let Some(window_adapter_internal) =
         window_inner.window_adapter().internal(i_slint_core::InternalToken)
