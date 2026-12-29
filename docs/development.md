@@ -76,6 +76,7 @@ Codex, Claude Code, and VS Code Agents use the same marketplace entry, which ins
 VS Code Agents reads `ai-plugins/mcp/.plugin/plugin.json` and shares `codex-skills/` with Codex.
 It starts the preview server with interactive previews enabled.
 Claude Code loads `claude-skills/` and also starts the preview server with interactive previews enabled.
+In a terminal, where Claude Code can't show them, the server offers only `check_slint`.
 Keep the project discovery and documentation lookup instructions aligned across both skills.
 Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
 It shares `codex-skills/` with Codex.
