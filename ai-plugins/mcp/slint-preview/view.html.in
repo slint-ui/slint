@@ -493,7 +493,7 @@
   }
 
   async function finishMeasuring() {
-    await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), delay(300)]);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     designSize = { width: canvas.offsetWidth, height: canvas.offsetHeight };
     canvas.dataset.slintAutoResizeToPreferred = "false";
     canvas.classList.add("fitted");
@@ -784,7 +784,7 @@
       await publish({ previewId, runtime: interpreter?.runtime, error });
       return;
     }
-    await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), delay(1000)]);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await delay(SETTLE_MS);
     // Slint requests images when it draws, and draws them again once they load.
     while (activePreviewId === previewId && pendingImages.size) {
