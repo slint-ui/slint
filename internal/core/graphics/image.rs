@@ -887,7 +887,16 @@ impl Image {
     /// the alpha channel is also assumed to be multiplied to the red, green and blue channels.
     ///
     /// Only construct an Image with this function if you know that your pixels are encoded this way.
+    ///
+    /// # Panics
+    ///
+    /// Panics in builds with debug assertions if a color channel of a pixel is larger than its alpha.
+    #[track_caller]
     pub fn from_rgba8_premultiplied(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
+        debug_assert!(
+            buffer.as_slice().iter().all(|p| p.r <= p.a && p.g <= p.a && p.b <= p.a),
+            "Image::from_rgba8_premultiplied: a color channel is larger than alpha; use Image::from_rgba8 for pixels that aren't premultiplied"
+        );
         Image(ImageInner::EmbeddedImage(SharedImageBuffer::RGBA8Premultiplied(buffer)))
     }
 
@@ -2080,6 +2089,16 @@ mod tests {
             Default::default(),
         );
         assert_eq!(fits.count(), 0);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a color channel is larger than alpha")]
+    fn from_rgba8_premultiplied_rejects_straight_alpha() {
+        // Pixels with straight alpha panic at the call, before they reach a renderer.
+        let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(1, 1);
+        buffer.make_mut_slice()[0] = Rgba8Pixel::new(255, 0, 0, 127);
+        Image::from_rgba8_premultiplied(buffer);
     }
 
     #[test]
