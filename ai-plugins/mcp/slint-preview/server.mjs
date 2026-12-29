@@ -172,6 +172,7 @@ const mcpAppTools = [
             "Pass its previewId to select a preview, or omit it for the latest opened preview. " +
             "Waits for the first render if the preview is still starting, or returns pending with its current stage. " +
             "If pending, call again with the same previewId to keep waiting. Stop retrying on timeout. " +
+            "If it's still rendering, it's probably not on screen, and draws when the user returns to it: don't retry. " +
             "Use this for changes after interaction, browser rendering problems, or an explicit screenshot request. Use check_slint's PNG for the initial visual review.",
         inputSchema: {
             type: "object",
@@ -540,6 +541,8 @@ const toolCalls = {
                 ...textResult(
                     structuredContent.status === "timeout"
                         ? `Preview ${id} timed out (${structuredContent.stage}). Stop retrying automatically.`
+                        : preview.stage === "rendering"
+                        ? `Preview ${id} hasn't been drawn yet. It's probably not on screen, and draws when the user returns to it. Don't retry or publish it again.`
                         : `Preview ${id} is pending (${preview.stage}). Call get_preview_screenshot again to keep waiting for this preview.`,
                     ready,
                 ),
