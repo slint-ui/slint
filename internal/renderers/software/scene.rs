@@ -753,11 +753,11 @@ pub struct LinearGradientStop {
     pub position: LinearGradientPosition,
     /// The next stop's color minus this one's, per channel (red, green, blue, alpha).
     pub delta: [i32; 4],
-    /// The interpolation factor's change per Q16 position towards the next stop, in Q31,
+    /// The interpolation factor's change per [`GradientPosition`] unit towards the next stop,
     /// rounded down. 0 when the next stop isn't after this one.
-    pub factor_step: u32,
-    /// The change of each Q15 channel per pixel to the right, rounded towards zero.
-    pub step: [i32; 4],
+    pub factor_step: Fixed<u32, 31>,
+    /// The interpolation factor's change per pixel to the right.
+    pub factor_dx: LinearGradientValue,
 }
 
 impl LinearGradientStop {
@@ -799,21 +799,31 @@ impl LinearGradientStop {
         }
         let (a, b) = (self.channels(), next.channels());
         self.delta = core::array::from_fn(|i| b[i] as i32 - a[i] as i32);
-        self.factor_step =
-            (1u32 << 31).checked_div(GradientPosition::from_fixed(distance).0 as u32).unwrap_or(0);
-        // The factor's change per pixel in Q22, made smaller by one so that rounding
-        // can't step past the next stop's color. Clamped for a segment narrower than
-        // a pixel, which never steps.
-        let limit = (1 << 23) as f32;
-        let factor_dx =
-            (dx.0 as f32 / distance.0 as f32 * (1 << 22) as f32).clamp(-limit, limit) as i32;
-        let factor_dx = factor_dx - factor_dx.signum();
-        self.step = core::array::from_fn(|i| self.delta[i] * factor_dx / 128);
+        let units = GradientPosition::from_fixed(distance).0 as u32;
+        self.factor_step = Fixed::from_integer(1) / units.max(1);
+        // Made smaller by one unit so that rounding can't step past the next stop's color.
+        // Clamped for a segment narrower than a pixel, which never steps.
+        let factor_dx = (dx.0 as f32 / distance.0 as f32).clamp(-1., 1.);
+        let factor_dx = LinearGradientValue::from_f32(factor_dx).unwrap_or_default();
+        self.factor_dx = factor_dx - Fixed(factor_dx.0.signum());
+    }
+
+    /// The interpolation factor towards the next stop at `position`,
+    /// which is between this stop and the next.
+    #[inline]
+    pub fn factor(&self, position: LinearGradientPosition) -> LinearGradientValue {
+        let offset = GradientPosition::from_fixed(position - self.position);
+        // At most 1 since the offset is less than the distance.
+        let factor = self.factor_step * offset.0 as u32;
+        LinearGradientValue::try_from_fixed(factor).unwrap_or_default()
     }
 }
 
 pub(crate) type GradientPosition = Fixed<i32, 16>;
 pub(crate) type LinearGradientPosition = Fixed<i32, 24>;
+/// The interpolation factor between two stops of a linear gradient,
+/// or a color channel interpolated with it.
+pub(crate) type LinearGradientValue = Fixed<i32, 22>;
 /// An interpolation factor between two stops, or its rate of change.
 pub(crate) type GradientFactor = Fixed<u32, 12>;
 

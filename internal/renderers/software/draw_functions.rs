@@ -9,7 +9,8 @@
 
 use super::{Fixed, PhysicalLength, PhysicalRect};
 use crate::scene::{
-    GradientFactor, GradientPosition, LinearGradientPosition, PremultipliedGradientStop,
+    GradientFactor, GradientPosition, LinearGradientPosition, LinearGradientValue,
+    PremultipliedGradientStop,
 };
 #[cfg(any(test, feature = "image-pixel-format-rgb565"))]
 use crate::target_pixel::Rgb565Pixel;
@@ -1475,33 +1476,31 @@ fn linear_gradient_color(
         .find(|w| position >= w[0].position && position < w[1].position)
         .map(|w| &w[0]);
     match segment {
-        Some(stop) => color_from_q15(linear_gradient_channels(stop, position)),
+        Some(stop) => {
+            let factor = stop.factor(position);
+            color_from_channels(linear_gradient_channels(stop, factor))
+        }
         None if position < first.position => first.color,
         None => last.color,
     }
 }
 
-/// The Q15 channels at `position`, which is between `stop` and the next stop.
+/// The channels at the interpolation `factor` between `stop` and the next stop.
 #[inline]
 fn linear_gradient_channels(
     stop: &super::LinearGradientStop,
-    position: LinearGradientPosition,
-) -> [u32; 4] {
-    let offset = GradientPosition::from_fixed(position - stop.position);
-    // Q12; the product stays below 2^31 since the offset is less than the distance.
-    let factor = ((offset.0 as u32 * stop.factor_step) >> 19) as i32;
+    factor: LinearGradientValue,
+) -> [LinearGradientValue; 4] {
     let color = stop.channels();
-    core::array::from_fn(|i| (((color[i] as i32) << 15) + ((stop.delta[i] * factor) << 3)) as u32)
+    core::array::from_fn(|i| {
+        LinearGradientValue::from_integer(color[i] as i32) + factor * stop.delta[i]
+    })
 }
 
 #[inline(always)]
-fn color_from_q15([r, g, b, a]: [u32; 4]) -> PremultipliedRgbaColor {
-    PremultipliedRgbaColor {
-        red: (r >> 15) as u8,
-        green: (g >> 15) as u8,
-        blue: (b >> 15) as u8,
-        alpha: (a >> 15) as u8,
-    }
+fn color_from_channels(channels: [LinearGradientValue; 4]) -> PremultipliedRgbaColor {
+    let [red, green, blue, alpha] = channels.map(|c| c.truncate() as u8);
+    PremultipliedRgbaColor { red, green, blue, alpha }
 }
 
 // The per-pixel loops of `draw_linear_gradient` aren't inlined into it: with its setup around
@@ -1528,28 +1527,19 @@ fn draw_linear_ramp(
     skipped: usize,
     mut noise: GradientNoise,
 ) {
-    let last = len as i32 - 1;
-    // Keeps both ends of the ramp between the two stops' colors, so no channel wraps,
-    // then moves to the first pixel to draw.
-    let colors = stop.channels();
-    let fit = |value: u32, i: usize| {
-        let (color, delta, step) = (colors[i] as i32, stop.delta[i], stop.step[i]);
-        let (low, high) =
-            (color.min(color + delta) << 15, (color.max(color + delta) << 15) | 0x7fff);
-        let value = (value as i32).clamp(low, high);
-        let end = value + last * step;
-        ((value + end.clamp(low, high) - end) as u32)
-            .wrapping_add((skipped as u32).wrapping_mul(step as u32))
-    };
-    let [r, g, b, a] = linear_gradient_channels(stop, start_position);
-    let (mut r, mut g, mut b, mut a) = (fit(r, 0), fit(g, 1), fit(b, 2), fit(a, 3));
-    let [dr, dg, db, da] = stop.step.map(|step| step as u32);
+    // Keeps both ends of the ramp between the two stops, so no channel wraps or exceeds alpha.
+    let ramp = stop.factor_dx * (len as i32 - 1);
+    let one = LinearGradientValue::from_integer(1);
+    let factor = stop.factor(start_position).max(-ramp).min(one - ramp);
+    let factor = factor + stop.factor_dx * skipped as i32;
+    let [mut r, mut g, mut b, mut a] = linear_gradient_channels(stop, factor);
+    let [dr, dg, db, da] = stop.delta.map(|delta| stop.factor_dx * delta);
     for pix in pixels {
-        pix.blend_dithered(color_from_q15([r, g, b, a]), noise.next(), InternalToken);
-        r = r.wrapping_add(dr);
-        g = g.wrapping_add(dg);
-        b = b.wrapping_add(db);
-        a = a.wrapping_add(da);
+        pix.blend_dithered(color_from_channels([r, g, b, a]), noise.next(), InternalToken);
+        r += dr;
+        g += dg;
+        b += db;
+        a += da;
     }
 }
 
@@ -2087,6 +2077,34 @@ fn linear_gradient_segments_meet() {
 }
 
 #[test]
+fn linear_gradient_stays_premultiplied() {
+    // A channel used to round to one above alpha,
+    // which overflows when blended over a bright background.
+    let rect = PhysicalRect::from_size(super::PhysicalSize::new(97, 1));
+    let color = |red, green, blue, alpha| PremultipliedRgbaColor { red, green, blue, alpha };
+    let one = LinearGradientPosition::from_integer(1);
+    for (a1, a2) in [(122, 120), (120, 122), (200, 10), (10, 200), (255, 93), (93, 255)] {
+        let stops = [(color(a1, 0, a1, a1), 0.), (color(a2, a2, 0, a2), 1.)];
+        for pixels_per_unit in [7, 40, 97, 300, 2000] {
+            for dx in [one / pixels_per_unit, -one / pixels_per_unit] {
+                for start in -6..=26 {
+                    let g = linear_gradient(stops, one * start / 20, dx, Fixed(0));
+                    let mut line = [PremultipliedRgbaColor::default(); 97];
+                    draw_linear_gradient(&rect, PhysicalLength::new(0), &g, &mut line, 0);
+                    for c in line {
+                        assert!(
+                            c.red.max(c.green).max(c.blue) <= c.alpha,
+                            "{c:?}, alpha {a1} to {a2}, dx {}, start {start}",
+                            dx.0
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn linear_gradient_stop_before_previous_moves_to_it() {
     let color = |c| PremultipliedRgbaColor { red: c, green: c, blue: c, alpha: 255 };
     let one = LinearGradientPosition::from_integer(1);
@@ -2099,7 +2117,7 @@ fn linear_gradient_stop_before_previous_moves_to_it() {
     let positions: alloc::vec::Vec<_> = g.stops.iter().map(|s| s.position).collect();
     assert_eq!(positions, [one / 2, one / 2, one]);
     // The first segment is empty, so it has nothing to step.
-    assert_eq!((g.stops[0].factor_step, g.stops[0].step), (0, [0; 4]));
+    assert_eq!((g.stops[0].factor_step, g.stops[0].factor_dx), (Fixed(0), Fixed(0)));
 }
 
 #[test]
