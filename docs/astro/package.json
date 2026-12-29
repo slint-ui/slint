@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro check && astro build && node scripts/validate-md-links.mjs",
+    "build": "astro check && astro build && node --experimental-strip-types scripts/validate-md-links.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "format": "biome format",

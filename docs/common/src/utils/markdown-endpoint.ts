@@ -26,8 +26,9 @@ export interface MarkdownLinkTarget {
 
 export interface MarkdownEndpointOptions {
     /**
-     * Base path prefixed onto each resolved `<Link>` href (e.g. `/docs/`). Only
-     * used when `linkMap` is provided.
+     * Base path the site is served under (e.g. `/docs/`). When set, the links
+     * between pages point to the target's `.md` sibling under it.
+     * Sites that only link to absolute URLs omit this.
      */
     basePath?: string;
     /**
@@ -149,6 +150,9 @@ export function renderMarkdownResponse(
     );
     if (options.apiSignatures) {
         body = simplifyApiReferenceHtml(body);
+    }
+    if (options.basePath) {
+        body = resolvePageLinks(body, entry.id, options.basePath);
     }
     if (options.projectRoot) {
         body = inlineRawCodeImports(body, options.projectRoot, entry.filePath);
@@ -306,6 +310,33 @@ function resolveLinkComponents(
         const label = parsed.label ?? type;
         return `[${label}](${basePath}${toMarkdownHref(linkMap[type].href)})`;
     });
+}
+
+// Matches code first, so that a link inside it stays as written, and an image
+// next, since Astro resolves its path against the source file.
+const CODE_IMAGE_OR_LINK_RE =
+    /^([ \t]*)(`{3,}|~{3,})[\s\S]*?^\1\2[`~]*[ \t]*$|(`+)[^`][\s\S]*?\3(?!`)|!\[[^\]]*\]\([^)]*\)|\]\((?!\/\/|#|[a-z][a-z0-9+.-]*:)([^)\s]+)/gim;
+
+function resolvePageLinks(body: string, id: string, basePath: string): string {
+    const base = basePath.replace(/\/?$/, "/");
+    // The rendered page is a folder, `guide/intro/`, and relative links count from there.
+    const route = markdownRouteContentPath(id);
+    const page = `http://site/${route === "index" ? "" : `${route}/`}`;
+    return body.replace(
+        CODE_IMAGE_OR_LINK_RE,
+        (whole, _indent, _fence, _ticks, href: string | undefined) => {
+            if (href === undefined) {
+                return whole;
+            }
+            const { pathname, hash } = new URL(href, page);
+            const path = pathname.slice(1);
+            const isFile = /\.[a-z0-9]+$/i.test(path);
+            const target = isFile
+                ? `${path}${hash}`
+                : toMarkdownHref(`${path || "index"}${hash}`);
+            return `](${base}${target}`;
+        },
+    );
 }
 
 // Pages include code examples via Vite raw imports —

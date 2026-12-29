@@ -16,9 +16,8 @@ import { join, relative } from "node:path";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import { visit } from "unist-util-visit";
+import { BASE_PATH } from "../../common/src/utils/site-config.ts";
 
-// Must match BASE_PATH in docs/common/src/utils/site-config.ts.
-const BASE_PATH = "/docs/";
 const DIST = "dist";
 const INDEX = "index.html";
 
@@ -71,6 +70,10 @@ const errors = [];
 for await (const file of walk(DIST, ".md")) {
     for (const { url, line } of await collectLinks(file)) {
         if (!url.startsWith(BASE_PATH)) {
+            // Leaves the site, or stays on the page.
+            if (!/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(url)) {
+                errors.push({ file, line: line ?? "?", url });
+            }
             continue;
         }
         const path = url.slice(BASE_PATH.length).split("#")[0];
