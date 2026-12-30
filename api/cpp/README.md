@@ -3,8 +3,7 @@
 
 ## A C++ GUI Toolkit
 
-[Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device,
-with C++, Rust, JavaScript, or Python.
+[Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device.
 Slint.cpp is the C++ API: describe your UI in the `.slint` language and connect it to your C++ code.
 Slint scales from desktop apps down to embedded Linux and microcontrollers such as STM32 and ESP32.
 
