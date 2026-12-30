@@ -86,6 +86,8 @@ const HOST_PAGE = `<!doctype html>
   window.showView = (html) => (frame.srcdoc = html);
 </script>`;
 
+const CANVAS_PAGE = `<!doctype html><canvas id="canvas" style="display: block"></canvas>`;
+
 let httpServer;
 let browser;
 let page;
@@ -131,6 +133,11 @@ before(async () => {
         if (req.url === "/host.html") {
             res.writeHead(200, { "content-type": "text/html" });
             res.end(HOST_PAGE);
+            return;
+        }
+        if (req.url === "/canvas.html") {
+            res.writeHead(200, { "content-type": "text/html" });
+            res.end(CANVAS_PAGE);
             return;
         }
         const name = req.url.replace(/^\/interpreter\//, "").split(/[?#]/)[0];
@@ -689,4 +696,29 @@ test("hides Annotate when the host cannot stage a draft", async () => {
     assert.equal(await frame.getByRole("toolbar", { name: "Preview tools", exact: true }).isVisible(), true);
     assert.equal(await frame.getByRole("button", { name: "Light", exact: true }).isVisible(), true);
     assert.equal(await frame.locator("#annotate").isVisible(), false);
+});
+
+// The canvas must not shrink to the minimum size when the window is shown (#15837).
+test("creates the canvas at the window's preferred size on a high-DPI display", async (testContext) => {
+    const canvasPage = await browser.newPage({ deviceScaleFactor: 2 });
+    testContext.after(() => canvasPage.close());
+    await canvasPage.goto(new URL("/canvas.html", page.url()).href);
+    const size = await canvasPage.evaluate(async () => {
+        const slint = await import("/interpreter/slint_wasm_interpreter.js");
+        await slint.default();
+        slint.run_event_loop();
+        const { component } = await slint.compile_from_string(
+            `export component Main inherits Window {
+                preferred-width: 480px;
+                preferred-height: 320px;
+            }`,
+            "main.slint",
+            null,
+        );
+        const instance = await component.create("canvas");
+        await instance.show();
+        const canvas = document.getElementById("canvas");
+        return [canvas.offsetWidth, canvas.offsetHeight];
+    });
+    assert.deepEqual(size, [480, 320]);
 });
