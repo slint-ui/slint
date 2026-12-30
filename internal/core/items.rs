@@ -1689,12 +1689,12 @@ impl Item for ContextMenu {
 
         if event.event_type == KeyEventType::KeyPressed && is_menu_key(event) {
             let mut position = LogicalPoint::default();
-            let focus_item =
-                WindowInner::from_pub(window_adapter.window()).focus_item.borrow().upgrade();
+            let window_inner = WindowInner::from_pub(window_adapter.window());
+            let focus_item = window_inner.focus_item.borrow().upgrade();
             if let Some(item) = focus_item
-                && let Some(text_input) = item.downcast::<TextInput>()
+                && let Some(text_cursor_rect) = window_inner.text_cursor_rect.get()
+                && let Some(caret) = text_cursor_rect(&item, window_adapter)
             {
-                let caret = text_input.as_pin_ref().cursor_rect(window_adapter, &item);
                 let below_caret =
                     item.geometry().origin + euclid::vec2(caret.min_x(), caret.max_y());
                 let bottom_right = self_rc.geometry().size.to_vector().to_point();

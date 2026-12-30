@@ -946,6 +946,13 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     /// True while the focus moves between items.
     focus_changing: Cell<bool>,
+    /// Returns the rectangle of the text cursor, or `None` if the item isn't a text input.
+    /// Set by a text input when it gets the focus, and never reset.
+    ///
+    /// Other items use this instead of downcasting the focus item to `TextInput`,
+    /// which would link the text editing code into every microcontroller application.
+    pub(crate) text_cursor_rect:
+        Cell<Option<fn(&ItemRc, &Rc<dyn WindowAdapter>) -> Option<LogicalRect>>>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
     pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
@@ -1087,6 +1094,7 @@ impl WindowInner {
             click_state: ClickState::default(),
             prevent_focus_change: Default::default(),
             focus_changing: Default::default(),
+            text_cursor_rect: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
@@ -2060,29 +2068,23 @@ impl WindowInner {
     /// `move_focus` gives the focus to another item and returns the start and new focus items.
     /// It isn't called if a FocusOut handler has already set the focus, so the latest request wins.
     ///
-    /// The input method is only disabled afterwards if the new focus item doesn't take text input.
+    /// The input method is only disabled afterwards if the new focus item isn't a text input.
+    /// A read-only text input disables it itself.
     /// Disabling and then enabling it would hide the virtual keyboard and show it again (#14968).
     fn change_focus(
         &self,
         reason: FocusReason,
         move_focus: impl FnOnce(Option<ItemRc>) -> (Option<ItemRc>, Option<ItemRc>),
     ) {
-        let was_text_input_focused =
-            self.pinned_fields.as_ref().project_ref().text_input_focused.get_untracked();
+        let text_input_focused = self.pinned_fields.as_ref().project_ref().text_input_focused;
+        let was_text_input_focused = text_input_focused.get_untracked();
         let outermost = !self.focus_changing.replace(true);
         let old = self.take_focus_item(&FocusEvent::FocusOut(reason));
         let focus_set_during_focus_out = self.focus_item.borrow().upgrade().is_some();
         let change = (!focus_set_during_focus_out).then(|| move_focus(old));
         if outermost {
             self.focus_changing.set(false);
-            let takes_text_input = || {
-                self.focus_item.borrow().upgrade().is_some_and(|item| {
-                    item.downcast::<crate::items::TextInput>().is_some_and(|text_input| {
-                        text_input.as_pin_ref().user_edit_access().is_some()
-                    })
-                })
-            };
-            if was_text_input_focused && !takes_text_input() {
+            if was_text_input_focused && !text_input_focused.get_untracked() {
                 self.disable_input_method();
             }
         }
@@ -2098,7 +2100,7 @@ impl WindowInner {
         ItemRc::new(self.sub_windows().pop().map_or_else(|| self.component(), |p| p.component), 0)
     }
 
-    fn disable_input_method(&self) {
+    pub(crate) fn disable_input_method(&self) {
         if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
             window_adapter.input_method_request(InputMethodRequest::Disable);
         }
