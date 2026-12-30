@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 # cSpell:ignore endmacro
 include(FetchContent)
 FetchContent_Declare(
@@ -54,6 +54,7 @@ if(SLINT_FEATURE_INTERPRETER AND SLINT_FEATURE_EXPERIMENTAL)
 endif()
 
 slint_test(properties)
+slint_test(vtable)
 if(NOT SLINT_FEATURE_FREESTANDING)
     slint_test(eventloop)
     target_link_libraries(test_eventloop PRIVATE Threads::Threads)

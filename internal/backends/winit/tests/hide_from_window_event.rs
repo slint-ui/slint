@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Hiding a window from one of its own event handlers must not report that the window
 //! is kept alive: the event loop holds a reference to it while dispatching the event.
@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::winit_030::{CustomApplicationHandler, EventResult, winit};
+use slint::winit_031::{CustomApplicationHandler, EventResult, winit};
 
 /// Part of the message the backend logs about a window kept alive after being hidden.
 const REPORT: &str = "references to it still exist";
@@ -27,9 +27,9 @@ struct HideOnFirstEvent;
 impl CustomApplicationHandler for HideOnFirstEvent {
     fn window_event(
         &mut self,
-        _event_loop: &winit::event_loop::ActiveEventLoop,
+        _event_loop: &dyn winit::event_loop::ActiveEventLoop,
         _window_id: winit::window::WindowId,
-        _winit_window: Option<&winit::window::Window>,
+        _winit_window: Option<&dyn winit::window::Window>,
         slint_window: Option<&slint::Window>,
         event: &winit::event::WindowEvent,
     ) -> EventResult {

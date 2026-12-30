@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 #
 # Set the version of Slint to <major>.<minor>.<patch> in the whole repository.
 #
@@ -47,11 +47,14 @@ sed -i 's/^version = "[0-9]*\.[0-9]*\.[0-9]*\(.*\)"/version = "'"$version"'\1"/'
 sed -i 's/slint-dev==[0-9]*\.[0-9]*\.[0-9]*\(.*\)"/slint-dev=='"$version"'\1"/' api/python/slint/pyproject.toml
 
 # Version in package.json files, the Node.js binary package config, and the AI plugins
-# (cursor, claude, ...) mirrored to the ai-plugins repo
+# (Grok Build, Claude, ...) mirrored to the ai-plugins repo
 {
     git ls-files '*package.json' 'ai-plugins/*plugin.json' 'ai-plugins/*marketplace.json'
     echo api/node/binaries.json api/node/binaries-dev.json
 } | xargs sed -i 's/"version": ".*"/"version": "'"$version"'"/'
+
+# The highlight.js grammar that the Claude plugin loads from npm
+sed -i 's/highlightjs-slint@[0-9]*\.[0-9]*\.[0-9]*"/highlightjs-slint@'"$version"'"/' ai-plugins/mcp/.claude-plugin/plugin.json
 
 # VersionCheck
 sed -i "s/VersionCheck_[0-9]*_[0-9]*_[0-9]*;/VersionCheck_${major}_${minor}_${patch};/" api/rs/slint/lib.rs api/slint-sc/lib.rs

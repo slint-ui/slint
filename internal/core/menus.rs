@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // for MenuVTable_static
 #![allow(unsafe_code)]
@@ -203,8 +203,9 @@ impl Menu for MenuFromItemTree {
     }
 
     fn activate(&self, entry: &MenuEntry) {
-        if let Some(menu_item) =
-            self.item_cache.borrow().get(entry.id.as_str()).and_then(|e| e.item.upgrade())
+        let menu_item =
+            self.item_cache.borrow().get(entry.id.as_str()).and_then(|e| e.item.upgrade());
+        if let Some(menu_item) = menu_item
             && let Some(menu_item) = menu_item.downcast::<MenuItem>()
         {
             if menu_item.as_pin_ref().checkable() {

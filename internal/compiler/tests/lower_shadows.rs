@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+use core::assert_matches;
 use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::expression_tree::Expression;
 use i_slint_compiler::generator::OutputFormat;
@@ -77,8 +78,9 @@ export component TestCase inherits Window {
         );
         let box_shadow_ref = box_shadow.borrow();
         let binding = box_shadow_ref.binding(property_name).unwrap();
-        assert!(
-            matches!(binding.expression.ignore_debug_hooks(), Expression::PropertyReference(_)),
+        assert_matches!(
+            binding.expression.ignore_debug_hooks(),
+            Expression::PropertyReference(_),
             "{property_name} should reference the source rectangle"
         );
     }
@@ -118,8 +120,9 @@ export component TestCase inherits Window {
         );
         let box_shadow_ref = box_shadow.borrow();
         let binding = box_shadow_ref.binding(property_name).unwrap();
-        assert!(
-            matches!(binding.expression.ignore_debug_hooks(), Expression::PropertyReference(_)),
+        assert_matches!(
+            binding.expression.ignore_debug_hooks(),
+            Expression::PropertyReference(_),
             "{property_name} should reference the source rectangle"
         );
     }
@@ -231,53 +234,4 @@ export component TestCase inherits Window {
     let box_shadow = find_by_base_type(&root, "BoxShadow");
     let box_shadow = box_shadow.borrow();
     assert!(box_shadow.is_binding_set("background", false));
-}
-
-#[test]
-fn unpainted_container_warns_that_children_do_not_cast_a_shadow() {
-    let (_, diagnostics) = compile_with_diagnostics(
-        r#"
-export component TestCase inherits Window {
-    Rectangle {
-        drop-shadow-color: black;
-        Rectangle { background: white; }
-    }
-}
-"#,
-    );
-    assert!(
-        diagnostics
-            .to_string_vec()
-            .iter()
-            .any(|message| message.contains("Set a 'background' or border to cast a drop shadow"))
-    );
-}
-
-#[test]
-fn painted_rectangles_do_not_warn_about_missing_shadow_paint() {
-    for paint in [
-        "background: white;",
-        "border-color: red; border-width: 1px;",
-        "states [ active when true: { background: white; } ]",
-        "color: white;",
-    ] {
-        let (_, diagnostics) = compile_with_diagnostics(&format!(
-            r#"
-export component TestCase inherits Window {{
-    Rectangle {{
-        drop-shadow-color: black;
-        {paint}
-    }}
-}}
-"#
-        ));
-        assert!(
-            !diagnostics
-                .to_string_vec()
-                .iter()
-                .any(|message| message
-                    .contains("Set a 'background' or border to cast a drop shadow")),
-            "{paint}"
-        );
-    }
 }

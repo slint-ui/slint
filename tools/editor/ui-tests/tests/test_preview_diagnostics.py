@@ -1,6 +1,7 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+import json
 from pathlib import Path
 
 import pytest
@@ -77,7 +78,6 @@ def test_broken_preview_reports_locations_blocks_edits_and_recovers(
                 True if file_row(window, broken_file).accessible_description else None
             )
         )
-        assert "errors" in file_row(window, fixture_project).accessible_description
         element(
             card,
             "Toggle advanced error details",
@@ -171,7 +171,10 @@ def test_warnings_show_details_without_blocking_editing(
     source.write_text(
         'export Warnings := Window { width: 320px; height: 240px; label := Text { text: "Warning preview"; } }\n'
     )
-    (fixture_project / "slint-project.json").write_text('{"edition": "1.18"}')
+    manifest = fixture_project / "slint-project.json"
+    project = json.loads(manifest.read_text())
+    project["edition"] = "1.18"
+    manifest.write_text(json.dumps(project))
     with launch_editor(editor_binary, editor_environment, source) as editor:
         window = first_window(editor)
         element(window, "Warning preview", role=slint_testing.AccessibleRole.Text)

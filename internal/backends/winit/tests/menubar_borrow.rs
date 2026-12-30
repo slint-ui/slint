@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 fn main() {
     slint::slint! {
@@ -22,7 +22,7 @@ fn main() {
         }
         }
     }
-    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_031::WinitWindowAccessor;
     slint::BackendSelector::new().backend_name("winit".into()).select().unwrap();
     slint::spawn_local(async move {
         let app = App::new().unwrap();

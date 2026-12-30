@@ -60,6 +60,14 @@ Use these options in combination, separated by a comma. You must select a combin
 
 The environment variable must be set before running the program. If the application runs on a microcontroller without the standard library, the environment variable must be set during compilation.
 
+## Image Cache Size
+
+Slint decodes images when it draws them.
+It keeps the decoded images and parsed SVG documents that nothing shows in a cache, so that showing them again is fast.
+By default, the cache keeps up to twice the pixel size of the largest window.
+To use a fixed size instead, set the `SLINT_IMAGE_CACHE_SIZE` environment variable to a size in MB before running the program.
+For example, `SLINT_IMAGE_CACHE_SIZE=64` keeps up to 64 MB.
+
 ## Tuning Rendering Performance
 
 If you're not satisfied with the performance, it might be worthwhile to descend into a low-level investigation. Tools such as [RenderDoc](https://renderdoc.org) permit recording the rendering output

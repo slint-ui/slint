@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![doc = include_str!("README.md")]
 #![doc(html_logo_url = "https://slint.dev/logo/slint-logo-square-light.svg")]
@@ -38,9 +38,11 @@ mod images;
 mod itemrenderer;
 #[cfg(feature = "opengl")]
 pub mod opengl;
-#[cfg(feature = "wgpu-30")]
+#[cfg(test)]
+mod tests;
+#[cfg(feature = "wgpu-31")]
 pub mod wgpu;
-#[cfg(feature = "wgpu-30")]
+#[cfg(feature = "wgpu-31")]
 pub use wgpu::{FemtoVGWGPURenderer, FemtoVGWGPURendererExt};
 
 pub trait WindowSurface<R: femtovg::Renderer> {
@@ -102,7 +104,7 @@ pub trait GraphicsBackend {
         height: NonZeroU32,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 
-    /// Redirect the full frame drawn by `render` offscreen and read back its pixels, using
+    /// Redirect the full frame drawn by `render` offscreen and read it back as an image, using
     /// `canvas` if this backend reads back through it. `width` and `height` are the window
     /// size, guaranteed non-zero by the caller.
     /// Return `None` if this backend does not support `take_snapshot`.
@@ -112,7 +114,7 @@ pub trait GraphicsBackend {
         _width: u32,
         _height: u32,
         _render: &dyn Fn() -> Result<(), PlatformError>,
-    ) -> Option<Result<SharedPixelBuffer<Rgba8Pixel>, PlatformError>> {
+    ) -> Option<Result<i_slint_core::graphics::Image, PlatformError>> {
         None
     }
 }
@@ -127,6 +129,7 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
     graphics_cache: itemrenderer::ItemGraphicsCache<B::Renderer>,
     layer_cache: itemrenderer::LayerCache<B::Renderer>,
     texture_cache: RefCell<images::TextureCache<B::Renderer>>,
+    image_cache_last_drawing: i_slint_core::graphics::cache::LastDrawing,
     box_shadow_cache: itemrenderer::FemtovgBoxShadowCache<B::Renderer>,
     text_layout_cache: sharedparley::TextLayoutCache,
     rendering_metrics_collector: RefCell<Option<Rc<RenderingMetricsCollector>>>,
@@ -136,7 +139,7 @@ pub struct FemtoVGRenderer<B: GraphicsBackend> {
 }
 
 impl<B: GraphicsBackend> FemtoVGRenderer<B> {
-    #[cfg(feature = "wgpu-30")]
+    #[cfg(feature = "wgpu-31")]
     pub(crate) fn new_internal(graphics_backend: B) -> Self {
         Self {
             maybe_window_adapter: Default::default(),
@@ -145,6 +148,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            image_cache_last_drawing: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),
@@ -196,6 +200,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
         }
 
         let window_inner = WindowInner::from_pub(window);
+        let image_caches = i_slint_core::graphics::cache::ImageCaches::of_window(window_inner);
         let scale = window_inner.scale_factor().ceil();
 
         window_inner
@@ -269,11 +274,11 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     &self.graphics_cache,
                     &self.layer_cache,
                     &self.texture_cache,
+                    image_caches.svg_cache(),
                     &self.box_shadow_cache,
                     &self.text_layout_cache,
                     window,
-                    window_size.width,
-                    window_size.height,
+                    window_size,
                     render_target,
                 );
 
@@ -319,6 +324,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                 // Delete any images and layer images (and their FBOs) before making the context not current anymore, to
                 // avoid GPU memory leaks.
                 self.texture_cache.borrow_mut().drain();
+                image_caches.trim_after_drawing(window_size, &self.image_cache_last_drawing);
                 drop(item_renderer);
                 Ok(())
             })
@@ -345,7 +351,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
         })
     }
 
-    #[cfg(any(feature = "wgpu-30", feature = "opengl"))]
+    #[cfg(any(feature = "wgpu-31", feature = "opengl"))]
     pub(crate) fn reset_canvas(&self, canvas: CanvasRc<B::Renderer>) {
         *self.canvas.borrow_mut() = canvas.into();
         self.rendering_first_time.set(true);
@@ -374,15 +380,10 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
         &self,
         component: i_slint_core::item_tree::ItemTreeRef,
         _items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
-    ) -> Result<(), i_slint_core::platform::PlatformError> {
+    ) {
         self.text_layout_cache.component_destroyed(component);
-        if !self.graphics_cache.is_empty() || !self.layer_cache.is_empty() {
-            self.graphics_backend.with_graphics_api(|_| {
-                self.graphics_cache.component_destroyed(component);
-                self.layer_cache.component_destroyed(component);
-            })?;
-        }
-        Ok(())
+        self.graphics_cache.component_destroyed(component);
+        self.layer_cache.component_destroyed(component);
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
@@ -424,9 +425,13 @@ impl<B: GraphicsBackend> RendererSealed for FemtoVGRenderer<B> {
             return Err("take_snapshot: window size is zero".into());
         }
         let canvas = self.canvas.borrow().as_ref().cloned();
-        self.graphics_backend
-            .take_snapshot_pixels(canvas, size.width, size.height, &|| self.render())
-            .unwrap_or_else(|| Err("take_snapshot is not supported by this FemtoVG backend".into()))
+        let Some(image) =
+            self.graphics_backend
+                .take_snapshot_pixels(canvas, size.width, size.height, &|| self.render())
+        else {
+            return Err("take_snapshot is not supported by this FemtoVG backend".into());
+        };
+        image?.to_rgba8().ok_or_else(|| "take_snapshot: converting the image failed".into())
     }
 
     fn supports_transformations(&self) -> bool {
@@ -480,6 +485,7 @@ impl<B: GraphicsBackend> FemtoVGRendererExt for FemtoVGRenderer<B> {
             graphics_cache: Default::default(),
             layer_cache: Default::default(),
             texture_cache: Default::default(),
+            image_cache_last_drawing: Default::default(),
             box_shadow_cache: Default::default(),
             text_layout_cache: Default::default(),
             rendering_metrics_collector: Default::default(),

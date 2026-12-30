@@ -1,25 +1,26 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::{cell::Cell, rc::Rc};
 
 use i_slint_core::api::{PhysicalSize, Window, WindowSize};
+use i_slint_core::items::ColorScheme;
 use i_slint_core::platform::{Platform, Renderer, WindowAdapter, WindowEvent};
-use i_slint_renderer_software::{RepaintBufferType, SoftwareRenderer};
+use i_slint_renderer_anyrender::VelloCpuRenderer;
 use slint_interpreter::ComponentHandle;
 use wasm_bindgen::prelude::*;
 
 use crate::WrappedCompiledComp;
 
-struct SoftwarePlatform;
+struct HeadlessPlatform;
 
-impl Platform for SoftwarePlatform {
+impl Platform for HeadlessPlatform {
     fn create_window_adapter(
         &self,
     ) -> Result<Rc<dyn WindowAdapter>, i_slint_core::api::PlatformError> {
-        Ok(Rc::new_cyclic(|window| SoftwareWindow {
+        Ok(Rc::<HeadlessWindow>::new_cyclic(|window| HeadlessWindow {
             window: Window::new(window.clone()),
-            renderer: SoftwareRenderer::new_with_repaint_buffer_type(RepaintBufferType::NewBuffer),
+            renderer: VelloCpuRenderer::new_vello_cpu(),
             size: Cell::new(PhysicalSize::default()),
         }))
     }
@@ -29,13 +30,13 @@ impl Platform for SoftwarePlatform {
     }
 }
 
-struct SoftwareWindow {
+struct HeadlessWindow {
     window: Window,
-    renderer: SoftwareRenderer,
+    renderer: VelloCpuRenderer,
     size: Cell<PhysicalSize>,
 }
 
-impl WindowAdapter for SoftwareWindow {
+impl WindowAdapter for HeadlessWindow {
     fn window(&self) -> &Window {
         &self.window
     }
@@ -72,7 +73,7 @@ extern "C" {
 pub fn init() -> Result<(), JsValue> {
     #[cfg(feature = "console_error_panic_hook")]
     console_error_panic_hook::set_once();
-    i_slint_core::platform::set_platform(Box::new(SoftwarePlatform))
+    i_slint_core::platform::set_platform(Box::new(HeadlessPlatform))
         .map_err(|error| JsValue::from_str(&error.to_string()))?;
     i_slint_core::with_existing_context(|context| {
         context.set_log_message_handler(Some(Box::new(|message| {
@@ -109,7 +110,14 @@ impl RenderedFrame {
 
 #[wasm_bindgen]
 impl WrappedCompiledComp {
-    pub fn render(&self) -> Result<RenderedFrame, JsValue> {
+    pub fn render(&self, color_scheme: Option<String>) -> Result<RenderedFrame, JsValue> {
+        let color_scheme = match color_scheme.as_deref() {
+            Some("dark") => ColorScheme::Dark,
+            Some("light") => ColorScheme::Light,
+            _ => ColorScheme::Unknown,
+        };
+        i_slint_core::with_existing_context(|context| context.set_color_scheme(color_scheme))
+            .map_err(|error| JsValue::from_str(&error.to_string()))?;
         let instance = self.0.create().map_err(|error| JsValue::from_str(&error.to_string()))?;
         let snapshot = instance.show().and_then(|()| instance.window().take_snapshot());
         let hidden = instance.hide();

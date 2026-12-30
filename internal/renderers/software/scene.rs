@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This is the module contain data structures for a scene of items that can be rendered
 
@@ -8,6 +8,7 @@ use super::{
     Fixed, PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalRegion,
     PhysicalSize, PremultipliedRgbaColor, RenderingRotation,
 };
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use euclid::Length;
 use i_slint_core::Color;
@@ -310,7 +311,8 @@ impl ScanlineScene {
                 let rr = &self.vectors.rounded_rectangles[*rectangle_index as usize];
                 // Off the corners every pixel of the span is opaque fill or border.
                 if rr.inner_color.alpha != 255
-                    || (rr.width.get() > 0 && rr.border_color.alpha != 255)
+                    || (rr.width.get() > 0
+                        && !matches!(rr.border, Paint::Solid(c) if c.alpha == 255))
                 {
                     return false;
                 }
@@ -580,7 +582,7 @@ pub enum SharedBufferData {
     },
     #[cfg(feature = "owned-pre-rendered-resources")]
     Texture {
-        textures: alloc::rc::Rc<StaticTextures<OwnedStorage>>,
+        textures: alloc::sync::Arc<StaticTextures<OwnedStorage>>,
         texture: StaticTexture,
     },
 }
@@ -597,8 +599,8 @@ impl SharedBufferData {
     pub fn height(&self) -> usize {
         match self {
             SharedBufferData::SharedImage(image) => image.height() as usize,
-            SharedBufferData::AlphaMap { data, width, .. } => {
-                data.as_slice().len() / *width as usize
+            SharedBufferData::AlphaMap { data, width, sdf } => {
+                (data.as_slice().len() - *sdf as usize) / *width as usize
             }
             #[cfg(feature = "owned-pre-rendered-resources")]
             SharedBufferData::Texture { texture, .. } => texture.rect.height() as usize,
@@ -662,7 +664,7 @@ impl SharedBufferCommand {
                 extra: self.extra,
             },
             SharedBufferData::AlphaMap { data, width, sdf } => Texture {
-                data: &data.as_slice()[start..end],
+                data: &data.as_slice()[start..end + *sdf as usize],
                 pixel_stride: *width,
                 format: if *sdf {
                     TexturePixelFormat::SignedDistanceField
@@ -750,10 +752,21 @@ pub struct RoundedRectangle {
     pub shape: RoundedShape,
     /// the border's width
     pub width: PhysicalLength,
-    pub border_color: PremultipliedRgbaColor,
+    /// A translucent solid border is premixed with `inner_color`;
+    /// a gradient border is premixed while drawing.
+    pub border: Paint,
     pub inner_color: PremultipliedRgbaColor,
 }
 
+/// What a shape is filled with.
+#[derive(Debug)]
+pub enum Paint {
+    Solid(PremultipliedRgbaColor),
+    /// Gradient commands, each with the rect it's placed in.
+    Gradient(Box<[(PhysicalRect, AnyGradientCommand)]>),
+}
+
+#[derive(Debug)]
 pub enum AnyGradientCommand {
     Linear(LinearGradientCommand),
     Radial(RadialGradientCommand),

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore rfind barbar funi
 
@@ -624,7 +624,7 @@ fn is_reserved_prop_valid(
         return name_of(element_type).as_deref() == Some("Rectangle");
     }
     match prop {
-        "dialog-button-role" => parent_name == Some("Dialog"),
+        "dialog-button-role" => matches!(parent_name, Some("Dialog" | "DialogLayout")),
         "clip" => matches!(name_of(element_type).as_deref(), Some("Rectangle" | "Path")),
         _ => true,
     }
@@ -1542,6 +1542,7 @@ fn macro_completions(token: SyntaxToken, snippet_support: bool) -> Option<Vec<Co
                 ("keys(..)", "keys($1)"),
                 ("markdown(..)", "markdown(\"$1\")"),
                 ("image-url(..)", "image-url(\"$1\")"),
+                ("from-json(..)", "from-json(\"$1\")"),
                 ("linear-gradient(..)", "linear-gradient($1)"),
                 ("radial-gradient(..)", "radial-gradient(${1|circle,ellipse|}, $2)"),
                 ("conic-gradient(..)", "conic-gradient($1)"),
@@ -3571,6 +3572,32 @@ component Foo {{
                     "no '{prop}' completion in a {layout}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn dialog_button_role_only_in_dialogs() {
+        // `dialog-button-role` only has an effect on a direct child of a `Dialog` or `DialogLayout`.
+        for (parent, expected) in
+            [("Dialog", true), ("DialogLayout", true), ("VerticalLayout", false)]
+        {
+            let source = format!(
+                r#"
+component Foo {{
+    {parent} {{
+        Rectangle {{
+            🔺
+        }}
+    }}
+}}
+"#
+            );
+            let results = get_completions(&source).unwrap();
+            assert_eq!(
+                results.iter().any(|completion| completion.label == "dialog-button-role"),
+                expected,
+                "wrong 'dialog-button-role' completion in a {parent}"
+            );
         }
     }
 

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore dedupe
 #![deny(unsafe_code)]
@@ -16,24 +16,22 @@ use std::io::Write;
 
 #[cfg(all(
     feature = "jemalloc",
-    not(any(
-        target_os = "openbsd",
-        target_os = "windows",
-        all(target_arch = "aarch64", target_os = "linux")
-    ))
-))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(all(
-    feature = "jemalloc",
-    not(any(
-        target_os = "openbsd",
-        target_os = "windows",
-        all(target_arch = "aarch64", target_os = "linux")
-    ))
+    any(
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(target_env = "gnu", target_env = "musl"),
+            any(
+                target_arch = "x86_64",
+                target_arch = "x86",
+                target_arch = "arm",
+                target_arch = "powerpc64"
+            )
+        )
+    )
 ))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 enum Embedding {
@@ -203,7 +201,6 @@ fn main() -> std::io::Result<()> {
     proc_macro2::fallback::force(); // avoid a abort if panic=abort is set
     let args = Cli::parse();
     let input = i_slint_compiler::project_file::project_root(&args.path);
-    let input_project_directory = input.is_dir().then(|| input.to_path_buf());
     let mut diag = BuildDiagnostics::default();
     let (root_file, project_file, input_files) = read_input(&args, &mut diag);
     if diag.has_errors() {
@@ -329,10 +326,9 @@ fn main() -> std::io::Result<()> {
         ..Default::default()
     };
     command_line_overrides.apply(project_file.as_ref(), &mut compiler_config);
-    if project_file.is_some()
-        && let Some(project_directory) = input_project_directory
-    {
-        compiler_config.input_project_directory = Some(project_directory);
+    if project_file.is_some() && input.is_dir() {
+        compiler_config.input_project_directory =
+            Some(SourcePath::File(std::path::absolute(input)?));
     }
 
     compiler_config.translation_domain = args.translation_domain;
@@ -413,6 +409,6 @@ fn main() -> std::io::Result<()> {
         writeln!(cursor)?;
         fileaccess::write_file_if_changed(&depfile, &cursor.into_inner())?;
     }
-    diag.print_warnings_and_exit_on_error();
+    diag.print_styled_if_terminal();
     Ok(())
 }

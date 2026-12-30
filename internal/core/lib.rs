@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore sharedvector textlayout
 
@@ -11,6 +11,10 @@
 #![cfg_attr(slint_nightly_test, feature(non_exhaustive_omitted_patterns_lint))]
 #![cfg_attr(slint_nightly_test, warn(non_exhaustive_omitted_patterns))]
 #![no_std]
+// Asserting that `wgpu::Texture` is `Send` and `Sync` goes through wgpu's internals,
+// deeper than the default limit. Other crates don't need this: `WGPUTexture` implements
+// `Send` and `Sync` manually, so proving `Image: Send` stops there.
+#![recursion_limit = "256"]
 #![debugger_visualizer(gdb_script_file = "gdb_pretty_printers.py")]
 
 extern crate alloc;
@@ -63,6 +67,8 @@ pub mod properties;
 pub mod renderer;
 #[cfg(feature = "rtti")]
 pub mod rtti;
+#[doc(hidden)]
+pub mod shared_pointer;
 pub mod sharedvector;
 pub mod slice;
 pub mod string;

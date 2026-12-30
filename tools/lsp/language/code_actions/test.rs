@@ -1,6 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+use i_slint_compiler::parser::TextRange;
 use lsp_types::{CodeActionOrCommand, Url};
 
 use crate::editor_preview;
@@ -11,9 +12,11 @@ use crate::language::test::{
 pub struct CodeActionRequest {
     source: String,
     cursor: usize,
+    selection_end: usize,
     snippets: bool,
     experimental: bool,
     extra_files: Vec<(&'static str, String)>,
+    edited: Option<String>,
 }
 
 impl CodeActionRequest {
@@ -27,10 +30,18 @@ impl CodeActionRequest {
         Self {
             source: source.into(),
             cursor,
+            selection_end: cursor,
             snippets: false,
             experimental: false,
             extra_files: Vec::new(),
+            edited: None,
         }
+    }
+
+    /// Select from the cursor through `end` (byte offset), as a code-action range.
+    pub fn selection_end(mut self, end: usize) -> Self {
+        self.selection_end = end;
+        self
     }
 
     pub fn snippets(mut self) -> Self {
@@ -45,6 +56,13 @@ impl CodeActionRequest {
 
     pub fn with_file(mut self, name: &'static str, content: &str) -> Self {
         self.extra_files.push((name, content.into()));
+        self
+    }
+
+    /// Request the code actions after the document changed to `source`,
+    /// with the diagnostics of the original source.
+    pub fn edited(mut self, source: &str) -> Self {
+        self.edited = Some(source.into());
         self
     }
 
@@ -79,14 +97,39 @@ impl CodeActionRequest {
         if self.snippets {
             capabilities.experimental = Some(serde_json::json!({"snippetTextEdit": true}));
         }
+        // Clients send the diagnostics at the cursor.
+        let diagnostics = diagnostics
+            .iter()
+            .filter(|d| {
+                let span = i_slint_compiler::diagnostics::Spanned::span(*d);
+                i_slint_live_preview::protocol::diagnostic_url(d).as_ref() == Some(&url)
+                    && (span.offset..=span.offset + span.length).contains(&self.cursor)
+            })
+            .flat_map(|d| {
+                i_slint_live_preview::protocol::to_lsp_diagnostics(d, document_cache.format)
+            })
+            .collect::<Vec<_>>();
+        if let Some(edited) = self.edited {
+            let mut ignored = i_slint_compiler::diagnostics::BuildDiagnostics::default();
+            i_slint_compiler::poll_ready(document_cache.load_url(
+                &url,
+                Some(43),
+                edited,
+                &mut ignored,
+            ))
+            .unwrap();
+        }
         let document = document_cache.get_document(&url).unwrap();
         let token = crate::language::token_at_offset(
             document.node.as_ref().unwrap(),
             (self.cursor as u32).into(),
         )
         .unwrap();
+        let selection =
+            TextRange::new((self.cursor as u32).into(), (self.selection_end as u32).into());
         let actions =
-            super::get_code_actions(&document_cache, token, &capabilities).unwrap_or_default();
+            super::get_code_actions(&document_cache, token, &capabilities, selection, &diagnostics)
+                .unwrap_or_default();
         CodeActions { document_cache, url, cursor: self.cursor, actions }
     }
 }

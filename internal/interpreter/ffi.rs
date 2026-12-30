@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore stru
 
@@ -818,6 +818,15 @@ pub unsafe extern "C" fn slint_interpreter_component_compiler_set_style(
     style: Slice<u8>,
 ) {
     compiler.as_component_compiler_mut().set_style(String::from_utf8_lossy(&style).into_owned())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn slint_interpreter_component_compiler_set_edition(
+    compiler: &mut ComponentCompilerOpaque,
+    major: u32,
+    minor: u32,
+) {
+    compiler.as_component_compiler_mut().set_edition((major, minor))
 }
 
 #[unsafe(no_mangle)]

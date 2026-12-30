@@ -1,0 +1,1 @@
+../../../LICENSES/LicenseRef-Slint-Software-4.0.md

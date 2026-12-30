@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Time, TimePickerBase } from "../common/time-picker-base.slint";
 import { VerticalBox } from "../common/layout.slint";
@@ -32,7 +32,9 @@ export component TimePickerPopup inherits PopupWindow {
         height: dialog.height;
     }
 
-    dialog := Dialog {
+    dialog := DialogLayout {
+        width: self.preferred-width;
+        height: self.preferred-height;
         padding: 8px;
 
         base := TimePickerBase {

@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // End-to-end test of the slint-ui / slint-ui-dev npm distribution against a local
-// (synthetic) Verdaccio registry: publish the tarballs with the same `publishAll`
+// registry (registry.mts): publish the tarballs with the same `publishAll`
 // routine the real publish uses, then install them as a real consumer would (npm
 // and pnpm) and verify that:
+//   * every package is published, including the ones for all platforms,
 //   * `npm i slint-ui` automatically installs the matching platform binary
 //     package, slint-ui loads, and only the release features are present,
 //   * a simple consumer TypeScript project type-checks against slint-ui's types,
@@ -25,7 +26,7 @@
 // Run with `node --test` (Node >= 23 strips types automatically; older Node needs
 // --experimental-strip-types).
 //
-// Note: Verdaccio runs in-process, so every external command must be spawned
+// Note: the registry runs in-process, so every external command must be spawned
 // asynchronously — a synchronous spawn would block the event loop and the
 // registry could not answer the child's requests.
 
@@ -42,13 +43,15 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Server } from "node:http";
 import {
+    BASE_BINARY_PACKAGE,
+    COMPILER_BINARY_PACKAGE,
+    DEV_BINARY_PACKAGE,
     NAPI_TARGETS,
+    binaryPackageNames,
     packBinary,
     packCompilerBinary,
     packCompilerMeta,
@@ -57,10 +60,7 @@ import {
     run,
     setMainBinaryDeps,
 } from "../../scripts/packaging.mts";
-
-const { runServer } = createRequire(import.meta.url)(
-    "verdaccio",
-) as typeof import("verdaccio");
+import { type Registry, startRegistry } from "./registry.mts";
 
 // Gate mode (set by the publish workflow): publish the real, already-built
 // tarballs in SLINT_E2E_TGZ_DIR with the real version/dist-tag. Otherwise
@@ -82,8 +82,8 @@ const stripArgs =
         : [];
 
 let work = "";
-let registry = "";
-let server: Server | undefined;
+let targets: readonly string[] = NAPI_TARGETS;
+let registry: Registry | undefined;
 
 function npmEnv(): NodeJS.ProcessEnv {
     // Drop any case variant of NPM_CONFIG_USERCONFIG: setup-node sets it to
@@ -124,7 +124,7 @@ before(async () => {
             existsSync(join(nodeDir, `slint-ui-dev.${hostTarget}.node`)),
             "host dev binary not built (run `pnpm build:debug`)",
         );
-        const targets = [hostTarget];
+        targets = [hostTarget];
         tgzDir = join(work, "tgz");
         mkdirSync(tgzDir, { recursive: true });
         await run("npm", ["pkg", "set", `version=${VERSION}`], {
@@ -162,50 +162,18 @@ before(async () => {
         await packCompilerMeta({ version: VERSION, dest: tgzDir, targets });
     }
 
-    // In-process Verdaccio: binds 127.0.0.1 directly, no readiness polling.
-    const config = join(work, "verdaccio.yaml");
-    writeFileSync(config, verdaccioConfig(join(work, "storage")));
-    const app = await runServer(config);
-    server = await new Promise<Server>((resolve) => {
-        const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-    });
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : 0;
-    assert.ok(port, "Verdaccio did not bind a port");
-    registry = `http://127.0.0.1:${port}/`;
-
-    const registration = await fetch(
-        `${registry}-/user/org.couchdb.user:slint-e2e`,
-        {
-            method: "PUT",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-                name: "slint-e2e",
-                password: "temporary-e2e-password",
-                email: "slint-e2e@example.invalid",
-                type: "user",
-                roles: [],
-                date: new Date().toISOString(),
-            }),
-        },
+    registry = await startRegistry(
+        (name) =>
+            name.startsWith("@slint-ui/") ||
+            ["slint-ui", "slint-ui-dev", "slint-compiler"].includes(name),
     );
-    assert.ok(
-        registration.ok,
-        `Verdaccio user registration failed: ${registration.status}`,
-    );
-    const credentials = (await registration.json()) as { token?: unknown };
-    assert.equal(
-        typeof credentials.token,
-        "string",
-        "Verdaccio did not return an authentication token",
-    );
-
     writeFileSync(
         join(work, ".npmrc"),
         [
-            `registry=${registry}`,
-            `@slint-ui:registry=${registry}`,
-            `//127.0.0.1:${port}/:_authToken=${credentials.token}`,
+            `registry=${registry.url}`,
+            `@slint-ui:registry=${registry.url}`,
+            // npm and pnpm refuse to publish without credentials.
+            `${registry.url.replace("http:", "")}:_authToken=e2e`,
             `store-dir=${join(work, "pnpm-store")}`,
             "",
         ].join("\n"),
@@ -214,14 +182,14 @@ before(async () => {
     // Publish with the same routine the real publish uses, just at this registry.
     await publishAll({
         dir: tgzDir,
-        registry,
+        registry: registry.url,
         tag: PUBLISH_TAG || undefined,
         env: npmEnv(),
     });
 });
 
 after(() => {
-    server?.close();
+    registry?.close();
     if (work) {
         rmSync(work, { recursive: true, force: true });
     }
@@ -320,6 +288,20 @@ async function binaryInstalled(dir: string): Promise<boolean> {
     });
     return stdout.trim() === "yes";
 }
+
+test("every package is published", () => {
+    assert.deepEqual(
+        [...(registry?.packages.keys() ?? [])].sort(),
+        [
+            "slint-ui",
+            "slint-ui-dev",
+            "slint-compiler",
+            ...binaryPackageNames(BASE_BINARY_PACKAGE, targets),
+            ...binaryPackageNames(DEV_BINARY_PACKAGE, targets),
+            ...binaryPackageNames(COMPILER_BINARY_PACKAGE, targets),
+        ].sort(),
+    );
+});
 
 for (const pm of ["npm", "pnpm"] as const) {
     test(`${pm}: installing slint-ui pulls in the binary and loads`, async () => {
@@ -447,34 +429,4 @@ for (const pm of ["npm", "pnpm"] as const) {
         // A failed compile fails the launcher too.
         await assert.rejects(runCompiler(["-f", "cpp", "missing.slint"]));
     });
-}
-
-function verdaccioConfig(storage: string): string {
-    // The native binary packages are large (especially debug builds), so lift the
-    // default 10mb body limit. @slint-ui/*, slint-ui, slint-ui-dev and
-    // slint-compiler are served locally; everything else is proxied to npmjs.
-    return `storage: ${storage}
-max_body_size: 2gb
-uplinks:
-  npmjs:
-    url: https://registry.npmjs.org/
-packages:
-  '@slint-ui/*':
-    access: $all
-    publish: $all
-  'slint-ui':
-    access: $all
-    publish: $all
-  'slint-ui-dev':
-    access: $all
-    publish: $all
-  'slint-compiler':
-    access: $all
-    publish: $all
-  '**':
-    access: $all
-    publish: $all
-    proxy: npmjs
-log: { type: stdout, format: pretty, level: warn }
-`;
 }

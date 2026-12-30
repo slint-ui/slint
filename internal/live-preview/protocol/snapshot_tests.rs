@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Snapshots of what the connection to a remote viewer carries, kept in `snapshots.txt`.
 //!
@@ -15,8 +15,9 @@ use sha2::Digest as _;
 
 use super::pairing::{Confirmation, Element, Handshake, Role, Secrets, Token, TokenId};
 use super::{
-    LspToPreviewMessage, PairingRejection, PreviewComponent, PreviewToLspMessage, VersionedUrl,
-    session,
+    DebuggerToPreviewMessage, DebuggerToPreviewNotification, LspToPreviewMessage, PairingRejection,
+    PreviewComponent, PreviewToDebuggerMessage, PreviewToDebuggerNotification, PreviewToLspMessage,
+    SystemTestHandle, SystemTestMessage, VersionedUrl, session,
 };
 
 const SNAPSHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/protocol/snapshots.txt");
@@ -96,6 +97,43 @@ fn wire_format_matches_snapshots() {
         element: Element::for_test(vec![1, 2, 3]),
         confirmation: Confirmation::for_test(7),
     });
+
+    snapshots.assert_roundtrip(L::Debugger {
+        id: 7,
+        message: DebuggerToPreviewMessage::SystemTestRequest(SystemTestMessage(vec![1, 2, 3])),
+    });
+    for enabled in [true, false] {
+        snapshots.assert_roundtrip(L::DebuggerNotification(
+            DebuggerToPreviewNotification::SetInspectMode { enabled },
+        ));
+    }
+    for handle in [Some(SystemTestHandle { index: 300, generation: 7 }), None] {
+        snapshots.assert_roundtrip(L::DebuggerNotification(
+            DebuggerToPreviewNotification::HighlightItem { handle },
+        ));
+    }
+    for response in [Ok(SystemTestMessage(vec![1, 2, 3])), Err("disabled".into())] {
+        snapshots.assert_roundtrip(P::Debugger {
+            id: 7,
+            message: PreviewToDebuggerMessage::SystemTestResponse(response),
+        });
+    }
+    snapshots.assert_roundtrip(P::DebuggerNotification(
+        PreviewToDebuggerNotification::SubscriptionNotification(SystemTestMessage(vec![1, 2, 3])),
+    ));
+    snapshots.assert_roundtrip(P::DebuggerNotification(PreviewToDebuggerNotification::Reloaded {
+        success: true,
+    }));
+    for source in [Some((url(), 1000)), None] {
+        snapshots.assert_roundtrip(P::DebuggerNotification(
+            PreviewToDebuggerNotification::InspectSelected {
+                handle: SystemTestHandle { index: 300, generation: 7 },
+                source,
+            },
+        ));
+    }
+    snapshots
+        .assert_roundtrip(P::DebuggerNotification(PreviewToDebuggerNotification::InspectModeLeft));
 
     let mut sealer = session::Sealer::new([7; 32]);
     let frames = [sealer.seal(b"a".to_vec()).unwrap(), sealer.seal(b"b".to_vec()).unwrap()];

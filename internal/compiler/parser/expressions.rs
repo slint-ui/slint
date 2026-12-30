@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use super::document::parse_qualified_name;
 use super::prelude::*;
@@ -30,6 +30,7 @@ use super::prelude::*;
 /// array[index]
 /// {object:42}
 /// "foo".bar.something().something.xx({a: 1.foo}.a)
+/// @from-json("data.json").a.b[0].c
 /// (x) => x > 0
 /// ```
 pub fn parse_expression(p: &mut impl Parser) -> bool {
@@ -292,10 +293,13 @@ fn parse_at_keyword(p: &mut impl Parser) {
         "keys" => {
             parse_keys(p);
         }
+        "from-json" | "from_json" => {
+            parse_from_json(p);
+        }
         _ => {
             p.consume();
             p.test(SyntaxKind::Identifier); // consume the identifier, so that autocomplete works
-            p.error("Expected 'image-url', 'tr', 'keys', 'markdown' 'conic-gradient', 'linear-gradient', or 'radial-gradient' after '@'");
+            p.error("Expected 'image-url', 'from-json', 'tr', 'keys', 'markdown' 'conic-gradient', 'linear-gradient', or 'radial-gradient' after '@'");
         }
     }
 }
@@ -397,6 +401,11 @@ fn parse_template_string(p: &mut impl Parser) {
 /// @conic-gradient(red 0deg, green 120deg, blue 240deg, red 360deg)
 /// @conic-gradient(#fff 0turn, #000 0.5turn, #fff 1turn)
 /// @conic_gradient(red 0rad, blue 3.14159rad, red 6.28318rad)
+/// @linear-gradient(in oklch 0.25turn, #3f87a6, #ebf8e1, #f69d3c)
+/// @radial-gradient(in oklab circle, #e66465, blue 50%, #9198e5)
+/// @conic-gradient(in hsl from 90deg, #e66465 0deg, #9198e5 180deg, #e66465 360deg)
+/// @linear-gradient(-45deg in oklch, #3f87a6, #f69d3c)
+/// @radial-gradient(circle at 10px 20px in oklab, #e66465, #9198e5)
 /// ```
 fn parse_gradient(p: &mut impl Parser) {
     let mut p = p.start_node(SyntaxKind::AtGradient);
@@ -407,11 +416,26 @@ fn parse_gradient(p: &mut impl Parser) {
     p.expect(SyntaxKind::LParent);
 
     while !p.test(SyntaxKind::RParent) {
-        if !parse_expression(&mut *p) {
+        if p.peek().as_str() == "in" {
+            parse_color_interpolation(&mut *p);
+        } else if !parse_expression(&mut *p) {
             return;
         }
         p.test(SyntaxKind::Comma);
     }
+}
+
+#[cfg_attr(test, parser_test)]
+/// ```test,ColorInterpolation
+/// in oklch
+/// in srgb
+/// ```
+fn parse_color_interpolation(p: &mut impl Parser) {
+    let mut p = p.start_node(SyntaxKind::ColorInterpolation);
+    debug_assert_eq!(p.peek().as_str(), "in");
+    p.expect(SyntaxKind::Identifier); // "in"
+    // A missing color space is reported during resolving, so the other diagnostics still show.
+    p.test(SyntaxKind::Identifier);
 }
 
 #[cfg_attr(test, parser_test)]
@@ -711,6 +735,25 @@ fn parse_keys(p: &mut impl Parser) {
     }
 }
 
+/// Consume the `StringLiteral` path argument of `function_name`,
+/// which must be a plain string without `\{ }` interpolation.
+fn consume_path_plain_string_literal(p: &mut impl Parser, function_name: &str) -> bool {
+    let peek = p.peek();
+    if peek.kind() != SyntaxKind::StringLiteral {
+        p.error(format!("{function_name} must contain a plain path as a string literal"));
+        p.until(SyntaxKind::RParent);
+        return false;
+    }
+    if !peek.is_plain_string_literal() {
+        p.error(format!(
+            "{function_name} must contain a plain path as a string literal, without any '\\{{}}' expressions"
+        ));
+        p.until(SyntaxKind::RParent);
+        return false;
+    }
+    p.expect(SyntaxKind::StringLiteral)
+}
+
 #[cfg_attr(test, parser_test)]
 /// ```test,AtImageUrl
 /// @image-url("foo.png")
@@ -725,18 +768,9 @@ fn parse_image_url(p: &mut impl Parser) {
     if !(p.expect(SyntaxKind::LParent)) {
         return;
     }
-    let peek = p.peek();
-    if peek.kind() != SyntaxKind::StringLiteral {
-        p.error("@image-url must contain a plain path as a string literal");
-        p.until(SyntaxKind::RParent);
+    if !consume_path_plain_string_literal(&mut *p, "@image-url") {
         return;
     }
-    if !peek.as_str().starts_with('"') || !peek.as_str().ends_with('"') {
-        p.error("@image-url must contain a plain path as a string literal, without any '\\{}' expressions");
-        p.until(SyntaxKind::RParent);
-        return;
-    }
-    p.expect(SyntaxKind::StringLiteral);
     if !p.test(SyntaxKind::Comma) {
         if !p.test(SyntaxKind::RParent) {
             p.error("Expected ')' or ','");
@@ -782,6 +816,26 @@ fn parse_image_url(p: &mut impl Parser) {
                 break;
             }
         }
+    }
+    if !p.expect(SyntaxKind::RParent) {
+        p.until(SyntaxKind::RParent);
+    }
+}
+
+#[cfg_attr(test, parser_test)]
+/// ```test,AtFromJson
+/// @from-json("data.json")
+/// @from_json("data.json")
+/// ```
+fn parse_from_json(p: &mut impl Parser) {
+    let mut p = p.start_node(SyntaxKind::AtFromJson);
+    p.consume(); // "@"
+    p.consume(); // "from-json" or "from_json"
+    if !(p.expect(SyntaxKind::LParent)) {
+        return;
+    }
+    if !consume_path_plain_string_literal(&mut *p, "@from-json") {
+        return;
     }
     if !p.expect(SyntaxKind::RParent) {
         p.until(SyntaxKind::RParent);

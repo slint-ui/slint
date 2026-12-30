@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore rrect skpath
+// cSpell: ignore COLR rrect skpath
 
 use std::pin::Pin;
 
+use super::cached_image::ItemImage;
 use super::{PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalSize};
 use i_slint_core::graphics::ApproxEq;
 use i_slint_core::graphics::ResolvedBrush;
@@ -24,7 +25,7 @@ use i_slint_core::window::WindowInner;
 use i_slint_core::{Brush, Color, SharedString};
 use skia_safe::{Matrix, TileMode};
 
-pub type SkiaBoxShadowCache = BoxShadowCache<skia_safe::Image>;
+pub type SkiaBoxShadowCache = BoxShadowCache<ItemImage>;
 
 #[derive(Clone, Copy)]
 struct RenderState {
@@ -32,14 +33,20 @@ struct RenderState {
     transform: i_slint_core::lengths::ItemTransform,
 }
 
+struct SavedState {
+    state: RenderState,
+    canvas_save_count: usize,
+}
+
 pub struct SkiaItemRenderer<'a> {
     pub canvas: &'a skia_safe::Canvas,
     pub scale_factor: ScaleFactor,
     pub window: &'a i_slint_core::api::Window,
     surface: Option<&'a dyn crate::Surface>,
-    state_stack: Vec<RenderState>,
+    state_stack: Vec<SavedState>,
     current_state: RenderState,
-    image_cache: &'a ItemCache<Option<skia_safe::Image>>,
+    image_cache: &'a ItemCache<Option<ItemImage>>,
+    shared_image_cache: &'a super::cached_image::ImageCache,
     layer_cache: &'a ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
     path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
@@ -57,7 +64,8 @@ impl<'a> SkiaItemRenderer<'a> {
         canvas: &'a skia_safe::Canvas,
         window: &'a i_slint_core::api::Window,
         surface: Option<&'a dyn crate::Surface>,
-        image_cache: &'a ItemCache<Option<skia_safe::Image>>,
+        image_cache: &'a ItemCache<Option<ItemImage>>,
+        shared_image_cache: &'a super::cached_image::ImageCache,
         layer_cache: &'a ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
         path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
@@ -74,6 +82,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 transform: i_slint_core::lengths::ItemTransform::identity(),
             },
             image_cache,
+            shared_image_cache,
             layer_cache,
             path_cache,
             text_layout_cache,
@@ -231,11 +240,14 @@ impl<'a> SkiaItemRenderer<'a> {
         );
 
         // Inner "hole" rrect: geometry inset by spread on each side, translated by offset.
-        let inner_rect = skia_safe::Rect::new(
-            spread + offset_x,
-            spread + offset_y,
-            width - spread + offset_x,
-            height - spread + offset_y,
+        // A spread past half a side collapses the hole to the center, as in CSS.
+        let hole_width = (width - 2. * spread).max(0.);
+        let hole_height = (height - 2. * spread).max(0.);
+        let inner_rect = skia_safe::Rect::from_xywh(
+            (width - hole_width) / 2. + offset_x,
+            (height - hole_height) / 2. + offset_y,
+            hole_width,
+            hole_height,
         );
         let inner_radius = shadow_options.inner_radius();
         let inner_rrect = to_skia_rrect(
@@ -281,6 +293,16 @@ impl<'a> SkiaItemRenderer<'a> {
         width: PhysicalLength,
         height: PhysicalLength,
     ) -> Option<skia_safe::Paint> {
+        // Skia ignores the shader for color glyphs and takes their opacity,
+        // and the color of their 0xFFFF COLR layers, from the paint.
+        if let Brush::SolidColor(color) = &brush {
+            if color.alpha() == 0 {
+                return None;
+            }
+            let mut paint = crate::solid_paint(color);
+            paint.set_alpha_f(paint.alpha_f() * self.current_state.alpha);
+            return Some(paint);
+        }
         let (mut paint, shader) = Self::brush_to_shader(
             self.default_paint().unwrap_or_default(),
             brush,
@@ -306,15 +328,35 @@ impl<'a> SkiaItemRenderer<'a> {
             scale_factor,
         )?;
 
+        fn skia_color_space(
+            color_space: i_slint_core::graphics::GradientColorSpace,
+        ) -> skia_safe::gradient::interpolation::ColorSpace {
+            match color_space {
+                i_slint_core::graphics::GradientColorSpace::Srgb => {
+                    skia_safe::gradient::interpolation::ColorSpace::SRGB
+                }
+                i_slint_core::graphics::GradientColorSpace::Oklch => {
+                    skia_safe::gradient::interpolation::ColorSpace::OKLCH
+                }
+                i_slint_core::graphics::GradientColorSpace::Oklab => {
+                    skia_safe::gradient::interpolation::ColorSpace::OKLab
+                }
+                i_slint_core::graphics::GradientColorSpace::Hsl => {
+                    skia_safe::gradient::interpolation::ColorSpace::HSL
+                }
+            }
+        }
+
         fn gradient<'g>(
             colors: &'g [skia_safe::Color4f],
             pos: &'g [f32],
+            color_space: skia_safe::gradient::interpolation::ColorSpace,
         ) -> skia_safe::gradient::Gradient<'g> {
             skia_safe::gradient::Gradient::new(
                 crate::gradient_colors(colors, pos),
                 skia_safe::gradient::Interpolation {
                     in_premul: skia_safe::gradient::interpolation::InPremul::Yes,
-                    color_space: skia_safe::gradient::interpolation::ColorSpace::SRGB,
+                    color_space,
                     ..Default::default()
                 },
             )
@@ -333,7 +375,7 @@ impl<'a> SkiaItemRenderer<'a> {
                         skia_safe::Point::new(g.start.x, g.start.y),
                         skia_safe::Point::new(g.end.x, g.end.y),
                     ),
-                    &gradient(&colors, &pos),
+                    &gradient(&colors, &pos, skia_color_space(g.color_space)),
                     None,
                 )
             }
@@ -347,7 +389,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 local_matrix.post_translate((g.center.x, g.center.y));
                 skia_safe::gradient::shaders::radial_gradient(
                     (skia_safe::Point::new(0., 0.), 1.),
-                    &gradient(&colors, &pos),
+                    &gradient(&colors, &pos, skia_color_space(g.color_space)),
                     &local_matrix,
                 )
             }
@@ -362,7 +404,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 skia_safe::gradient::shaders::sweep_gradient(
                     center,
                     (0.0, 360.0),
-                    &gradient(&colors, &pos),
+                    &gradient(&colors, &pos, skia_color_space(g.color_space)),
                     &skia_safe::Matrix::rotate_deg_pivot(-90.0, center),
                 )
             }
@@ -372,7 +414,7 @@ impl<'a> SkiaItemRenderer<'a> {
 
     fn colorize_image(
         &mut self,
-        image: skia_safe::Image,
+        image: &skia_safe::Image,
         colorize_brush: Brush,
     ) -> Option<skia_safe::Image> {
         let image_info = crate::image_info(
@@ -416,7 +458,6 @@ impl<'a> SkiaItemRenderer<'a> {
         let transform_scale = self.canvas.local_to_device_as_3x3().max_scale();
         let scale_factor = self.scale_factor;
 
-        // TODO: avoid doing creating an SkImage multiple times when the same source is used in multiple image elements
         let skia_image = self.image_cache.get_or_update_cache_entry_unless(
             item_rc,
             || {
@@ -429,11 +470,12 @@ impl<'a> SkiaItemRenderer<'a> {
                     transform_scale,
                     self.canvas,
                     self.surface,
+                    self.shared_image_cache,
                 )
                 .and_then(|skia_image| {
                     let brush = item.colorize();
                     if !brush.is_transparent() {
-                        self.colorize_image(skia_image, brush)
+                        self.colorize_image(&skia_image, brush).map(Into::into)
                     } else {
                         Some(skia_image)
                     }
@@ -526,7 +568,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 // raster canvas: the whole image is used as it is, and a subset is taken from a
                 // raster copy.
                 let tile = if src == skia_image.bounds() {
-                    Some(skia_image.clone())
+                    Some(skia_safe::Image::clone(&skia_image))
                 } else {
                     skia_image
                         .make_subset(
@@ -913,6 +955,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                 } else {
                     Self::render_drop_shadow_image(self.canvas, shadow_options)
                 }
+                .map(Into::into)
             },
         );
 
@@ -1004,13 +1047,15 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
     }
 
     fn save_state(&mut self) {
-        self.canvas.save();
-        self.state_stack.push(self.current_state);
+        let canvas_save_count = self.canvas.save();
+        self.state_stack.push(SavedState { state: self.current_state, canvas_save_count });
     }
 
     fn restore_state(&mut self) {
-        self.current_state = self.state_stack.pop().unwrap();
-        self.canvas.restore();
+        let saved = self.state_stack.pop().unwrap();
+        debug_assert!(self.canvas.save_count() > saved.canvas_save_count);
+        self.current_state = saved.state;
+        self.canvas.restore_to_count(saved.canvas_save_count);
     }
 
     fn scale_factor(&self) -> ScaleFactor {
@@ -1036,7 +1081,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                     width as usize * 4,
                 );
             });
-            cached_image
+            cached_image.map(Into::into)
         });
         let skia_image = match skia_image {
             Some(img) => img,
@@ -1065,6 +1110,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             1.,
             self.canvas,
             self.surface,
+            self.shared_image_cache,
         );
 
         let skia_image = match skia_image {
@@ -1105,26 +1151,13 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                 paint.set_alpha_f(opacity);
                 paint
             };
+            // `restore_state` closes the layer after the children.
             self.canvas.save_layer(&layer.paint(&paint));
-            self.state_stack.push(self.current_state);
             self.current_state.alpha = 1.0;
-
-            let window_adapter = WindowInner::from_pub(self.window).window_adapter();
-
-            i_slint_core::item_rendering::render_item_children(
-                self,
-                item_rc.item_tree(),
-                item_rc.index() as isize,
-                &window_adapter,
-            );
-
-            self.current_state = self.state_stack.pop().unwrap();
-            self.canvas.restore();
-            RenderingResult::ContinueRenderingWithoutChildren
         } else {
             self.apply_opacity(opacity);
-            RenderingResult::ContinueRenderingChildren
         }
+        RenderingResult::ContinueRenderingChildren
     }
 
     fn visit_layer(
@@ -1178,6 +1211,7 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             self.window,
             self.surface,
             self.image_cache,
+            self.shared_image_cache,
             self.layer_cache,
             self.path_cache,
             self.text_layout_cache,
@@ -1215,13 +1249,11 @@ impl GlyphRenderer for SkiaItemRenderer<'_> {
         &mut self,
         color: &i_slint_core::Color,
     ) -> Option<Self::PlatformBrush> {
-        if color.alpha() == 0 {
-            None
-        } else {
-            let mut paint = self.default_paint().unwrap_or_default();
-            paint.set_shader(crate::color_shader(color));
-            Some(paint)
-        }
+        self.brush_to_paint(
+            Brush::SolidColor(*color),
+            PhysicalLength::new(0.),
+            PhysicalLength::new(0.),
+        )
     }
 
     fn platform_text_stroke_brush(
@@ -1266,6 +1298,7 @@ impl GlyphRenderer for SkiaItemRenderer<'_> {
         synthesis: &fontique::Synthesis,
         brush: Self::PlatformBrush,
         y_offset: sharedparley::PhysicalLength,
+        _baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = sharedparley::parley::layout::Glyph>,
     ) {
         let Some(type_face) = crate::font_cache::FONT_CACHE

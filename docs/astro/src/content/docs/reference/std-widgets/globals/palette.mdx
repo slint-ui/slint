@@ -75,4 +75,24 @@ Set this property to force a dark or light color scheme. All styles
 except for the Qt style support setting a dark or light color scheme.
 </SlintProperty>
 
+### accent-color
+<SlintProperty propName="accent-color" typeName="color" propertyVisibility="in-out">
+The color that the style's accent brushes, such as `accent-background`, are derived from.
+Read this property to get the system's accent color, or `transparent` if the platform
+doesn't report one.
+Set this property to give the widgets an accent color of the application's own, for example one
+chosen by the user. As with the system's accent color, each brush keeps the style's lightness
+and takes the hue and chroma of this color. Set it to `transparent` to follow the system's accent
+color again. All styles except for the Qt style support setting an accent color.
+
+```slint
+import { Button, Palette } from "std-widgets.slint";
+
+export component Example inherits Window {
+    init => { Palette.accent-color = #9141ac; }
+    Button { text: "Purple"; primary: true; }
+}
+```
+</SlintProperty>
+
 

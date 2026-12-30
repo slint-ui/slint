@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Runtime component tree: a hierarchy of [`SubComponentInstance`]s rooted
 //! in an [`Instance`].
@@ -179,7 +179,7 @@ pub struct SubComponentInstance {
     pub change_trackers: Vec<ChangeTracker>,
     /// One runtime `Timer` per `SubComponent::timers` entry.
     pub timers: Vec<i_slint_core::timers::Timer>,
-    /// One entry per `SubComponent::popup_windows`. Stores the currently
+    /// One entry per `SubComponent::sub_windows`. Stores the currently
     /// open popup's id (handed out by `WindowInner::show_popup`) so a
     /// later `popup.close()` in the same sub-component can resolve which
     /// popup to tear down.
@@ -277,24 +277,15 @@ impl Drop for Instance {
         // Same order as `i_slint_core::item_tree::unregister_item_tree`:
         // deinit each item (a focused TextInput resets
         // `text-input-focused`), free the renderer caches, notify the
-        // adapter, then close popups whose parent item just went away.
+        // adapter, then close the popups and windows that lost their parent.
         for item in &items {
             item.as_ref().deinit(&adapter);
         }
-        let _ =
-            adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
+        adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
         if let Some(internal) = adapter.internal(i_slint_core::InternalToken) {
             internal.unregister_item_tree(item_tree_ref, &mut items.iter().copied());
         }
-        let window_inner = i_slint_core::window::WindowInner::from_pub(adapter.window());
-        let to_close_popups = window_inner
-            .active_popups()
-            .iter()
-            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
-            .collect::<Vec<_>>();
-        for popup_id in to_close_popups {
-            window_inner.close_popup(popup_id);
-        }
+        i_slint_core::window::WindowInner::from_pub(adapter.window()).close_orphaned_children();
     }
 }
 
@@ -933,7 +924,7 @@ fn build_sub_component_instance(
                 .take(sc.change_callbacks.len())
                 .collect(),
             timers: core::iter::repeat_with(Default::default).take(sc.timers.len()).collect(),
-            popup_ids: vec![Cell::new(None); sc.popup_windows.len()],
+            popup_ids: vec![Cell::new(None); sc.sub_windows.len()],
             repeated_in: OnceCell::new(),
             menubar: RefCell::new(None),
         }

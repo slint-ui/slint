@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use lsp_types::Url;
 
@@ -46,7 +46,13 @@ pub enum PreviewToLspMessage {
     /// file named `name`; it never interprets the payload.
     UpdateUserSettings { name: String, contents: String },
     /// Pass a `WorkspaceEdit` on to the editor
-    SendWorkspaceEdit { label: Option<String>, edit: lsp_types::WorkspaceEdit },
+    SendWorkspaceEdit {
+        label: Option<String>,
+        edit: lsp_types::WorkspaceEdit,
+        /// Source revisions to check before writing to disk in the standalone Visual Editor.
+        #[serde(default)]
+        fingerprints: BTreeMap<Url, u64>,
+    },
     /// Pass a `ShowMessage` notification on to the editor
     SendShowMessage { message: lsp_types::ShowMessageParams },
     /// Send a telemetry event
@@ -115,6 +121,22 @@ pub enum PreviewToLspMessage {
     /// The preview UI asked to show the design on a microcontroller connected to
     /// this serial port. The LSP main process compiles the design and sends it.
     ConnectSerial { port: String },
+    /// A message for the debugger.
+    /// The Springboard passes it on, the LSP drops it.
+    /// It carries the `id` of the [`super::LspToPreviewMessage::Debugger`] it answers.
+    Debugger { id: u64, message: super::PreviewToDebuggerMessage },
+    /// A message for the debugger that answers no request.
+    /// The Springboard passes it on, the LSP drops it.
+    DebuggerNotification(super::PreviewToDebuggerNotification),
+    /// Restore the confirmed snapshot in the standalone Visual Editor.
+    RestoreFiles { files: BTreeMap<Url, RestoreFile> },
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct RestoreFile {
+    /// Fingerprint of the preview's cached contents. When absent, Restore overwrites or recreates the file.
+    pub expected: Option<u64>,
+    pub contents: Vec<u8>,
 }
 
 impl PreviewToLspMessage {
@@ -159,9 +181,11 @@ pub trait PreviewToLsp {
     fn send(&self, message: &PreviewToLspMessage) -> Result<()>;
 
     /// Tell the editor about diagnostics
+    ///
+    /// Sends the files in URL order, so every receiver sees a compilation's diagnostics in the same order.
     fn notify_diagnostics(
         &self,
-        diagnostics: HashMap<lsp_types::Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)>,
+        diagnostics: BTreeMap<lsp_types::Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)>,
     ) -> Result<()> {
         for (uri, (version, diagnostics)) in diagnostics {
             self.send(&PreviewToLspMessage::Diagnostics { uri, version, diagnostics })?;

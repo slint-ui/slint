@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This module contains the code for the lexer.
 //!
@@ -189,10 +189,12 @@ pub fn lex_identifier(text: &str, _: &mut LexState) -> usize {
         icu_properties::CodePointSetData::new::<icu_properties::props::XidContinue>();
     let mut len = 0;
     for c in text.chars() {
-        let valid = if len == 0 {
-            c == '_' || xid_start.contains(c)
+        let valid = if c.is_ascii() {
+            c.is_ascii_alphabetic() || c == '_' || (len != 0 && (c == '-' || c.is_ascii_digit()))
+        } else if len == 0 {
+            xid_start.contains(c)
         } else {
-            c == '-' || xid_continue.contains(c)
+            xid_continue.contains(c)
         };
         if !valid {
             break;
@@ -379,6 +381,22 @@ fn identifier_and_number_tokens() {
     //#sls.lex.identifier.classes
     assert_eq!(kinds("x½"), [SyntaxKind::Identifier, SyntaxKind::Error]);
     assert_eq!(kinds("½x"), [SyntaxKind::Error, SyntaxKind::Identifier]);
+}
+
+/// ASCII characters are classified without the Unicode tables,
+/// and must get the same answer that the tables give.
+#[test]
+fn ascii_identifiers_match_unicode_tables() {
+    let xid_start = icu_properties::CodePointSetData::new::<icu_properties::props::XidStart>();
+    let xid_continue =
+        icu_properties::CodePointSetData::new::<icu_properties::props::XidContinue>();
+    let mut state = LexState::default();
+    for c in '\0'..='\x7f' {
+        let expected = if c == '_' || xid_start.contains(c) { 1 } else { 0 };
+        assert_eq!(lex_identifier(&c.to_string(), &mut state), expected, "{c:?} at start");
+        let expected = if c == '-' || xid_continue.contains(c) { 2 } else { 1 };
+        assert_eq!(lex_identifier(&format!("x{c}"), &mut state), expected, "{c:?} after x");
+    }
 }
 
 /// Given the source of a rust file, find the occurrence of each `slint!(...)`macro.

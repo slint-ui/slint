@@ -56,7 +56,7 @@ You can use Slint under ***any*** of the following licenses, at your choice:
 
 1. [Royalty-free license](LICENSES/LicenseRef-Slint-Royalty-free-2.0.md),
 2. [GNU GPLv3](LICENSES/GPL-3.0-only.txt),
-3. [Commercial license](LICENSES/LicenseRef-Slint-Software-3.0.md).
+3. [Commercial license](LICENSES/LicenseRef-Slint-Software-4.0.md).
 
 ### Can I keep my own code under a permissive license such as MIT?
 
@@ -140,7 +140,12 @@ While your software modules can remain under the MIT-license, the work as a whol
 
 #### What are the Commercial license options?
 
-Check out the pricing plans on our website <https://slint.dev/pricing>.
+If you work for yourself, you can use Slint for free with the Individual plan.
+It covers proprietary applications, including the ones you sell, and embedded systems up to a yearly device limit.
+
+If you work for a company, choose a paid plan based on your company's size.
+
+For device limits and prices, see <https://slint.dev/pricing>.
 
 ## Miscellaneous
 

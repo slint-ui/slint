@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell:ignore proptype
 use i_slint_compiler::langtype::Type;
@@ -503,6 +503,18 @@ impl JsComponentInstance {
         for key in keys.iter().rev() {
             window.dispatch_event(WindowEvent::KeyReleased { text: key.into() });
         }
+    }
+
+    /// Shows the window, or the tray icon of a component inheriting `SystemTrayIcon`.
+    #[napi]
+    pub fn show(&self) -> Result<()> {
+        self.inner().show().map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+
+    /// Hides the window, or the tray icon of a component inheriting `SystemTrayIcon`.
+    #[napi]
+    pub fn hide(&self) -> Result<()> {
+        self.inner().hide().map_err(|e| napi::Error::from_reason(e.to_string()))
     }
 
     #[napi]

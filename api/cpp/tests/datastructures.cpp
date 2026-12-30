@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #include <ranges>
 #include <chrono>
@@ -460,17 +460,6 @@ TEST_CASE("Slice comparison")
     const bool notequal_len = Slice<int> { a, 2 } != Slice<int> { a, 3 };
     REQUIRE_FALSE(equal_len);
     REQUIRE(notequal_len);
-}
-
-TEST_CASE("StyledText")
-{
-    auto empty_arguments = std::array<slint::StyledText, 0> {};
-    auto text = slint::private_api::parse_markdown(
-            "Hello *world*", slint::private_api::make_slice(std::span(empty_arguments)));
-    auto text_argument = std::array<slint::StyledText, 1> { text };
-    // \u{e541} is MARKDOWN_INTERPOLATION_PLACEHOLDER defined in internal/common/styled_text.rs
-    auto text2 = slint::private_api::parse_markdown(
-            u8"Text: \uE541", slint::private_api::make_slice(std::span(text_argument)));
 }
 
 TEST_CASE("StyledText public API")

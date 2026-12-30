@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::rc::{Rc, Weak};
 
@@ -7,7 +7,7 @@ use crate::preview::{properties, ui};
 
 use lsp_types::Url;
 
-use i_slint_compiler::{element_type, expression_tree, langtype, native_class, object_tree};
+use i_slint_compiler::{element_type, langtype, native_class};
 use slint::{Model, ModelRc, SharedString};
 
 pub fn setup(properties_api: &ui::Properties<'_>) {
@@ -85,7 +85,7 @@ fn collect_colors_palette() -> Vec<ui::PaletteEntry> {
                     accessor_path: color_code.clone(),
                     code: color_code.clone(),
                     display_string: color_code.clone(),
-                    kind: ui::PropertyValueKind::Color,
+                    value_type: ui::PropertyValueType::Color,
                     value_string: color_code,
                     value_brush: slint::Color::from_argb_encoded(*v).into(),
                     ..Default::default()
@@ -95,39 +95,7 @@ fn collect_colors_palette() -> Vec<ui::PaletteEntry> {
         .collect::<Vec<_>>()
 }
 
-fn find_binding_expression(
-    element: &object_tree::ElementRc,
-    property_name: &str,
-) -> Option<expression_tree::Expression> {
-    let property_name = smol_str::SmolStr::from(property_name);
-
-    let elem = element.borrow();
-    let be = elem.binding_cell_including_synthetic(&property_name).map(|be| be.borrow().clone())?;
-    if matches!(be.expression, expression_tree::Expression::Invalid) {
-        for twb in &be.two_way_bindings {
-            let expression_tree::TwoWayBinding::Property { property, field_access } = twb else {
-                continue;
-            };
-            if let Some(mut e) =
-                find_binding_expression(&property.element(), property.name().as_str())
-            {
-                for f in field_access {
-                    e = expression_tree::Expression::StructFieldAccess {
-                        base: e.into(),
-                        name: f.clone(),
-                    };
-                }
-                return Some(e);
-            }
-        }
-
-        None
-    } else {
-        Some(be.expression)
-    }
-}
-
-fn handle_type_impl(
+fn collect_palette_values(
     full_accessor: &str,
     value: Option<slint_interpreter::Value>,
     ty: &langtype::Type,
@@ -163,76 +131,11 @@ fn handle_type_impl(
                     _ => None,
                 };
 
-                handle_type_impl(&format!("{full_accessor}.{name}"), sub_value, ty, values);
+                collect_palette_values(&format!("{full_accessor}.{name}"), sub_value, ty, values);
             }
         }
         _ => {}
     }
-}
-
-pub fn evaluate_property(
-    element: &object_tree::ElementRc,
-    property_name: &str,
-    default_value: &Option<expression_tree::Expression>,
-    ty: &langtype::Type,
-    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
-) -> ui::PropertyValue {
-    let default_rectangle_property = {
-        let element = element.borrow();
-        matches!(property_name, "background" | "border-color")
-            && default_value.is_none()
-            && matches!(&element.base_type, element_type::ElementType::Builtin(b) if b.name == "Rectangle")
-            && element.binding_cell_including_synthetic(property_name).is_none()
-    };
-    let expression =
-        find_binding_expression(element, property_name).or(default_value.clone()).or_else(|| {
-            default_rectangle_property
-                .then(|| expression_tree::Expression::default_value_for_type(ty))
-        });
-    let value = expression.as_ref().and_then(|element| {
-        crate::preview::eval::fully_eval_expression_tree_expression(element, window_adapter)
-    });
-
-    let mut property = ui::map_value_and_type_to_property_value(ty, &value, "");
-    property.value_resolved = value.is_some();
-    if matches!(ty, langtype::Type::Color | langtype::Type::Brush) {
-        match ui::brushes::fill_from_brush(property.value_brush.clone()) {
-            Some(fill) => property.fill = fill,
-            None => property.value_resolved = false,
-        }
-        if let Some(expression) = &expression
-            && property.value_resolved
-        {
-            if let Some(fill) =
-                ui::brushes::fill_from_expression(expression, property.fill.clone(), window_adapter)
-            {
-                property.fill = fill;
-            } else {
-                property.value_resolved = false;
-            }
-        }
-    }
-    if default_rectangle_property {
-        property.code = Default::default();
-    }
-    property
-}
-
-fn handle_type(
-    global_name: &smol_str::SmolStr,
-    element: &object_tree::ElementRc,
-    property_name: &str,
-    ty: &langtype::Type,
-    values: &mut Vec<ui::PaletteEntry>,
-    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
-) {
-    let full_accessor = format!("{global_name}.{property_name}");
-
-    let value = find_binding_expression(element, property_name).as_ref().and_then(|element| {
-        crate::preview::eval::fully_eval_expression_tree_expression(element, window_adapter)
-    });
-
-    handle_type_impl(&full_accessor, value, ty, values);
 }
 
 fn collect_palette_from_globals(
@@ -265,7 +168,18 @@ fn collect_palette_from_globals(
                     | native_class::PropertyVisibility::Public
             )
         }) {
-            handle_type(name, &global, &property.name, &property.ty, &mut values, window_adapter);
+            let value = property.default_value.as_ref().and_then(|expression| {
+                crate::preview::eval::fully_eval_expression_tree_expression(
+                    expression,
+                    window_adapter,
+                )
+            });
+            collect_palette_values(
+                &format!("{name}.{}", property.name),
+                value,
+                &property.ty,
+                &mut values,
+            );
         }
     }
 
@@ -291,9 +205,9 @@ fn filter_palettes(
             format!(
                 "{} %kind:{:?} %is_brush:{}",
                 p.name,
-                p.value.kind,
-                if [ui::PropertyValueKind::Color, ui::PropertyValueKind::Brush]
-                    .contains(&p.value.kind)
+                p.value.value_type,
+                if [ui::PropertyValueType::Color, ui::PropertyValueType::Brush]
+                    .contains(&p.value.value_type)
                 {
                     "yes"
                 } else {
@@ -351,7 +265,7 @@ mod tests {
         assert_eq!(entry.value.display_string, name);
         assert_eq!(entry.value.gradient_stops.row_count(), 1);
         assert_eq!(entry.value.value_float, 0.0);
-        assert_eq!(entry.value.kind, super::ui::PropertyValueKind::Color);
+        assert_eq!(entry.value.value_type, super::ui::PropertyValueType::Color);
         assert_eq!(entry.value.value_brush, slint::Brush::SolidColor(color));
     }
 
@@ -378,7 +292,7 @@ mod tests {
             }
             _ => unreachable!(),
         }
-        assert_eq!(entry.value.kind, super::ui::PropertyValueKind::Brush);
+        assert_eq!(entry.value.value_type, super::ui::PropertyValueType::Brush);
         assert_eq!(entry.value.value_brush, brush.clone());
     }
 

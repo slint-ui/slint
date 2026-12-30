@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { test, expect, type Page } from "@playwright/test";
 
@@ -56,10 +56,10 @@ test("load_url opens a project file in the editor", async ({ page }) => {
     await expect(page.getByRole("tab").first()).toHaveText(
         "slint-project.json",
     );
+    await expect(page.getByRole("tab", { name: "label.slint" })).toBeVisible();
     await expect(
-        page.getByRole("tab", { name: "slint-project.json", selected: true }),
+        page.getByRole("tab", { name: "main.slint", selected: true }),
     ).toBeVisible();
-    await expect(page.getByRole("tab", { name: "main.slint" })).toBeVisible();
     await expect(page.locator(".preview-container canvas")).toBeVisible({
         timeout: 30_000,
     });

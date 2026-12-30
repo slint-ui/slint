@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Fonts pre-rendered for the software renderer.
 //!
@@ -44,7 +44,9 @@ pub struct BitmapGlyph<S: Storage> {
     /// This is a fixed point number that is shifted by 6 bits
     pub x_advance: i16,
     /// The 8-bit alpha map that's to be blended with the current text color
-    /// or 8-bit signed distance field depending on `BitmapFont::sdf`
+    /// or 8-bit signed distance field depending on `BitmapFont::sdf`.
+    /// Unless empty, a signed distance field ends with an extra byte,
+    /// which interpolating the last pixel reads.
     pub data: S::Slice<u8>,
 }
 

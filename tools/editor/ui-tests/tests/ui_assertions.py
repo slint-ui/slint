@@ -1,8 +1,9 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -47,6 +48,9 @@ class Assertion:
                 # For example, the element was replaced; wait_until() tries again.
                 observed = False
                 raise
+            except json.JSONDecodeError:
+                observed = False
+                return False
             observed = True
             return actual != expected if negate else actual == expected
 

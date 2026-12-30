@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Maps winit touch ids to small stable i32 finger ids.
 //!
@@ -11,8 +11,8 @@
 //! The id is also only unique within its device, so the key includes the
 //! device the touch came from.
 
-/// A winit touch, identified by its device and the id winit gave it there.
-pub(crate) type TouchId = (winit::event::DeviceId, u64);
+/// A winit touch, identified by its device and the finger winit gave it there.
+pub(crate) type TouchId = (Option<winit::event::DeviceId>, winit::event::FingerId);
 
 pub(crate) struct TouchFingerIdAllocator<Id = TouchId> {
     /// Index in this vector = the allocated finger id; entry = the touch

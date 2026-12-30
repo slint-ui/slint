@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use std::rc::{Rc, Weak};
 
@@ -10,7 +10,6 @@ use i_slint_core::accessibility::accesskit_tree::{
 use i_slint_core::item_tree::ItemTreeRef;
 
 use super::WinitWindowAdapter;
-use crate::SlintEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 
 /// The AccessKit adapter connects the given window adapter's accesskit node tree, built by

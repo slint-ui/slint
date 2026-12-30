@@ -3,7 +3,6 @@
 
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
 import starlight from "@astrojs/starlight";
-import sitemap from "@astrojs/sitemap";
 import { slintStarlightFaviconHead } from "@slint/common-files/src/utils/starlight-favicon-head";
 import {
     SLINT_STARLIGHT_TRAILING_SLASH,
@@ -60,7 +59,6 @@ export default defineSlintDocsConfig({
         },
     },
     integrations: [
-        sitemap(),
         starlight({
             title: "Slint C++ API",
             logo: {

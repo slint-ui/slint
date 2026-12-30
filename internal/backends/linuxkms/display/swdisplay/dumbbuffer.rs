@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore Uyvy Vyuy Xbgr Yuyv Yvyu
 use std::cell::RefCell;
@@ -137,6 +137,10 @@ impl crate::display::Presenter for DumbBufferDisplay {
             self.in_flight_buffer.borrow().fb_handle,
         )?;
         Ok(())
+    }
+
+    fn cursor_plane(&self) -> Option<&dyn crate::fullscreenwindowadapter::CursorPlane> {
+        self.drm_output.cursor_size().map(|_| &self.drm_output as _)
     }
 }
 

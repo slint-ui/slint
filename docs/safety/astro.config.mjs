@@ -3,7 +3,6 @@
 // @ts-check
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
 import starlight from "@astrojs/starlight";
-import mermaid from "astro-mermaid";
 import {
     SLINT_STARLIGHT_TRAILING_SLASH,
     slintStarlightLinksValidatorPlugin,
@@ -16,6 +15,7 @@ import {
 } from "./src/safety-site-config.mjs";
 import rehypeSlsIds from "@slint/common-files/src/utils/rehype-sls-ids.mjs";
 import remarkBaseLinks from "@slint/common-files/src/utils/remark-base-links.mjs";
+import { starlightPele } from "starlight-pele";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 
 const _safetyOrigin = String(SAFETY_DOCS_BASE_URL).replace(/\/+$/, "");
@@ -42,13 +42,13 @@ export default defineSlintDocsConfig({
         ],
     },
     integrations: [
-        mermaid(),
         starlight({
             title: "Slint SC Safety Manual",
             customCss: [
                 "@slint/common-files/src/styles/starlight-slint-custom.css",
                 "@slint/common-files/src/styles/starlight-slint-theme.css",
                 "@slint/common-files/src/styles/sls-ids.css",
+                "./src/styles/pele.css",
             ],
             components: {
                 Footer: "./src/components/Footer.astro",
@@ -58,6 +58,7 @@ export default defineSlintDocsConfig({
                 MarkdownContent: "@slint/common-files/src/components/MarkdownContent.astro",
             },
             plugins: [
+                starlightPele(),
                 slintStarlightLinksValidatorPlugin({
                     errorOnRelativeLinks: true,
                     // Static assets under public/, not Starlight pages, and the

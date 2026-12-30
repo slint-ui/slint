@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Try to simplify property bindings by propagating constant expressions
 
@@ -9,12 +9,14 @@ use super::GlobalAnalysis;
 use crate::builtin_functions::BuiltinFunction;
 use crate::element_type::ElementType;
 use crate::expression_tree::*;
-use crate::expression_types::{MinMaxOp, Unit};
+use crate::expression_types::{ImageReference, MinMaxOp, Unit};
 use crate::langtype::{BuiltinStruct, StructName, Type};
 use crate::namedreference::NamedReference;
 use crate::object_tree::*;
 #[cfg(test)]
 use crate::source_path::SourcePath;
+#[cfg(test)]
+use core::assert_matches;
 use smol_str::format_smolstr;
 
 type ConstPropCache = HashMap<NamedReference, Option<Expression>>;
@@ -549,6 +551,25 @@ fn try_inline_builtin_function(
                 _ => Expression::BoolLiteral(value.is_some()),
             })
         }
+        BuiltinFunction::ImageSize => {
+            let Some(Expression::ImageReference {
+                resource_ref:
+                    ImageReference::Source { header: Some(header), .. }
+                    | ImageReference::EmbeddedData { header: Some(header), .. },
+                ..
+            }) = args.first()
+            else {
+                return None;
+            };
+            let Type::Struct(ty) = b.ty().return_type.clone() else { unreachable!() };
+            let values = [("width", header.width), ("height", header.height)]
+                .into_iter()
+                .map(|(name, value)| {
+                    (name.into(), Expression::NumberLiteral(value.into(), Unit::None))
+                })
+                .collect();
+            Some(Expression::Struct { ty, values })
+        }
         _ => None,
     }
 }
@@ -665,19 +686,13 @@ export component Foo {
     };
 
     // Conversions whose result contains no decimal separator are folded and stay constant
-    assert!(
-        matches!(&binding("int-str").expression, Expression::StringLiteral(s) if s == "n=42"),
-        "{:?}",
-        binding("int-str").expression
-    );
+    assert_matches!(&binding("int-str").expression, Expression::StringLiteral(s) if s == "n=42");
     assert!(is_const("int-str"));
-    assert!(matches!(&binding("calc-str").expression, Expression::StringLiteral(s) if s == "n=42"));
+    assert_matches!(&binding("calc-str").expression, Expression::StringLiteral(s) if s == "n=42");
     assert!(is_const("calc-str"));
-    assert!(
-        matches!(&binding("int-float").expression, Expression::NumberLiteral(n, _) if *n == 42.)
-    );
+    assert_matches!(&binding("int-float").expression, Expression::NumberLiteral(n, _) if *n == 42.);
     assert!(is_const("int-float"));
-    assert!(matches!(&binding("int-is-float").expression, Expression::BoolLiteral(true)));
+    assert_matches!(&binding("int-is-float").expression, Expression::BoolLiteral(true));
     assert!(is_const("int-is-float"));
 
     // Locale-dependent conversions are not folded and their bindings are no longer constant,
@@ -688,7 +703,7 @@ export component Foo {
         binding("float-str").expression
     );
     assert!(!is_const("float-str"));
-    assert!(matches!(&binding("frac-float").expression, Expression::FunctionCall { .. }));
+    assert_matches!(&binding("frac-float").expression, Expression::FunctionCall { .. });
     assert!(!is_const("frac-float"));
 }
 
@@ -829,10 +844,56 @@ export component Foo inherits Window {
     if let Expression::Cast { from, to: _ } = test_binding {
         test_binding = *from;
     }
-    assert!(
-        matches!(test_binding, Expression::NumberLiteral(val, _) if val == 5.0),
-        "Expression should be 5.0: {test_binding:?}"
-    );
+    assert_matches!(test_binding, Expression::NumberLiteral(val, _) if val == 5.0);
+}
+
+#[test]
+fn test_const_image_size() {
+    let fold = |embed_resources, const_image_sizes| {
+        let source = format!(
+            r#"
+export component Foo {{
+    img := Image {{
+        source: @image-url("{}/../../demos/printerdemo/ui/images/cat.jpg");
+    }}
+    out property <int> source-width: img.source.width;
+    out property <int> source-height: img.source.height;
+}}"#,
+            env!("CARGO_MANIFEST_DIR").replace('\\', "/")
+        );
+        let mut test_diags = crate::diagnostics::BuildDiagnostics::default();
+        let doc_node =
+            crate::parser::parse(source, Some(SourcePath::new("HELLO")), None, &mut test_diags);
+        let mut compiler_config =
+            crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+        compiler_config.style = Some("fluent".into());
+        compiler_config.embed_resources = embed_resources;
+        compiler_config.const_image_sizes = const_image_sizes;
+        let (doc, diag, _) =
+            crate::poll_ready(crate::compile_syntax_node(doc_node, test_diags, compiler_config));
+        assert!(!diag.has_errors(), "slint compile error {:#?}", diag.to_string_vec());
+        let root_element = doc.inner_components.last().unwrap().root_element.clone();
+        let binding = |name| {
+            let mut e = root_element.borrow().binding(name).unwrap().expression.clone();
+            while let Expression::Cast { from, .. } = e {
+                e = *from;
+            }
+            e
+        };
+        (binding("source-width"), binding("source-height"))
+    };
+
+    let check = |embed_resources, const_image_sizes| {
+        let (width, height) = fold(embed_resources, const_image_sizes);
+        assert!(matches!(width, Expression::NumberLiteral(v, _) if v == 320.), "{width:?}");
+        assert!(matches!(height, Expression::NumberLiteral(v, _) if v == 480.), "{height:?}");
+    };
+    check(crate::EmbedResourcesKind::EmbedAllResources, true);
+    check(crate::EmbedResourcesKind::Nothing, true);
+    // The `slint!` macro and C++, which don't know their target.
+    check(crate::EmbedResourcesKind::EmbedAllResources, false);
+    #[cfg(feature = "renderer-software")]
+    check(crate::EmbedResourcesKind::EmbedTextures, true);
 }
 
 #[test]
@@ -856,47 +917,47 @@ fn test_unit_normalization() {
     }
 
     // A literal is stored in its type's canonical unit, not the one it was written in.
-    assert!(matches!(fold("length", "1in"), Expression::NumberLiteral(v, Unit::Px) if v == 96.0));
-    assert!(
-        matches!(fold("duration", "2s"), Expression::NumberLiteral(v, Unit::Ms) if v == 2000.0)
-    );
+    assert_matches!(fold("length", "1in"), Expression::NumberLiteral(v, Unit::Px) if v == 96.0);
+    assert_matches!(fold("duration", "2s"), Expression::NumberLiteral(v, Unit::Ms) if v == 2000.0);
 
     // Mixed units of one type now fold, because they share a canonical unit.
-    assert!(
-        matches!(fold("length", "5px + 5cm"), Expression::NumberLiteral(v, Unit::Px) if v == 194.0),
-        "{:?}",
-        fold("length", "5px + 5cm")
+    assert_matches!(
+        fold("length", "5px + 5cm"),
+        Expression::NumberLiteral(v, Unit::Px) if v == 194.0,
     );
-    assert!(
-        matches!(fold("duration", "1s - 500ms"), Expression::NumberLiteral(v, Unit::Ms) if v == 500.0)
+    assert_matches!(
+        fold("duration", "1s - 500ms"),
+        Expression::NumberLiteral(v, Unit::Ms) if v == 500.0,
     );
-    assert!(
-        matches!(fold("length", "max(12cm, 12px)"), Expression::NumberLiteral(v, Unit::Px) if v == 12.0 * 37.8),
-        "{:?}",
-        fold("length", "max(12cm, 12px)")
+    assert_matches!(
+        fold("length", "max(12cm, 12px)"),
+        Expression::NumberLiteral(v, Unit::Px) if v == 12.0 * 37.8,
     );
 
     // Comparisons fold on the normalized values, so different units compare correctly.
-    assert!(matches!(fold("bool", "12cm == 12px"), Expression::BoolLiteral(false)));
-    assert!(matches!(fold("bool", "1s == 1000ms"), Expression::BoolLiteral(true)));
-    assert!(matches!(fold("bool", "12cm < 12px"), Expression::BoolLiteral(false)));
-    assert!(matches!(fold("bool", "1turn == 360deg"), Expression::BoolLiteral(true)));
+    assert_matches!(fold("bool", "12cm == 12px"), Expression::BoolLiteral(false));
+    assert_matches!(fold("bool", "1s == 1000ms"), Expression::BoolLiteral(true));
+    assert_matches!(fold("bool", "12cm < 12px"), Expression::BoolLiteral(false));
+    assert_matches!(fold("bool", "1turn == 360deg"), Expression::BoolLiteral(true));
 
     // Multiplying by a unitless 0 yields 0 in the other factor's unit.
-    assert!(
-        matches!(fold("length", "10px * 0.0"), Expression::NumberLiteral(v, Unit::Px) if v == 0.0)
+    assert_matches!(
+        fold("length", "10px * 0.0"),
+        Expression::NumberLiteral(v, Unit::Px) if v == 0.0,
     );
-    assert!(
-        matches!(fold("float", "10 * 0.0"), Expression::NumberLiteral(v, Unit::None) if v == 0.0)
+    assert_matches!(
+        fold("float", "10 * 0.0"),
+        Expression::NumberLiteral(v, Unit::None) if v == 0.0,
     );
 
     // Dividing equal units cancels to a unitless ratio.
-    assert!(
-        matches!(fold("float", "3px / 6px"), Expression::NumberLiteral(v, Unit::None) if v == 0.5)
+    assert_matches!(
+        fold("float", "3px / 6px"),
+        Expression::NumberLiteral(v, Unit::None) if v == 0.5,
     );
     // Equality folds for numbers (now via the ordering arm) and bools.
-    assert!(matches!(fold("bool", "1px != 2px"), Expression::BoolLiteral(true)));
-    assert!(matches!(fold("bool", "true == false"), Expression::BoolLiteral(false)));
+    assert_matches!(fold("bool", "1px != 2px"), Expression::BoolLiteral(true));
+    assert_matches!(fold("bool", "true == false"), Expression::BoolLiteral(false));
 }
 
 #[test]
@@ -952,5 +1013,44 @@ fn test_fold_layout_info_merge() {
         source_location: None,
     };
     fold_const_expression(&mut expr);
-    assert!(matches!(expr, Expression::BinaryExpression { .. }), "{expr:?}");
+    assert_matches!(expr, Expression::BinaryExpression { .. });
+}
+
+/// `lower_platform` must run before `binding_analysis` for a state condition to fold away.
+#[test]
+fn test_platform_uses_mock_data_in_state_condition_folds_away() {
+    let check = |config: crate::CompilerConfiguration, expected: &str| {
+        let source = r#"
+            component TestCase {
+                in-out property <string> greeting: "real";
+                states [
+                    mock when Platform.uses-mock-data: {
+                        greeting: "mock";
+                    }
+                ]
+            }
+        "#;
+        let mut diagnostics = crate::diagnostics::BuildDiagnostics::default();
+        let syntax_node = crate::parser::parse(source.into(), None, None, &mut diagnostics);
+        let (doc, diagnostics, _loader) =
+            pollster::block_on(crate::compile_syntax_node(syntax_node, diagnostics, config));
+        assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
+
+        let component = doc.inner_components.last().unwrap();
+        let root_element = component.root_element.borrow();
+        let binding = root_element.binding("greeting").unwrap();
+        let folded = binding.expression.ignore_debug_hooks();
+        assert!(
+            matches!(folded, Expression::StringLiteral(s) if s.as_str() == expected),
+            "the state's condition on Platform.uses-mock-data did not fully fold away \
+             (expected a bare StringLiteral({expected:?})), got {folded:?}"
+        );
+    };
+
+    check(crate::CompilerConfiguration::new(crate::generator::OutputFormat::Llr), "real");
+
+    let mut preview_config =
+        crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    preview_config.is_preview = true;
+    check(preview_config, "mock");
 }

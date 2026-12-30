@@ -22,9 +22,7 @@ export type ElementStart = {
     origin?: { id: string; name: string };
 };
 export type SlintLine =
-    | Binding
-    | ElementStart
-    | { kind: "close"; depth: number };
+    Binding | ElementStart | { kind: "close"; depth: number };
 export type Element = {
     id?: string;
     condition?: string;
