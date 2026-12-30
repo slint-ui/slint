@@ -24,12 +24,9 @@
     "astro": "catalog:",
     "@astro-community/astro-embed-youtube": "catalog:",
     "playwright-ctrf-json-reporter": "catalog:",
-    "remark-parse": "catalog:",
     "sharp": "catalog:",
     "starlight-sidebar-topics": "0.9.0",
     "typescript": "catalog:",
-    "unified": "catalog:",
-    "unist-util-visit": "catalog:",
     "@slint/common-files": "workspace:*"
   },
   "devDependencies": {
