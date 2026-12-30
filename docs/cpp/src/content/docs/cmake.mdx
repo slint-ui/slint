@@ -21,7 +21,7 @@ import SlintRef from "../../components/SlintRef.astro";
 
 To install Slint, either download the [binary packages](#install-binary-packages) or [build from sources](#build-from-sources).
 
-*Note*: Binary packages are available for Linux on x86-64, arm64, and armhf, and for Windows on x86-64 and arm64. The recommended and most flexible way to use the C++ API is to build Slint from sources.
+*Note*: Binary packages are available for Linux on x86-64, arm64, and armhf, for macOS on Apple silicon, and for Windows on x86-64 and arm64. The recommended and most flexible way to use the C++ API is to build Slint from sources.
 
 ### Install Binary Packages
 
@@ -38,6 +38,7 @@ Steps:
    * for Linux on x86-64 - download `Slint-cpp-XXX-Linux-x86_64.tar.gz`
    * for Linux on 64-bit Arm - download `Slint-cpp-XXX-Linux-arm64.tar.gz`
    * for Linux on 32-bit Arm - download `Slint-cpp-XXX-Linux-armhf.tar.gz`
+   * for macOS on Apple silicon - download `Slint-cpp-XXX-Darwin-arm64.tar.gz`
    * for Windows on x86-64 - download `Slint-cpp-XXX-win64-MSVC-AMD64.exe`
    * for Windows on Arm - download `Slint-cpp-XXX-win64-MSVC-ARM64.exe`
 
@@ -45,13 +46,15 @@ Steps:
 
    For microcontrollers, see the [microcontroller guides](../mcu/intro/).
 
-4. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
+4. Unpack the downloaded archive (Linux and macOS) or run the installer executable (Windows).
 
 5. Set environment variables
 
    * set `CMAKE_PREFIX_PATH` to the installation directory of Slint. Alternatively you can pass `-DCMAKE_PREFIX_PATH=/path/to/installed/slint` argument when invoking cmake. This helps `find_package(Slint)` to find Slint from within a `CMakeLists.txt` file.
 
    * add the `lib` sub-directory in the installation directory of Slint to `LD_LIBRARY_PATH` (Linux) or to the `PATH` environment variable (Windows). This is necessary to find the Slint libraries when running a Slint program.
+
+   * on macOS, pass `-DCMAKE_BUILD_RPATH=/path/to/installed/slint/lib` when invoking cmake instead. Without it, your program builds, but stops at the start with `Library not loaded: @rpath/libslint_cpp.dylib`.
 
 In the next section you will learn how to use the installed library in your application and how to work with `.slint` UI files.
 
