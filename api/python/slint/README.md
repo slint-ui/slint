@@ -1,8 +1,7 @@
 
 # Slint-python (Beta)
 
-[Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device,
-with Python, Rust, C++, or JavaScript.
+[Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device.
 Slint-python is the Python API for desktop and embedded Linux apps.
 Describe your UI in the `.slint` language and connect it to your Python code.
 

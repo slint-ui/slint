@@ -1,13 +1,14 @@
 ---
 
 title: Slint for Node.js
-description: Use Slint from Node.js, Deno, or Bun — install slint-ui, load .slint files, and run native UI windows.
+description: Use Slint from JavaScript or TypeScript with Node.js, Deno, or Bun — install slint-ui, load .slint files, and run native UI windows.
 ---
 
 [![npm](https://img.shields.io/npm/v/slint-ui)](https://www.npmjs.com/package/slint-ui)
 
 [Slint](https://slint.dev/) is a UI toolkit that supports different programming languages.
-Slint-node is the integration with [Node.js](https://nodejs.org/en), [Deno](https://deno.com), and [Bun](https://bun.sh).
+Slint-node is the JavaScript and TypeScript API for [Node.js](https://nodejs.org/en), [Deno](https://deno.com), and [Bun](https://bun.sh).
+To type-check code that imports `.slint` files, see [TypeScript Support](#typescript-support).
 
 To get started you use the [walk-through tutorial](https://slint.dev/docs/slint/tutorial/quickstart).
 We also have a [Getting Started Template](https://github.com/slint-ui/slint-nodejs-template) repository with

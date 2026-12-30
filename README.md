@@ -6,7 +6,7 @@
 [![Discussions](https://img.shields.io/github/discussions/slint-ui/slint)](https://github.com/slint-ui/slint/discussions)
 
 **Slint** is an open-source declarative GUI toolkit to build native user interfaces for any device.
-Write your UI in `.slint`, a simple markup language, and connect it to business logic written in Rust, C++, JavaScript, or Python.
+Write your UI in `.slint`, a simple markup language, and connect it to business logic written in Rust, C++, JavaScript/TypeScript, or Python.
 Slint scales from desktop apps to mobile apps on Android and iOS,
 and down to embedded Linux and microcontrollers such as STM32, ESP32, and RP2040.
 
@@ -102,7 +102,7 @@ Refer to the README of each language directory in the `api` folder:
 
 - [C++](api/cpp) ([Documentation][#15] | [Getting Started Template][#17])
 - [Rust](api/rs/slint) [![Crates.io][#18]][#19] ([Documentation][#20] | [Tutorial Video][#22] | [Getting Started Template][#23])
-- [JavaScript/NodeJS](api/node) [![npm][#24]][#25] ([Documentation][#26] | [Getting Started Template][#28])
+- [JavaScript/TypeScript (Node.js)](api/node) [![npm][#24]][#25] ([Documentation][#26] | [Getting Started Template][#28])
 - [Python (Beta)](api/python/slint) [![pypi][#31]][#32] ([Documentation][#33] | [Getting Started Template][#34])
 
 ## Architecture
@@ -184,7 +184,7 @@ Please see our separate [FAQ](FAQ.md).
 
 We are passionate about software - API design, cross-platform software
 development and user interface components. Our aim is to make developing user
-interfaces fun for everyone: from Python, JavaScript, C++, or Rust developers all the
+interfaces fun for everyone: from Python, JavaScript/TypeScript, C++, or Rust developers all the
 way to UI/UX designers. We believe that software grows organically and keeping
 it open source is the best way to sustain that growth. Our team members are
 located remotely in Germany, Finland, and US.
