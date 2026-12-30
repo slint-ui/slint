@@ -2,7 +2,7 @@
 title: Embedded Linux
 description: Build a C++ application for an embedded Linux device such as a Raspberry Pi, run it with or without a windowing system, and start it with the device.
 ---
-{/* cSpell: ignore armhf bindir bitbake crossbuild fontconfig getty gles journalctl libgbm libgles libinput libxkbcommon OECMAKE PACKAGECONFIG raspi SRCREV unitdir usermod whinlatter */}
+{/* cSpell: ignore armhf bindir bitbake crossbuild fontconfig getty gles journalctl libgbm libgles libinput libxkbcommon OECMAKE PACKAGECONFIG raspi SRCREV unitdir usermod whinlatter libwayland XAUTHORITY */}
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
 import SlintRef from "../../components/SlintRef.astro";
@@ -14,6 +14,7 @@ If you build your own Linux image with Yocto, go to [Yocto](#yocto).
 ## What You Need
 
 - A device with arm64, armhf, or x86-64 Linux, and glibc 2.35 or newer. Debian 12 and Ubuntu 22.04 are new enough.
+  With armhf, the processor must be ARMv7 or newer, so the Raspberry Pi 1 and the first Raspberry Pi Zero don't work.
 - A display that Linux supports through DRM/KMS.
 - An application, for example from the [Slint C++ template](https://github.com/slint-ui/slint-cpp-template).
 - The [Slint binary package](../cmake/#install-binary-packages) for the architecture of the device. You don't need Rust.
@@ -117,6 +118,7 @@ Create `/etc/systemd/system/my_application.service`, and replace `my_user`:
 Description=My Application
 Conflicts=getty@tty1.service
 After=getty@tty1.service systemd-user-sessions.service
+StartLimitIntervalSec=0
 
 [Service]
 User=my_user
@@ -125,19 +127,24 @@ Environment=SLINT_BACKEND=linuxkms
 Environment=LD_LIBRARY_PATH=/opt/my_application
 ExecStart=/opt/my_application/my_application
 Restart=always
+RestartSec=1
 
 [Install]
 WantedBy=multi-user.target
 ```
 
 `Conflicts` stops the login prompt on the screen, so that it doesn't receive what people type into your application.
-`Restart` starts the application again when it stops.
+The `Restart` lines start the application again when it stops, for example because the display wasn't ready yet.
+`StartLimitIntervalSec=0` keeps systemd from giving up after a few attempts.
 
-Turn it on:
+Check that you can log in to the device with SSH, because you can't log in on its screen while the application runs.
+Then turn it on:
 
 ```sh
 sudo systemctl enable --now my_application
 ```
+
+To turn it off again, run `sudo systemctl disable --now my_application`.
 
 To see the output of the application, run `journalctl -u my_application`.
 
@@ -151,9 +158,12 @@ Without `SLINT_BACKEND`, Slint chooses in this order:
 2. X11, if `DISPLAY` is set.
 3. Drawing straight to the screen.
 
-For X11, install these libraries too:
+Install the libraries for the one you use:
 
 ```sh
+# Wayland
+sudo apt install libwayland-egl1
+# X11
 sudo apt install libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0
 ```
 
@@ -167,9 +177,10 @@ On X11, full screen needs a window manager.
 
 To start it with the device, change the service above:
 
-- Remove the `Conflicts` line, and replace `SLINT_BACKEND=linuxkms` with `SLINT_FULLSCREEN=1`.
+- Remove the `Conflicts` line, and replace `SLINT_BACKEND=linuxkms` with `SLINT_BACKEND=winit SLINT_FULLSCREEN=1`.
+  With `winit`, the application doesn't take the screen when it starts before the compositor or X server.
 - For Wayland, set `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` to the values of the compositor, and `User` to the user that runs it.
-- For X11, set `DISPLAY`.
+- For X11, set `DISPLAY` and `XAUTHORITY` to the values of the X session, and `User` to the user that runs it.
 
 With Yocto, `slint-cpp` supports Wayland or X11 if `DISTRO_FEATURES` contains `wayland` or `x11`.
 
@@ -190,11 +201,13 @@ Your application's `CMakeLists.txt` needs `find_package(Slint)`, as in the [Slin
    Description=My Application
    Conflicts=getty@tty1.service
    After=getty@tty1.service
+   StartLimitIntervalSec=0
 
    [Service]
    Environment=SLINT_BACKEND=linuxkms
    ExecStart=/usr/bin/my_application
    Restart=always
+   RestartSec=1
 
    [Install]
    WantedBy=multi-user.target
@@ -233,10 +246,13 @@ Your application's `CMakeLists.txt` needs `find_package(Slint)`, as in the [Slin
    PACKAGECONFIG:append:pn-slint-cpp = " backend-linuxkms"
    DISTRO_FEATURES:append = " opengl"
    INIT_MANAGER = "systemd"
-   IMAGE_INSTALL:append = " my-application liberation-fonts"
+   IMAGE_INSTALL:append = " my-application liberation-fonts libegl-mesa libgles2-mesa"
    ```
 
    Without the first two lines, Yocto builds the development version of Slint.
    `liberation-fonts` is an example: the image needs at least one font.
+   Slint loads EGL and OpenGL ES when it starts, so Yocto doesn't add them by itself.
+   `libegl-mesa` and `libgles2-mesa` are for GPUs with a Mesa driver. For others, use the packages of the GPU vendor's layer.
+   Without them, Slint draws without the GPU.
 
 4. Build your image with `bitbake`.
