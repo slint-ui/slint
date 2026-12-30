@@ -116,10 +116,6 @@ export function renderLlmsTxt(
         sections.set(folder, [...(sections.get(folder) ?? []), line]);
     }
     const { related } = options;
-    const relatedLines = related?.links.map(({ title, href }) => {
-        const url = options.site ? new URL(href, options.site).href : href;
-        return `- [${title}](${url})`;
-    });
     let body = `# ${options.title}\n\n> ${options.summary}\n`;
     for (const [folder, lines] of sections) {
         if (lines.length === 0) {
@@ -131,7 +127,13 @@ export function renderLlmsTxt(
                 : folder[0].toUpperCase() +
                   folder.slice(1).replaceAll("-", " ");
         body += `\n## ${heading}\n\n${lines.join("\n")}\n`;
-        if (folder === "" && related && relatedLines) {
+        if (folder === "" && related) {
+            const relatedLines = related.links.map(({ title, href }) => {
+                const url = options.site
+                    ? new URL(href, options.site).href
+                    : href;
+                return `- [${title}](${url})`;
+            });
             body += `\n## ${related.heading}\n\n${relatedLines.join("\n")}\n`;
         }
     }
@@ -336,13 +338,23 @@ function inlineMarkdownImports(
     const withoutImports = body.replace(
         MARKDOWN_IMPORT_RE,
         (_whole, name: string, importPath: string) => {
+            if (!importPath.startsWith("/") && entryFilePath === undefined) {
+                throw new Error(
+                    `${page}: cannot resolve the relative import "${importPath}" without the entry's filePath`,
+                );
+            }
             const file = importPath.startsWith("/")
                 ? join(projectRoot, importPath)
-                : join(projectRoot, dirname(entryFilePath ?? ""), importPath);
-            contents.set(
-                name,
-                readFileSync(file, "utf-8").replace(FRONTMATTER_RE, "").trim(),
-            );
+                : join(projectRoot, dirname(page), importPath);
+            let content: string;
+            try {
+                content = readFileSync(file, "utf-8");
+            } catch {
+                throw new Error(
+                    `${page}: cannot read "${importPath}" (resolved to ${file})`,
+                );
+            }
+            contents.set(name, content.replace(FRONTMATTER_RE, "").trim());
             return "";
         },
     );
