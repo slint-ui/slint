@@ -16,7 +16,7 @@ def test_window_menu_opens_the_debugger(
         wait_for_source(radial_scene, radial_scene.read_bytes())
         window = window_of(editor, "EditorUi")
         assert not windows_of(editor, "DebuggerUi")
-        element(window, "Window").single_click(LEFT)
+        element(window, "Window", id="MenuBarItemBase::label").single_click(LEFT)
         element(window, "Slint Debugger").single_click(LEFT)
 
         debugger = window_of(editor, "DebuggerUi")
