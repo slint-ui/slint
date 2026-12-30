@@ -10,8 +10,8 @@ cmake_minimum_required(VERSION 3.21)
 project(slint_prebuilt_test LANGUAGES CXX)
 
 include(FetchContent)
-string(REPLACE "\\" "/" SLINT_PREBUILT_BASE_URL "${SLINT_PREBUILT_BASE_URL}")
-FetchContent_Declare(Slint URL "${SLINT_PREBUILT_BASE_URL}/slint-cpp-prebuilt.tar.gz")
+string(REPLACE "\\" "/" package_dir "${SLINT_PREBUILT_BASE_URL}")
+FetchContent_Declare(Slint URL "${package_dir}/slint-cpp-prebuilt.tar.gz")
 FetchContent_MakeAvailable(Slint)
 
 add_executable(prebuilt_test main.cpp)
