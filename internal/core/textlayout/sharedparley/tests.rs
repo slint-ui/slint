@@ -808,14 +808,75 @@ fn inline_code_padding_is_an_object_outside_the_text() {
     let paragraph = &layout.paragraphs[0];
     assert_eq!(paragraph.range, 0.."a b c d".len());
     assert_eq!(paragraph.objects, [2, 6]);
-    assert_eq!(paragraph.code_ranges, [5..6, 12..13]);
+    assert_eq!(paragraph.code_ranges, [8..9, 18..19]);
     for offset in 0..=paragraph.range.len() {
         assert_eq!(paragraph.text_offset(paragraph.layout_offset(offset)), offset);
     }
-    // On or right after an object is the start of the code it pads.
+    // On or right after what the layout added before a code is the start of that code.
     assert_eq!(paragraph.text_offset(3), 2);
     assert_eq!(paragraph.text_offset(5), 2);
-    assert_eq!(paragraph.text_offset(6), 3);
+    assert_eq!(paragraph.text_offset(8), 2);
+    assert_eq!(paragraph.text_offset(9), 3);
+}
+
+/// For each inline code padding at `width`: its line, and whether it is the first or the last
+/// item of that line.
+fn paddings_at(markdown: &str, width: f32) -> Vec<(usize, bool, bool)> {
+    let layout = layout_markdown(
+        markdown,
+        LayoutOptions { max_width: Some(LogicalLength::new(width)), ..Default::default() },
+    );
+    let mut paddings = Vec::new();
+    for (index, line) in layout.paragraphs[0].layout.lines().enumerate() {
+        let items: Vec<_> = line
+            .items()
+            .filter(|item| match item {
+                parley::PositionedLayoutItem::GlyphRun(run) => run.glyphs().next().is_some(),
+                parley::PositionedLayoutItem::InlineBox(_) => true,
+            })
+            .collect();
+        for (at, item) in items.iter().enumerate() {
+            if let parley::PositionedLayoutItem::InlineBox(_) = item {
+                paddings.push((index, at == 0, at + 1 == items.len()));
+            }
+        }
+    }
+    paddings
+}
+
+#[test]
+fn inline_code_padding_stays_with_its_code() {
+    // Code that starts the paragraph and is wider than the line, code that doesn't fit after
+    // the padding, and code after a space: the padding never ends a line.
+    for markdown in
+        ["`one_long_piece_of_code` and text", "text `one_long_piece_of_code`", "a `b c d e f`"]
+    {
+        for width in (10..=400).step_by(3) {
+            for (line, _, last) in paddings_at(markdown, width as f32) {
+                assert!(!last, "{markdown:?} at {width}: a padding ends line {line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn inline_code_padding_breaks_where_the_text_does() {
+    // Glued to the character before it, code doesn't start a line, as without the padding. (Not
+    // where the line is too narrow for the word the code is part of: overflow-wrap breaks it up.)
+    for markdown in ["text text (`code`)", "text text word`code`"] {
+        for width in (100..=400).step_by(3) {
+            for (line, first, _) in paddings_at(markdown, width as f32) {
+                assert!(
+                    line == 0 || !first,
+                    "{markdown:?} at {width}: a padding starts line {line}"
+                );
+            }
+        }
+    }
+    // After a space, it can.
+    let starts_a_line =
+        |width| paddings_at("text text `code`", width).iter().any(|p| p.0 > 0 && p.1);
+    assert!((10..=400).step_by(3).any(|width| starts_a_line(width as f32)));
 }
 
 #[test]
