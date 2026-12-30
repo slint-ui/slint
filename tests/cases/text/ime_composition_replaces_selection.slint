@@ -83,6 +83,22 @@ assert_eq!(instance.get_text(), "ho");
 compose("한", "", Some(0..0));
 assert_eq!(instance.get_text(), "h한o");
 
+// Android sends the difference to the new text, with the resulting cursor. The selection was
+// replaced by a text that starts with it, so only the end is inserted.
+instance.set_text("hello".into());
+instance.invoke_select(0, 5);
+let mut key_event = KeyEvent::default();
+key_event.text = "s".into();
+instance.window().dispatch_event(WindowEvent::internal(InternalKeyEvent {
+    event_type: KeyEventType::CommitComposition,
+    key_event,
+    replacement_range: Some(0..0),
+    cursor_position: Some(6),
+    anchor_position: Some(6),
+    ..Default::default()
+}));
+assert_eq!(instance.get_text(), "hellos");
+
 // An empty composition, such as a cancelled one, keeps the selection.
 instance.set_text("hello".into());
 instance.invoke_select(1, 4);
