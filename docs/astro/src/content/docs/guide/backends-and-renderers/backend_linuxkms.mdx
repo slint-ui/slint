@@ -144,7 +144,6 @@ The Skia Vulkan and FemtoVG wgpu renderers show their frames through the Vulkan 
 Elsewhere they render into GBM buffers and show them with a DRM page flip.
 Set the `SLINT_KMS_WGPU_DMABUF` environment variable, to any value, to use GBM buffers even where the extension is available.
 
-See the [open issues](https://github.com/slint-ui/slint/labels/a%3Abackend-linuxkms) of this backend on GitHub.
 
 Enable the Rust `renderer-skia-software` feature together with a Linux KMS backend feature
 to compile Skia's CPU rendering path without a GPU renderer.
