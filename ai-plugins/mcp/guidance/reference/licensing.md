@@ -9,7 +9,10 @@ Use it under any of these licenses, at your choice:
   Show that you use Slint, with the `AboutSlint` widget in your app or the Slint badge on your website.
   It doesn't cover embedded systems.
 - [Commercial license](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Software-4.0.md): for closed-source apps on any platform, including embedded systems.
-  See the [pricing](https://slint.dev/pricing).
+  If you work for yourself, you can use Slint for free with the Individual plan.
+  It covers closed-source apps, including the ones you sell, and embedded systems up to a yearly device limit.
+  If you work for a company, choose a paid plan based on your company's size.
+  For device limits and prices, see the [pricing page](https://slint.dev/pricing).
 
 Under any of these licenses, the app's own source files can stay under a permissive license such as MIT or Apache-2.0.
 With the GPLv3, the app as distributed, combined with Slint, is under the GPL.
