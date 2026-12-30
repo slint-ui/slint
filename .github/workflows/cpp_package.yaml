@@ -18,6 +18,8 @@ env:
     SLINT_BINARY_FEATURES: "-DSLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT=ON -DSLINT_FEATURE_BACKEND_WINIT=ON -DSLINT_FEATURE_RENDERER_FEMTOVG=ON -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_RENDERER_SOFTWARE=ON -DSLINT_FEATURE_LIVE_PREVIEW=ON"
     # Additional features of the packages for development, which aren't for shipping
     SLINT_DEV_FEATURES: "-DSLINT_FEATURE_MCP=ON -DSLINT_FEATURE_SYSTEM_TESTING=ON"
+    # The features of the packages for development, as Cargo knows them, for the list of third-party licenses
+    SLINT_DEV_CARGO_FEATURES: "backend-linuxkms-libinput,renderer-skia,renderer-software,live-preview,mcp,system-testing"
     SLINT_MCU_FEATURES: "-DSLINT_FEATURE_FREESTANDING=ON -DSLINT_FEATURE_RENDERER_SOFTWARE=ON"
     # env variable used by espup https://github.com/esp-rs/espup?tab=readme-ov-file#github-api
     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -95,6 +97,10 @@ jobs:
               with:
                   name: cpp_bin-archive-${{ matrix.package_suffix }}
                   path: ${{ runner.workspace }}/cppbuild/archive/Slint-cpp-*.tar.gz
+            - name: Prepare licenses for development
+              shell: bash
+              run: ../../scripts/prepare_binary_package.sh "${{ runner.workspace }}/cppbuild" --features ${{ env.SLINT_DEV_CARGO_FEATURES }}
+              working-directory: api/cpp/
             - name: Build the package for development
               shell: bash
               working-directory: ${{ runner.workspace }}/cppbuild
@@ -223,6 +229,9 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.rust_target }}
                   path: build/Slint-cpp-*
+            - name: Prepare licenses for development
+              run: ../../scripts/prepare_binary_package.sh ../../build --features ${{ env.SLINT_DEV_CARGO_FEATURES }}
+              working-directory: api/cpp/
             - name: Build the package for development
               working-directory: build
               run: |
