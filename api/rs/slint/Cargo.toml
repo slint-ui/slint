@@ -41,7 +41,7 @@ default = [
 "compat-1-0" = ["compat-1-2", "renderer-software"]
 
 ## Enable use of the Rust standard library.
-std = ["i-slint-core/std", "i-slint-renderer-software?/std"]
+std = ["i-slint-core/std", "i-slint-backend-selector/std", "i-slint-renderer-software?/std"]
 
 ## Render `.svg` images, including the icons of the std-widgets,
 ## such as the check mark of a `CheckBox`.
