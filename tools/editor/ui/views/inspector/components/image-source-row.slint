@@ -1,0 +1,31 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Metrics } from "../../../style.slint";
+import { Properties, PropertyValue } from "../../../properties.slint";
+import { InspectorFieldLabel, InspectorImageSourceField } from "../../../components/inspector/index.slint";
+import { InspectorContext } from "../context.slint";
+import { InspectorBindingGuard } from "binding-guard.slint";
+
+export component InspectorImageSourceRow inherits VerticalLayout {
+    in property <string> accessible-name;
+    in property <string> property-name;
+    private property <PropertyValue> editor-value: Properties.editor-property-value-data(root.property-name);
+
+    spacing: Metrics.space-compact;
+
+    InspectorFieldLabel {
+        text: @tr("Source");
+    }
+
+    InspectorBindingGuard {
+        bound: root.editor-value.is-expression;
+        property-name: root.property-name;
+        accessible-name: root.accessible-name;
+        InspectorImageSourceField {
+            accessible-name: root.accessible-name;
+            value: Properties.image-source-file-name(root.editor-value.code);
+            browse => { InspectorContext.choose-image-source(root.property-name); }
+        }
+    }
+}

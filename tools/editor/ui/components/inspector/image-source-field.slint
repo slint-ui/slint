@@ -8,6 +8,7 @@ import { InspectorIconButton } from "icon-button.slint";
 
 export component InspectorImageSourceField inherits Rectangle {
     in property <FieldStyle> style: Style.inspector-field;
+    in property <string> accessible-name;
     in property <string> value;
     callback browse;
 
@@ -27,7 +28,7 @@ export component InspectorImageSourceField inherits Rectangle {
             style: root.style;
             horizontal-stretch: 1;
             accessible-role: AccessibleRole.text;
-            accessible-label: @tr("Image source");
+            accessible-label: root.accessible-name;
             accessible-value: root.value;
 
             HorizontalLayout {
