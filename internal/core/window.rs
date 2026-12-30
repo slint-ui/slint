@@ -948,12 +948,13 @@ pub struct WindowInner {
     focus_changing: Cell<bool>,
     /// True while the focus item is a text input that enabled the input method.
     pub(crate) input_method_enabled: Cell<bool>,
-    /// Returns the rectangle of the text cursor, while the focus item is a text input.
+    /// Returns the rectangle of the text cursor if the item is a text input.
+    /// Set once a text input had the focus.
     ///
     /// Other items call this instead of downcasting the focus item to `TextInput`,
     /// which would link the text editing code into every microcontroller application.
     pub(crate) focused_cursor_rect:
-        Cell<Option<fn(&ItemRc, &Rc<dyn WindowAdapter>) -> LogicalRect>>,
+        Cell<Option<fn(&ItemRc, &Rc<dyn WindowAdapter>) -> Option<LogicalRect>>>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
     pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
@@ -1125,6 +1126,7 @@ impl WindowInner {
         self.focus_item_visibility_tracker.clear();
         self.focus_item_position_tracker.clear();
         self.focus_item.replace(Default::default());
+        self.input_method_enabled.set(false);
         self.mouse_input_state.replace(Default::default());
         self.buttons_blocked_by_menu.set(0);
         self.touch_state.replace(Default::default());

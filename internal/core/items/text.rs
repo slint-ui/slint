@@ -1213,7 +1213,6 @@ impl Item for TextInput {
         if self.has_focus() {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
             window_inner.set_text_input_focused(false);
-            window_inner.focused_cursor_rect.set(None);
         }
     }
 
@@ -1669,7 +1668,6 @@ impl Item for TextInput {
                 window_inner.focused_cursor_rect.set(Some(|item, window_adapter| {
                     item.downcast::<TextInput>()
                         .map(|text_input| text_input.as_pin_ref().cursor_rect(window_adapter, item))
-                        .unwrap_or_default()
                 }));
                 // Keep the IME cursor rectangle in sync when the TextInput moves, e.g. in a Flickable
                 window_inner.track_focus_item_position(self_rc, |item, window_adapter| {
@@ -1698,9 +1696,7 @@ impl Item for TextInput {
                         .anchor_position_byte_offset
                         .set(self.as_ref().cursor_position_byte_offset());
                 }
-                let window_inner = WindowInner::from_pub(window_adapter.window());
-                window_inner.set_text_input_focused(false);
-                window_inner.focused_cursor_rect.set(None);
+                WindowInner::from_pub(window_adapter.window()).set_text_input_focused(false);
                 self.commit_preedit(window_adapter, self_rc);
             }
         }

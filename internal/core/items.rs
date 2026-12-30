@@ -1693,8 +1693,8 @@ impl Item for ContextMenu {
             let focus_item = window_inner.focus_item.borrow().upgrade();
             if let Some(item) = focus_item
                 && let Some(cursor_rect) = window_inner.focused_cursor_rect.get()
+                && let Some(caret) = cursor_rect(&item, window_adapter)
             {
-                let caret = cursor_rect(&item, window_adapter);
                 let below_caret =
                     item.geometry().origin + euclid::vec2(caret.min_x(), caret.max_y());
                 let bottom_right = self_rc.geometry().size.to_vector().to_point();
