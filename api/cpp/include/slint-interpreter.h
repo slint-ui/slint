@@ -705,9 +705,10 @@ public:
     ///
     /// Note: Since the ComponentInstance holds the handler, the handler itself should not
     /// capture a strong reference to the instance.
-    template<std::invocable<std::span<const Value>> F>
-        requires(std::is_convertible_v<std::invoke_result_t<F, std::span<const Value>>, Value>)
-    auto set_callback(std::string_view name, F callback) const -> bool
+    template<std::invocable<std::span<const Value>> Functor>
+        requires(
+                std::is_convertible_v<std::invoke_result_t<Functor, std::span<const Value>>, Value>)
+    auto set_callback(std::string_view name, Functor callback) const -> bool
     {
         using namespace cbindgen_private;
         auto actual_cb =
@@ -715,14 +716,15 @@ public:
                    cbindgen_private::Slice<cbindgen_private::Box<cbindgen_private::Value>> arg) {
                     std::span<const Value> args_view { reinterpret_cast<const Value *>(arg.ptr),
                                                        arg.len };
-                    Value r = (*reinterpret_cast<F *>(data))(args_view);
+                    Value r = (*reinterpret_cast<Functor *>(data))(args_view);
                     auto inner = r.inner;
                     r.inner = cbindgen_private::slint_interpreter_value_new();
                     return inner;
                 };
         return cbindgen_private::slint_interpreter_component_instance_set_callback(
                 inner(), slint::private_api::string_to_slice(name), actual_cb,
-                new F(std::move(callback)), [](void *data) { delete reinterpret_cast<F *>(data); });
+                new Functor(std::move(callback)),
+                [](void *data) { delete reinterpret_cast<Functor *>(data); });
     }
 
     /// Set the value for a property within an exported global singleton.
@@ -781,8 +783,8 @@ public:
     ///
     /// **Note:** Only globals that are exported or re-exported from the main .slint file will
     /// be accessible
-    template<std::invocable<std::span<const Value>> F>
-    bool set_global_callback(std::string_view global, std::string_view name, F callback) const
+    template<std::invocable<std::span<const Value>> Functor>
+    bool set_global_callback(std::string_view global, std::string_view name, Functor callback) const
     {
         using namespace cbindgen_private;
         auto actual_cb =
@@ -790,15 +792,16 @@ public:
                    cbindgen_private::Slice<cbindgen_private::Box<cbindgen_private::Value>> arg) {
                     std::span<const Value> args_view { reinterpret_cast<const Value *>(arg.ptr),
                                                        arg.len };
-                    Value r = (*reinterpret_cast<F *>(data))(args_view);
+                    Value r = (*reinterpret_cast<Functor *>(data))(args_view);
                     auto inner = r.inner;
                     r.inner = cbindgen_private::slint_interpreter_value_new();
                     return inner;
                 };
         return cbindgen_private::slint_interpreter_component_instance_set_global_callback(
                 inner(), slint::private_api::string_to_slice(global),
-                slint::private_api::string_to_slice(name), actual_cb, new F(std::move(callback)),
-                [](void *data) { delete reinterpret_cast<F *>(data); });
+                slint::private_api::string_to_slice(name), actual_cb,
+                new Functor(std::move(callback)),
+                [](void *data) { delete reinterpret_cast<Functor *>(data); });
     }
 
     /// Invoke the specified callback or function declared in an exported global singleton
@@ -1044,10 +1047,10 @@ public:
     /// contents as a `std::optional<std::string>`, throw an `std::exception`, or return
     /// `std::nullopt` to use default resolution behaviour.
     /// `[](const std::filesystem::path& path) -> std::optional<std::string>`
-    template<std::invocable<const std::filesystem::path &> F>
-        requires(std::is_convertible_v<std::invoke_result_t<F, const std::filesystem::path &>,
+    template<std::invocable<const std::filesystem::path &> Functor>
+        requires(std::is_convertible_v<std::invoke_result_t<Functor, const std::filesystem::path &>,
                                        std::optional<std::string>>)
-    void set_file_loader(F callback)
+    void set_file_loader(Functor callback)
     {
         using namespace cbindgen_private;
         cbindgen_private::slint_interpreter_component_compiler_set_file_loader(
@@ -1057,7 +1060,7 @@ public:
                     std::filesystem::path path;
                     path.assign(std::basic_string_view(path_units.ptr, path_units.len));
                     try {
-                        auto result = (*static_cast<F *>(data))(path);
+                        auto result = (*static_cast<Functor *>(data))(path);
                         if (result.has_value()) {
                             *out = result.value();
                             return FileLoaderResult::Found;
@@ -1068,7 +1071,8 @@ public:
                         return FileLoaderResult::Error;
                     }
                 },
-                new F(std::move(callback)), [](void *data) { delete static_cast<F *>(data); });
+                new Functor(std::move(callback)),
+                [](void *data) { delete static_cast<Functor *>(data); });
     }
 
     /// Returns the include paths the component compiler is currently configured with.

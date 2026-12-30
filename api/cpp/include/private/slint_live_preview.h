@@ -229,10 +229,11 @@ public:
         return val;
     }
 
-    template<std::invocable<std::span<const interpreter::Value>> F>
-        requires(std::is_convertible_v<std::invoke_result_t<F, std::span<const interpreter::Value>>,
-                                       interpreter::Value>)
-    void set_callback(std::string_view name, F &&callback) const
+    template<std::invocable<std::span<const interpreter::Value>> Functor>
+        requires(std::is_convertible_v<
+                 std::invoke_result_t<Functor, std::span<const interpreter::Value>>,
+                 interpreter::Value>)
+    void set_callback(std::string_view name, Functor &&callback) const
     {
         assert_main_thread();
         auto actual_cb =
@@ -241,14 +242,15 @@ public:
                     std::span<const interpreter::Value> args_view {
                         reinterpret_cast<const interpreter::Value *>(arg.ptr), arg.len
                     };
-                    interpreter::Value r = (*reinterpret_cast<F *>(data))(args_view);
+                    interpreter::Value r = (*reinterpret_cast<Functor *>(data))(args_view);
                     auto inner = r.inner;
                     r.inner = cbindgen_private::slint_interpreter_value_new();
                     return inner;
                 };
         return cbindgen_private::slint_live_preview_set_callback(
                 inner, slint::private_api::string_to_slice(name), actual_cb,
-                new F(std::move(callback)), [](void *data) { delete reinterpret_cast<F *>(data); });
+                new Functor(std::move(callback)),
+                [](void *data) { delete reinterpret_cast<Functor *>(data); });
     }
 
     slint::Window &window() const

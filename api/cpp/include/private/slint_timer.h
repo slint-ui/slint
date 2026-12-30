@@ -55,12 +55,13 @@ struct Timer
     ///
     /// This is a convenience function and equivalent to calling
     /// `start(slint::TimerMode::Repeated, interval, callback);` on a default constructed Timer.
-    template<std::invocable F>
-    Timer(std::chrono::milliseconds interval, F callback)
+    template<std::invocable Functor>
+    Timer(std::chrono::milliseconds interval, Functor callback)
         : id(cbindgen_private::slint_timer_start(
                   0, TimerMode::Repeated, interval.count(),
-                  [](void *data) { (*reinterpret_cast<F *>(data))(); }, new F(std::move(callback)),
-                  [](void *data) { delete reinterpret_cast<F *>(data); }))
+                  [](void *data) { (*reinterpret_cast<Functor *>(data))(); },
+                  new Functor(std::move(callback)),
+                  [](void *data) { delete reinterpret_cast<Functor *>(data); }))
     {
         private_api::assert_main_thread();
     }
@@ -75,13 +76,15 @@ struct Timer
     /// Starts the timer with the given \a mode and \a interval, in order for the \a callback to
     /// called when the timer fires. If the timer has been started previously and not fired yet,
     /// then it will be restarted.
-    template<std::invocable F>
-    void start(TimerMode mode, std::chrono::milliseconds interval, F callback)
+    template<std::invocable Functor>
+    void start(TimerMode mode, std::chrono::milliseconds interval, Functor callback)
     {
         private_api::assert_main_thread();
         id = cbindgen_private::slint_timer_start(
-                id, mode, interval.count(), [](void *data) { (*reinterpret_cast<F *>(data))(); },
-                new F(std::move(callback)), [](void *data) { delete reinterpret_cast<F *>(data); });
+                id, mode, interval.count(),
+                [](void *data) { (*reinterpret_cast<Functor *>(data))(); },
+                new Functor(std::move(callback)),
+                [](void *data) { delete reinterpret_cast<Functor *>(data); });
     }
     /// Stops the previously started timer. Does nothing if the timer has never been started. A
     /// stopped timer cannot be restarted with restart(). Use start() instead.
@@ -115,13 +118,14 @@ struct Timer
     }
 
     /// Call the callback after the given duration.
-    template<std::invocable F>
-    static void single_shot(std::chrono::milliseconds duration, F callback)
+    template<std::invocable Functor>
+    static void single_shot(std::chrono::milliseconds duration, Functor callback)
     {
         private_api::assert_main_thread();
         cbindgen_private::slint_timer_singleshot(
-                duration.count(), [](void *data) { (*reinterpret_cast<F *>(data))(); },
-                new F(std::move(callback)), [](void *data) { delete reinterpret_cast<F *>(data); });
+                duration.count(), [](void *data) { (*reinterpret_cast<Functor *>(data))(); },
+                new Functor(std::move(callback)),
+                [](void *data) { delete reinterpret_cast<Functor *>(data); });
     }
 
 private:
