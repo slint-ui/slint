@@ -741,7 +741,7 @@
     resizePreview();
   }
 
-  // Hosts deliver publish_preview's result differently:
+  // Hosts deliver live_preview's result differently:
   // - On first open, Claude and Codex both pass `structuredContent`.
   // - Claude restores a saved card with only `content` and `isError`, so the JSON comes from the text.
   // - Codex cards published before `structuredContent` existed carry the inputs only in `_meta`.
@@ -756,7 +756,7 @@
   }
 
   function publish(args) {
-    return request("tools/call", { name: "publish_preview_capture", arguments: args });
+    return request("tools/call", { name: "live_preview_capture", arguments: args });
   }
 
   const MAX_CAPTURE_SIZE = 1500;
@@ -876,7 +876,7 @@
             const checked = await request("tools/call", { name: "check_slint", arguments: { ...recipe, prepare_preview: true } });
             const id = checked?.structuredContent?.previewId;
             if (!id || checked.isError) throw new Error(checked?.content?.[0]?.text ?? "The preview check failed");
-            const published = await request("tools/call", { name: "publish_preview", arguments: { previewId: id } });
+            const published = await request("tools/call", { name: "live_preview", arguments: { previewId: id } });
             const inputs = publishedPreview(published).preview;
             if (published.isError || !inputs) throw new Error(published?.content?.[0]?.text ?? "No checked preview inputs returned");
             await startPreview(id, inputs, published._meta?.["slint/files"]);

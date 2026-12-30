@@ -76,11 +76,11 @@ Use the returned PNG for the initial visual review and any screenshot shared in 
 
 ### Live Preview
 
-Use this workflow when the plugin exposes `publish_preview`.
+Use this workflow when the plugin exposes `live_preview`.
 Use `prepare_preview: true` when you want a live card after inspecting the check.
 Only successful compilation and rendering produce a `previewId`; warnings do not block preparation.
 
-Call `publish_preview` with only that ID.
+Call `live_preview` with only that ID.
 The server keeps the 16 latest preparations, and publishing one consumes it.
 A missing or used preparation needs another check.
 The card uses the original source or file path, including when restored.

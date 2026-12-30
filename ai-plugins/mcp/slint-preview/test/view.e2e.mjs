@@ -191,7 +191,7 @@ after(async () => {
 async function preview(args, { openingDelayMs = 0, restored = false } = {}) {
     const checked = await callTool("check_slint", { ...args, prepare_preview: true });
     if (!checked.structuredContent?.ok) return checked;
-    const result = await callTool("publish_preview", { previewId: checked.structuredContent.previewId });
+    const result = await callTool("live_preview", { previewId: checked.structuredContent.previewId });
     assert.deepEqual(result.structuredContent.preview, args);
     // Claude restores a saved card without `_meta`.
     if (restored) delete result._meta;
