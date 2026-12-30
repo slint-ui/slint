@@ -120,7 +120,7 @@ fn main() {
 int main()
 {
     auto app = Example::create();
-    auto api = app->global<Api>();
+    const auto &api = app->global<Api>();
     // For simple plain text and image transfers, a simple conversion is supplied
     // which handles the common case.
     api.on_string_to_transfer(
@@ -241,7 +241,7 @@ api.on_open_files(|data| {
 <TabItem label="C++" icon="seti:cpp">
 
 ```cpp
-auto api = app->global<Api>();
+const auto &api = app->global<Api>();
 api.on_has_files([](const slint::DataTransfer &data) { return data.has_file_paths(); });
 api.on_open_files([](const slint::DataTransfer &data) {
     if (auto paths = data.file_paths()) {
