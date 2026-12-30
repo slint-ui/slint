@@ -21,7 +21,7 @@ import SlintRef from "../../components/SlintRef.astro";
 
 To install Slint, either download the [binary packages](#install-binary-packages) or [build from sources](#build-from-sources).
 
-*Note*: Binary packages are available for only Linux and Windows on x86-64 architecture. The recommended and most flexible way to use the C++ API is to build Slint from sources.
+*Note*: Binary packages are available for Linux on x86-64, arm64, and armhf, and for Windows on x86-64 and arm64. The recommended and most flexible way to use the C++ API is to build Slint from sources.
 
 ### Install Binary Packages
 
@@ -35,8 +35,15 @@ Steps:
 
 3. From "Assets" ("XXX" refers to the version of the latest release),
 
-   * for Linux x86-64 architecture - download `slint-cpp-XXX-Linux-x86_64.tar.gz`
-   * for Windows x86-64 architecture - download `slint-cpp-XXX-win64-MSVC.exe`
+   * for Linux on x86-64 - download `Slint-cpp-XXX-Linux-x86_64.tar.gz`
+   * for Linux on arm64 - download `Slint-cpp-XXX-Linux-arm64.tar.gz`
+   * for Linux on armhf (32-bit Arm) - download `Slint-cpp-XXX-Linux-armhf.tar.gz`
+   * for Windows on x86-64 - download `Slint-cpp-XXX-win64-MSVC-AMD64.exe`
+   * for Windows on arm64 - download `Slint-cpp-XXX-win64-MSVC-ARM64.exe`
+
+   The Linux packages can also draw straight to the screen, without a desktop.
+
+   For microcontrollers, see the [microcontroller guides](../mcu/intro/).
 
 4. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
 
@@ -158,6 +165,12 @@ building with CMake. You need to make sure your CMake setup is ready for
 cross-compilation, as documented in the [upstream CMake documentation](https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html#cross-compiling).
 
 If you are building against a Yocto SDK, it is sufficient to source the SDK's environment setup file.
+
+For Linux on arm64 and armhf, you can use a [binary package](#install-binary-packages) instead of building Slint from source.
+You then don't need Rust.
+CMake downloads the Slint compiler for your build machine when it configures your project.
+
+To build Slint from source, follow the steps below.
 
 Since Slint is implemented using the Rust programming language, you need to
 determine which Rust target matches the target architecture that you're
