@@ -3,7 +3,17 @@
 
 ## C++ SDK
 
-For C++ developers, this release contains the following pre-packed builds of Slint:
+For C++ developers, this release contains the following pre-packed builds of Slint.
+
+To let CMake download and select the matching one, on macOS too, add this to your `CMakeLists.txt`:
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(Slint URL https://github.com/slint-ui/slint/releases/download/{download_version}/slint-cpp-prebuilt.tar.gz)
+FetchContent_MakeAvailable(Slint)
+```
+
+Or download a single package:
 
 | Desktop Operating System | Compiler | Architecture | Download |
 |--------------------------|----------|--------------|----------|

@@ -82,6 +82,17 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.package_suffix }}
                   path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
+            # The installer can't go into the combined package, so make an archive too
+            - name: cpack archive (windows)
+              if: runner.os == 'Windows'
+              working-directory: ${{ runner.workspace }}/cppbuild
+              run: cpack -C Release -G TGZ -B archive
+            - name: "Upload C++ archive (windows)"
+              if: runner.os == 'Windows'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: cpp_archive-${{ matrix.package_suffix }}
+                  path: ${{ runner.workspace }}/cppbuild/archive/Slint-cpp-*.tar.gz
 
     cmake_package_mcu_arm:
         env:
@@ -198,6 +209,30 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.rust_target }}
                   path: build/Slint-cpp-*
+
+    # All desktop and embedded Linux packages in one archive, for CMake's FetchContent
+    cmake_package_prebuilt:
+        needs: [cmake_package_desktop, cmake_package_arm_linux]
+        runs-on: ubuntu-22.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: cpp_bin-*
+                  path: packages
+                  merge-multiple: true
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: cpp_archive-*
+                  path: packages
+                  merge-multiple: true
+            - name: Combine the packages
+              run: ./scripts/package_cpp_prebuilt.sh slint-cpp-prebuilt.tar.gz packages/Slint-cpp-*.tar.gz
+            - name: "Upload the combined C++ package"
+              uses: actions/upload-artifact@v7
+              with:
+                  name: cpp_bin-prebuilt
+                  path: slint-cpp-prebuilt.tar.gz
 
     cmake_slint_compiler:
         env:

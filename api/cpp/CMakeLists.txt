@@ -165,7 +165,8 @@ if (SLINT_BUILD_RUNTIME)
         corrosion_add_target_local_rustflags(slint_cpp -Clink-arg=-Wl,-install_name,@rpath/libslint_cpp.dylib,-current_version,${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR},-compatibility_version,${PROJECT_VERSION_MAJOR}.0)
         # Set this one to false again explicitly because Corrosion will starting setting this property to true by default.
         set_target_properties(slint_cpp-shared PROPERTIES IMPORTED_NO_SONAME 0)
-        set_target_properties(slint_cpp-shared PROPERTIES IMPORTED_SONAME libslint_cpp.dylib)
+        # With @rpath, CMake adds the library's directory to the rpath of the programs that link to it.
+        set_target_properties(slint_cpp-shared PROPERTIES IMPORTED_SONAME @rpath/libslint_cpp.dylib)
     endif()
 
     # Corrosion only detects the native libraries of an empty crate,

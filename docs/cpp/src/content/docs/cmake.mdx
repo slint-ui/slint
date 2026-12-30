@@ -27,6 +27,25 @@ To install Slint, either download the [binary packages](#install-binary-packages
 
 The Slint binary packages work without any Rust development environment.
 
+The easiest way is to let CMake download them.
+Add the following to your `CMakeLists.txt`, where "XXX" is the version of the [latest release](https://github.com/slint-ui/slint/releases):
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(Slint URL https://github.com/slint-ui/slint/releases/download/vXXX/slint-cpp-prebuilt.tar.gz)
+FetchContent_MakeAvailable(Slint)
+```
+
+CMake selects the package that matches the platform you build for:
+
+* Linux on x86-64, arm64, and armhf
+* macOS on Apple silicon
+* Windows on x86-64 and arm64, with MSVC
+
+This also works when cross-compiling, for example with a Yocto SDK.
+
+Alternatively, download and install a single package yourself.
+
 Steps:
 
 1. Open [https://github.com/slint-ui/slint/releases](https://github.com/slint-ui/slint/releases)
