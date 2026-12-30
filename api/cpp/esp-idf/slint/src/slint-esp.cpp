@@ -572,7 +572,9 @@ void EspPlatform<PixelType>::run_event_loop()
 
         TickType_t ticks_to_wait = max_ticks_to_wait;
         if (auto wait_time = slint::platform::duration_until_next_timer_update()) {
-            ticks_to_wait = std::min(ticks_to_wait, pdMS_TO_TICKS(wait_time->count()));
+            // pdMS_TO_TICKS rounds down, so it wouldn't wait in the last tick before the timer.
+            uint64_t ticks = (uint64_t(wait_time->count()) * configTICK_RATE_HZ + 999) / 1000;
+            ticks_to_wait = TickType_t(std::min<uint64_t>(ticks_to_wait, ticks));
         }
 
         ulTaskNotifyTake(/*reset to zero*/ pdTRUE, ticks_to_wait);
