@@ -2268,6 +2268,36 @@ def test_styled_text_alignment_writes_exact_source(
         )
 
 
+def test_styled_text_selectable_writes_exact_source(
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    fixture_project: Path,
+) -> None:
+    source_file = fixture_project / INSPECTOR_SOURCE
+    baseline = source_file.read_bytes()
+    enabled = replace_once(
+        baseline,
+        b'        text: @markdown("**Styled** text");\n',
+        b'        selectable: true;\n        text: @markdown("**Styled** text");\n',
+    )
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source_file) as editor:
+        wait_for_source(source_file, baseline)
+        window = first_window(editor)
+        select_element(window, "StyledText")
+        switch = inspector_field(
+            window, "Selectable", slint_testing.AccessibleRole.Switch
+        )
+        expect(switch).to_be_checked(False)
+        switch.invoke_accessible_default_action()
+        snapshot.wait_for_applied(enabled, relative_path=INSPECTOR_SOURCE)
+        expect(switch).to_be_checked(True)
+        press_shortcut(window, keys.Control, "z")
+        snapshot.wait_for_applied(baseline, relative_path=INSPECTOR_SOURCE)
+        expect(switch).to_be_checked(False)
+
+
 def test_styled_text_content_writes_exact_source(
     editor_binary: Path,
     editor_environment: dict[str, str],
