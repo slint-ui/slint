@@ -7,6 +7,7 @@
 // cSpell:ignore constexpr decltype intptr itertools nullptr prepended struc subcomponent uintptr vals compl consteval constinit glyphset glyphsets reflexpr
 
 use super::accessor_names::{self, AccessorKind};
+use super::runtime_features::{RuntimeFeature, required_runtime_features};
 use crate::fileaccess;
 use std::collections::HashSet;
 use std::fmt::{Formatter, Write};
@@ -869,6 +870,7 @@ pub fn generate(
     let llr = llr::lower_to_item_tree::lower_to_item_tree(doc, compiler_config);
 
     let mut file = generate_types(&doc.used_types.borrow().structs_and_enums, &config, &llr);
+    file.after_includes.push_str(&generate_feature_checks(&llr));
 
     for (resource_id, er) in llr.embedded_file_resources.iter_enumerated() {
         embed_resource(er, resource_id, &mut file.resources);
@@ -1097,6 +1099,37 @@ pub fn generate(
     }
 
     Ok(file)
+}
+
+/// Generate the checks that the Slint library has the features that `unit` needs.
+fn generate_feature_checks(unit: &llr::CompilationUnit) -> String {
+    let mut checks = String::new();
+    for (feature, usage) in required_runtime_features(unit) {
+        let (missing, problem) = match feature {
+            RuntimeFeature::Images => (
+                "defined(SLINT_FEATURE_FREESTANDING)",
+                "this freestanding build of Slint can't decode images. Set the SLINT_EMBED_RESOURCES target property to embed-for-software-renderer",
+            ),
+            // SLINT_FEATURE_FREESTANDING disables all image formats together.
+            RuntimeFeature::Svg | RuntimeFeature::ImageFormats => continue,
+            RuntimeFeature::Path => (
+                "defined(SLINT_FEATURE_FREESTANDING) && !defined(SLINT_FEATURE_SOFTWARE_RENDERER_PATH)",
+                "path rendering is not enabled in this build of Slint. Enable the SLINT_FEATURE_SOFTWARE_RENDERER_PATH feature of Slint",
+            ),
+            RuntimeFeature::NativeStyle => (
+                "!defined(SLINT_FEATURE_BACKEND_QT)",
+                "the Qt backend is not enabled in this build of Slint. Enable the SLINT_FEATURE_BACKEND_QT feature of Slint, or select another style",
+            ),
+            RuntimeFeature::SystemTray => (
+                "!defined(SLINT_FEATURE_SYSTEM_TRAY)",
+                "system tray support is not enabled in this build of Slint. Enable the SLINT_FEATURE_SYSTEM_TRAY feature of Slint",
+            ),
+        };
+        let message = format!("The Slint code uses {usage}, but {problem}");
+        write!(checks, "\n#if {missing}\n#    error \"{}\"\n#endif\n", escape_string(&message))
+            .unwrap();
+    }
+    checks
 }
 
 pub fn generate_types(used_types: &[Type], config: &Config, unit: &llr::CompilationUnit) -> File {

@@ -323,7 +323,7 @@ fn slint_cpp() -> &'static SlintCpp {
 }
 
 fn build_slint_cpp() -> Result<SlintCpp, String> {
-    let mut features = vec!["testing", "std", "experimental"];
+    let mut features = vec!["testing", "std", "experimental", "system-tray"];
     if cfg!(feature = "backend-qt") {
         features.push("backend-qt");
     }

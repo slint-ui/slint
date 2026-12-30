@@ -1421,10 +1421,12 @@ declare_features! {
     renderer_skia_software
     renderer_skia_vulkan
     renderer_software
+    software_renderer_path
     gettext
     image_pixel_format_rgb565
     image_pixel_format_gray8
     accessibility
+    system_tray
     system_testing
     mcp
     freestanding

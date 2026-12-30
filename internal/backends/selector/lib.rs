@@ -17,6 +17,11 @@ extern crate alloc;
 
 use alloc::boxed::Box;
 pub use i_slint_core::SlintContext;
+/// Invoked with an error message by generated code that needs the Qt widgets.
+#[cfg(not(no_qt))]
+pub use i_slint_core::feature_available as required_native_style;
+#[cfg(no_qt)]
+pub use i_slint_core::feature_missing as required_native_style;
 use i_slint_core::platform::Platform;
 use i_slint_core::platform::PlatformError;
 
