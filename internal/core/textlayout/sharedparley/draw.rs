@@ -952,11 +952,12 @@ impl Layout {
     }
 }
 
-/// The capsule under a piece of inline code on one line, in the paragraph's coordinates.
+/// The capsule under a piece of inline code on one line.
 #[derive(Clone, Copy)]
 struct Capsule {
     /// The code's index in the paragraph's code ranges.
     code: usize,
+    // The edges, in physical pixels from the paragraph's origin, as parley lays it out.
     left: f32,
     right: f32,
     top: f32,
