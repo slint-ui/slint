@@ -62,26 +62,20 @@ fn soft_wrap_opportunities(
     offsets: &[usize],
     word_break: parley::style::WordBreak,
 ) -> Vec<bool> {
-    std::thread_local! {
-        static ANALYSIS: RefCell<(parley_engine::Analyzer, parley_engine::Analysis)> =
-            Default::default();
-    }
-    ANALYSIS.with_borrow_mut(|(analyzer, analysis)| {
-        let line_break =
-            [(0..text.len(), parley_engine::LineBreakConfig { word_break, ..Default::default() })];
-        let options =
-            parley_engine::AnalysisOptions { line_break: &line_break, ..Default::default() };
-        analyzer.analyze(text, &options, analysis, &Default::default());
-        let mut chars = text.char_indices().map(|(offset, _)| offset).zip(analysis.char_info());
-        offsets
-            .iter()
-            .map(|&offset| {
-                chars
-                    .find(|&(at, _)| at >= offset)
-                    .is_some_and(|(at, info)| at == offset && info.is_soft_wrap_opportunity())
-            })
-            .collect()
-    })
+    let line_break =
+        [(0..text.len(), parley_engine::LineBreakConfig { word_break, ..Default::default() })];
+    let options = parley_engine::AnalysisOptions { line_break: &line_break, ..Default::default() };
+    let mut analysis = parley_engine::Analysis::new();
+    parley_engine::Analyzer::new().analyze(text, &options, &mut analysis, &Default::default());
+    let mut chars = text.char_indices().map(|(offset, _)| offset).zip(analysis.char_info());
+    offsets
+        .iter()
+        .map(|&offset| {
+            chars
+                .find(|&(at, _)| at >= offset)
+                .is_some_and(|(at, info)| at == offset && info.is_soft_wrap_opportunity())
+        })
+        .collect()
 }
 
 std::thread_local! {
