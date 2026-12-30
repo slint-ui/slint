@@ -80,12 +80,13 @@ function encodePng(frame) {
     ]).toString("base64");
 }
 
-export async function checkSlint(previewInput) {
+export async function checkSlint(previewInput, encodings = new Map()) {
     const colorScheme = previewInput.colorScheme ?? systemColorScheme();
     const checkerInstance = loadChecker();
     const { interpreter, runtime } = checkerInstance;
     const readSource = async (value) => {
         const path = localPath(value);
+        encodings.set(path, "utf8");
         try {
             return readFileSync(path, "utf8");
         } catch (error) {
@@ -97,7 +98,9 @@ export async function checkSlint(previewInput) {
     const readResource = async (value) => {
         if (!previewInput.path)
             throw new Error("Use path to load local images or fonts");
-        return readFile(localPath(value));
+        const path = localPath(value);
+        encodings.set(path, "base64");
+        return readFile(path);
     };
     const result = {
         ok: false,
@@ -112,6 +115,7 @@ export async function checkSlint(previewInput) {
     let component;
     let frame;
     let trapped = false;
+    if (previewInput.path) encodings.set(localPath(previewInput.path), "utf8");
     try {
         const source = previewInput.path
             ? readFileSync(previewInput.path, "utf8")

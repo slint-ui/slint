@@ -619,9 +619,14 @@
     },
   });
 
+  let previewFiles = {};
+  async function readFile(name, path) {
+    return previewFiles[path.replaceAll("\\", "/")] ?? request("tools/call", { name, arguments: { path } });
+  }
+
   let imageFailure = null;
   async function readBinaryFile(path) {
-    const result = await request("tools/call", { name: "read_binary_file", arguments: { path } });
+    const result = await readFile("read_binary_file", path);
     const block = result?.content?.[0];
     if (result?.isError || block?.type !== "resource") throw new Error(block?.text ?? "no file data");
     const bytes = Uint8Array.from(atob(block.resource.blob), (character) => character.charCodeAt(0));
@@ -640,7 +645,7 @@
   }
 
   async function readSlintFile(path) {
-    const result = await request("tools/call", { name: "read_slint_file", arguments: { path } });
+    const result = await readFile("read_slint_file", path);
     const text = result?.content?.[0]?.text ?? "";
     if (result?.isError) throw new Error(text);
     return text;
@@ -648,6 +653,10 @@
 
   let instance = null;
   async function render({ source, path, projectRoot, style }, previewId) {
+    // Hosts may relay one request at a time, so the files come first.
+    const filesRequest = path &&
+      request("tools/call", { name: "read_preview_files", arguments: { previewId, path, projectRoot, style } }).catch(() => {});
+    publish({ previewId, stage: "started" }).catch(() => {});
     setAnnotationMode(false);
     toolbar.hidden = true;
     renderedInput = null;
@@ -664,7 +673,7 @@
     const projectRootUrl = projectRoot ? toFileUrl(projectRoot) : null;
     if (path) {
       showStatus(`Reading ${path}…`);
-      publish({ previewId, stage: "reading" }).catch(() => {});
+      previewFiles = (await filesRequest)?.structuredContent?.files ?? {};
       source = await readSlintFile(path);
       url = toFileUrl(path);
       // The interpreter reports only a string rejection as the import error,
@@ -687,7 +696,6 @@
     };
 
     showStatus("Loading the Slint interpreter…");
-    publish({ previewId, stage: "loading" }).catch(() => {});
     let slint;
     try {
       slint = await untilPanic(current, current.slint);
@@ -698,7 +706,6 @@
       return;
     }
     showStatus("Compiling…");
-    publish({ previewId, stage: "compiling" }).catch(() => {});
     const { component, diagnostics } = await untilPanic(
       current,
       style
@@ -844,7 +851,6 @@
           activePreviewId = id;
           crashEl.hidden = true;
           try {
-            await publish({ previewId: id, stage: "started" });
             await render(inputs, id);
           } catch (error) {
             if (error instanceof Panic) return;

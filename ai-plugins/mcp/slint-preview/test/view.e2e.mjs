@@ -90,6 +90,8 @@ let httpServer;
 let browser;
 let page;
 let projects;
+let viewCalls = [];
+let refusedTool = null;
 
 function writeFiles(files) {
     for (const [path, contents] of Object.entries(files)) {
@@ -164,6 +166,8 @@ before(async () => {
     });
     page = await browser.newPage();
     await page.exposeFunction("callServer", async (params) => {
+        viewCalls.push(params.name);
+        if (params.name === refusedTool) return { error: { code: -32000, message: "Refused" } };
         const { result, error } = await request("tools/call", params);
         return error ? { error } : { result };
     });
@@ -264,6 +268,38 @@ test("previews a file whose project root has no project file", async () => {
             projectRoot: join(projects, "plain"),
         }),
     );
+});
+
+// The compiler also asks for the import next to main.slint, where it is missing.
+// A host that refuses the combined request still gets the preview, one file at a time.
+test("loads all files of a preview in one request, or one by one if that fails", async () => {
+    const reads = async (dir) => {
+        writeFiles({
+            [`${dir}/slint-project.json`]: '{ "edition": "1.20", "include-paths": ["include"] }',
+            [`${dir}/main.slint`]: [
+                'import "NotoSans.ttf";',
+                'import { Card } from "card.slint";',
+                'export component Main inherits Window { width: 40px; height: 40px; Card { width: 100%; height: 100%; } }',
+            ].join("\n"),
+            [`${dir}/include/card.slint`]: 'export component Card { Image { width: 100%; height: 100%; source: @image-url("../green.svg"); } }',
+            [`${dir}/green.svg`]: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#00ff00"/></svg>',
+            [`${dir}/NotoSans.ttf`]: readFileSync(new URL("../../../../tests/screenshots/fonts/NotoSans-Regular.ttf", import.meta.url)),
+        });
+        viewCalls = [];
+        const projectRoot = join(projects, dir);
+        const screenshot = await preview({ path: join(projectRoot, "main.slint"), projectRoot });
+        assertRendered(screenshot);
+        assert.deepEqual(await centerPixel(screenshot), [0, 255, 0, 255]);
+        return viewCalls.filter((name) => name.startsWith("read_")).sort();
+    };
+    assert.deepEqual(await reads("together"), ["read_preview_files"]);
+
+    refusedTool = "read_preview_files";
+    try {
+        assert.ok((await reads("one-by-one")).includes("read_slint_file"));
+    } finally {
+        refusedTool = null;
+    }
 });
 
 // Returns the [r, g, b, a] of the screenshot's center pixel.
