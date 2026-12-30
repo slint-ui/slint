@@ -60,7 +60,8 @@ _slint_fetch(package "${platform}" package_dir)
 
 # The packages for Linux on Arm come without the Slint compiler, and when cross-compiling,
 # the one in the package doesn't run on the host.
-if(NOT DEFINED SLINT_COMPILER)
+# SlintConfig.cmake caches "download" or an empty value, so check for these when configuring again.
+if(NOT SLINT_COMPILER OR SLINT_COMPILER STREQUAL "download")
     _slint_normalize_arch("${CMAKE_HOST_SYSTEM_PROCESSOR}" host_arch)
     set(host_platform "${CMAKE_HOST_SYSTEM_NAME}-${host_arch}")
     file(GLOB package_compiler "${package_dir}/bin/slint-compiler*")

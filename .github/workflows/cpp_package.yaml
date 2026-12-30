@@ -258,6 +258,8 @@ jobs:
               shell: bash
               run: |
                   cmake -S api/cpp/tests/prebuilt -B build -DSLINT_PREBUILT_BASE_URL="${{ github.workspace }}/packages"
+                  # Configure again, with the values in the cache
+                  cmake build
                   cmake --build build --config Release
                   ctest --test-dir build -C Release --output-on-failure
 

@@ -449,6 +449,8 @@ jobs:
               run: |
                   ./scripts/package_cpp_prebuilt.sh cpp-package/slint-cpp-prebuilt.tar.gz cpp-package/Slint-cpp-*.tar.gz
                   cmake -S api/cpp/tests/prebuilt -B "${{ runner.workspace }}/prebuilt" -DSLINT_PREBUILT_BASE_URL="$PWD/cpp-package"
+                  # Configure again, with the values in the cache
+                  cmake "${{ runner.workspace }}/prebuilt"
                   cmake --build "${{ runner.workspace }}/prebuilt"
                   ctest --test-dir "${{ runner.workspace }}/prebuilt" --output-on-failure
 
