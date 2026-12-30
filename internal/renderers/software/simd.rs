@@ -444,6 +444,7 @@ fn rgb565_channel<S: Simd>(simd: S, c: [u8; 16], alpha: u16x16<S>, bits: u32) ->
 }
 
 /// The groups of 16 pixels to blend with SIMD instructions, and the rest.
+#[inline(always)]
 fn rgb565_groups(
     level: Level,
     slice: &mut [Rgb565Pixel],
