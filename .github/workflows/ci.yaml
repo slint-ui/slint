@@ -519,11 +519,11 @@ jobs:
                           exit 1
                       fi
                   done
-                  for crate in unicode_segmentation taffy resvg png lyon_path parley skrifa; do
+                  for crate in fearless_simd unicode_segmentation taffy resvg png lyon_path parley skrifa; do
                       # Only the functions of the crate itself: generic functions of other crates
                       # can be named after its types even if they are shared with other types
                       if grep -E "^[0-9a-f]+ . <?$crate::" symbols.txt; then
-                          echo "::error::printerdemo_mcu links the $crate crate without needing it. Is there a new feature, or a new call in i-slint-core?"
+                          echo "::error::printerdemo_mcu links the $crate crate without needing it. Is there a new feature, or a new use of it?"
                           exit 1
                       fi
                   done
