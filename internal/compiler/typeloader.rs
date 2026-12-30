@@ -677,7 +677,7 @@ impl Snapshotter {
                 }
                 object_tree::PropertyAnimation::Transition { state_ref, animations } => {
                     object_tree::PropertyAnimation::Transition {
-                        state_ref: self.snapshot_expression(state_ref),
+                        state_ref: Box::new(self.snapshot_expression(state_ref)),
                         animations: animations
                             .iter()
                             .map(|tpa| object_tree::TransitionPropertyAnimation {

@@ -236,7 +236,10 @@ fn lower_transitions_in_element(
         let e = ne.element();
         // We check earlier that the property is in the set of changed properties, so a binding bust have been assigned
         let old_anim = e.borrow().binding_mut(ne.name()).unwrap().animation.replace(
-            PropertyAnimation::Transition { state_ref: state_property.clone(), animations },
+            PropertyAnimation::Transition {
+                state_ref: Box::new(state_property.clone()),
+                animations,
+            },
         );
         if old_anim.is_some() {
             diag.push_error(

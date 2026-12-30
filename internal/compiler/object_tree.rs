@@ -1204,7 +1204,7 @@ impl From<Type> for PropertyDeclaration {
 #[derive(Debug)]
 pub enum PropertyAnimation {
     Static(ElementRc),
-    Transition { state_ref: Expression, animations: Vec<TransitionPropertyAnimation> },
+    Transition { state_ref: Box<Expression>, animations: Vec<TransitionPropertyAnimation> },
 }
 
 pub fn deep_clone_animation_element(e: &ElementRc) -> ElementRc {
