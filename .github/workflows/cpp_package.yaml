@@ -234,6 +234,26 @@ jobs:
                   name: cpp_bin-prebuilt
                   path: slint-cpp-prebuilt.tar.gz
 
+    cmake_package_prebuilt_test:
+        needs: [cmake_package_prebuilt]
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15, windows-2022, windows-11-arm]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: ./.github/actions/install-linux-dependencies
+            - uses: actions/download-artifact@v8
+              with:
+                  name: cpp_bin-prebuilt
+            - name: Build and run a program
+              shell: bash
+              run: |
+                  cmake -S api/cpp/tests/prebuilt -B build -DSLINT_PREBUILT_URL="${{ github.workspace }}/slint-cpp-prebuilt.tar.gz"
+                  cmake --build build --config Release
+                  ctest --test-dir build -C Release --output-on-failure
+
     cmake_slint_compiler:
         env:
             CARGO_INCREMENTAL: false
