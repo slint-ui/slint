@@ -234,19 +234,9 @@ namespace slint_testing = slint::private_api::testing;
     Ok(())
 }
 
-/// The headers included by every generated test program. Compiling them once
+/// The prelude included by every generated test program. Compiling it once
 /// into a precompiled header roughly halves the compilation time of each test.
-const PCH_PRELUDE: &str = r"#include <array>
-#include <limits>
-#include <slint.h>
-#ifdef SLINT_FEATURE_LIVE_PREVIEW
-#include <private/slint_live_preview.h>
-#endif
-#include <assert.h>
-#include <cmath>
-#include <iostream>
-#include <private/slint_tests_helpers.h>
-";
+const PCH_PRELUDE: &str = include_str!("prelude.h");
 
 /// Build the precompiled header once per process, and return the path of the
 /// prelude header. Returns None for compilers without precompiled header

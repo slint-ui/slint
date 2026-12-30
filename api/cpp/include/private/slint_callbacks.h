@@ -27,18 +27,18 @@ struct Callback<Ret(Arg...)>
     Callback &operator=(const Callback &) = delete;
 
     /// Sets a new handler \a binding for this callback, that will be invoked when call() is called.
-    template<typename F>
-    void set_handler(F binding) const
+    template<typename Functor>
+    void set_handler(Functor binding) const
     {
         cbindgen_private::slint_callback_set_handler(
                 &inner,
                 [](void *user_data, const void *arg, void *ret) {
                     *reinterpret_cast<Ret *>(ret) =
-                            std::apply(*reinterpret_cast<F *>(user_data),
+                            std::apply(*reinterpret_cast<Functor *>(user_data),
                                        *reinterpret_cast<const Tuple *>(arg));
                 },
-                new F(std::move(binding)),
-                [](void *user_data) { delete reinterpret_cast<F *>(user_data); });
+                new Functor(std::move(binding)),
+                [](void *user_data) { delete reinterpret_cast<Functor *>(user_data); });
     }
 
     /// Invokes a previously set handler with the parameters \a arg and returns the return value of
@@ -71,17 +71,17 @@ struct Callback<void(Arg...)>
     Callback &operator=(const Callback &) = delete;
 
     /// Sets a new handler \a binding for this callback, that will be invoked when call() is called.
-    template<typename F>
-    void set_handler(F binding) const
+    template<typename Functor>
+    void set_handler(Functor binding) const
     {
         cbindgen_private::slint_callback_set_handler(
                 &inner,
                 [](void *user_data, const void *arg, void *) {
-                    std::apply(*reinterpret_cast<F *>(user_data),
+                    std::apply(*reinterpret_cast<Functor *>(user_data),
                                *reinterpret_cast<const Tuple *>(arg));
                 },
-                new F(std::move(binding)),
-                [](void *user_data) { delete reinterpret_cast<F *>(user_data); });
+                new Functor(std::move(binding)),
+                [](void *user_data) { delete reinterpret_cast<Functor *>(user_data); });
     }
 
     /// Invokes a previously set handler with the parameters \a arg.

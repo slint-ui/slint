@@ -257,17 +257,17 @@ public:
                 cbindgen_private::WindowKind::Menu, [](bool) {});
     }
 
-    template<std::invocable<RenderingState, GraphicsAPI> F>
-    std::optional<SetRenderingNotifierError> set_rendering_notifier(F callback) const
+    template<std::invocable<RenderingState, GraphicsAPI> Functor>
+    std::optional<SetRenderingNotifierError> set_rendering_notifier(Functor callback) const
     {
         auto actual_cb = [](RenderingState state, GraphicsAPI graphics_api, void *data) {
-            (*reinterpret_cast<F *>(data))(state, graphics_api);
+            (*reinterpret_cast<Functor *>(data))(state, graphics_api);
         };
         SetRenderingNotifierError err;
         if (cbindgen_private::slint_windowrc_set_rendering_notifier(
                     &inner, actual_cb,
-                    [](void *user_data) { delete reinterpret_cast<F *>(user_data); },
-                    new F(std::move(callback)), &err)) {
+                    [](void *user_data) { delete reinterpret_cast<Functor *>(user_data); },
+                    new Functor(std::move(callback)), &err)) {
             return {};
         } else {
             return err;
@@ -275,15 +275,16 @@ public:
     }
 
     // clang-format off
-    template<std::invocable F>
-        requires(std::is_convertible_v<std::invoke_result_t<F>, CloseRequestResponse>)
-    void on_close_requested(F callback) const
+    template<std::invocable Functor>
+        requires(std::is_convertible_v<std::invoke_result_t<Functor>, CloseRequestResponse>)
+    void on_close_requested(Functor callback) const
     // clang-format on
     {
-        auto actual_cb = [](void *data) { return (*reinterpret_cast<F *>(data))(); };
+        auto actual_cb = [](void *data) { return (*reinterpret_cast<Functor *>(data))(); };
         cbindgen_private::slint_windowrc_on_close_requested(
-                &inner, actual_cb, [](void *user_data) { delete reinterpret_cast<F *>(user_data); },
-                new F(std::move(callback)));
+                &inner, actual_cb,
+                [](void *user_data) { delete reinterpret_cast<Functor *>(user_data); },
+                new Functor(std::move(callback)));
     }
 
     void request_redraw() const { cbindgen_private::slint_windowrc_request_redraw(&inner); }
