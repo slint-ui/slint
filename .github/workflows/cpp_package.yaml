@@ -1,263 +1,69 @@
-# Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
-
-name: Build the C++ binary package
-
+name: Build C++ packages
 on:
     workflow_dispatch:
-    workflow_call:
-      inputs:
-        extra_cmake_flags:
-          type: string
-          description: Extra CMake flags to pass to the build.
-          default: ""
-
-env:
-    MACOSX_DEPLOYMENT_TARGET: "11.0"
-    # Keep in sync with features in nightly_snapshot.yaml, slint_tool_binary.yaml, api/node/Cargo.toml, and api/python/slint/Cargo.toml
-    SLINT_BINARY_FEATURES: "-DSLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT=ON -DSLINT_FEATURE_BACKEND_WINIT=ON -DSLINT_FEATURE_RENDERER_FEMTOVG=ON -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_RENDERER_SOFTWARE=ON -DSLINT_FEATURE_LIVE_PREVIEW=ON"
-    SLINT_MCU_FEATURES: "-DSLINT_FEATURE_FREESTANDING=ON -DSLINT_FEATURE_RENDERER_SOFTWARE=ON"
-    # env variable used by espup https://github.com/esp-rs/espup?tab=readme-ov-file#github-api
-    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    # Use fat LTO for the distributed C++ packages: smaller shared library and better runtime perf.
-    # Workspace [profile.release] uses cargo defaults to keep dev release builds fast.
-    CARGO_PROFILE_RELEASE_LTO: "fat"
-    CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
-
+permissions:
+    contents: read
 jobs:
-    cmake_package_desktop:
-        env:
-            DYLD_FRAMEWORK_PATH: ${{ github.workspace }}/../Qt/6.2.2/clang_64/lib
-            QT_QPA_PLATFORM: offscreen
-            CARGO_INCREMENTAL: false
-        strategy:
-            matrix:
-                os: [ubuntu-22.04, macos-15, windows-2022]
-                include:
-                    - os: ubuntu-22.04
-                      package_suffix: linux
-                    - os: macos-15
-                      package_suffix: macos-aarch64
-                    - os: windows-2022
-                      package_suffix: windows-x86_64
-                      msvc_arch: x64
-                    - os: windows-11-arm
-                      package_suffix: windows-aarch64
-                      msvc_arch: arm64
-
-        runs-on: ${{ matrix.os }}
+    yocto:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 350
         steps:
             - uses: actions/checkout@v7
-            - uses: ./.github/actions/install-linux-dependencies
-            - name: Install Qt (Ubuntu)
-              uses: jurplel/install-qt-action@v4
-              if: matrix.os == 'ubuntu-22.04'
               with:
-                  version: 6.2.2
-                  cache: true
-                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
-            - uses: ./.github/actions/setup-rust
-            - name: Prepare licenses
-              run: bash -x ../../scripts/prepare_binary_package.sh ${{ runner.workspace }}/cppbuild
-              working-directory: api/cpp/
-            - uses: TheMrMilchmann/setup-msvc-dev@v4
-              with:
-                arch: ${{ matrix.msvc_arch }}
-              if: runner.os == 'Windows'
-            - name: Select MSVC (windows)
+                  path: slint
+            - name: Setup
               run: |
-                  echo "CC=cl.exe" >> $GITHUB_ENV
-                  echo "CXX=cl.exe" >> $GITHUB_ENV
-              if: runner.os == 'Windows'
-            - name: C++ Build
-              shell: bash
+                  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/share/swift
+                  df -h /
+                  sudo apt-get update -q; sudo apt-get install -qy chrpath diffstat lz4 locales build-essential cpio file gawk zstd python3-websockets >/dev/null
+                  sudo locale-gen en_US.UTF-8
+                  echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+                  git config --global user.email test@example.com; git config --global user.name test
+                  git clone -q -b master https://git.openembedded.org/bitbake
+                  for a in 1 2 3; do ./bitbake/bin/bitbake-setup init --non-interactive poky-wrynose poky-with-sstate distro/poky machine/qemuarm64 && break; rm -rf bitbake-builds; sleep 20; done
+                  cd bitbake-builds/poky-wrynose
+                  git clone -q https://github.com/rust-embedded/meta-rust-bin.git layers/meta-rust-bin
+                  git clone -q https://github.com/slint-ui/meta-slint.git layers/meta-slint
+            - name: The application, recipe and configuration from the page
               run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -DCMAKE_BUILD_TYPE=RelWithDebInfo ${{ env.SLINT_BINARY_FEATURES }} ${{ inputs.extra_cmake_flags }} -DSLINT_FEATURE_SDF_FONTS=ON
-                  cmake --build "${{ runner.workspace }}/cppbuild" --config Release
-            - name: cpack
-              working-directory: ${{ runner.workspace }}/cppbuild
-              run: cmake --build . --config Release --target package
-            - name: "Upload C++ packages"
-              uses: actions/upload-artifact@v7
-              with:
-                  name: cpp_bin-${{ matrix.package_suffix }}
-                  path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
-
-    cmake_package_mcu_arm:
-        env:
-            CARGO_INCREMENTAL: false
-        strategy:
-            matrix:
-                target: [thumbv7em-none-eabihf, thumbv8m.main-none-eabihf]
-
-        runs-on: ubuntu-22.04
-        steps:
-            - uses: actions/checkout@v7
-            - uses: ./.github/actions/install-linux-dependencies
-              with:
-                  extra-packages: gcc-arm-none-eabi libnewlib-arm-none-eabi
-            - uses: ./.github/actions/setup-rust
-              with:
-                  target: ${{ matrix.target }}
-            - name: Prepare licenses
-              run: bash -x ../../scripts/prepare_binary_package.sh ${{ runner.workspace }}/cppbuild
-              working-directory: api/cpp/
-            - name: C++ Build
-              shell: bash
+                  git clone -q https://github.com/slint-ui/slint-cpp-template app
+                  python3 - <<'EOF'
+                  import re, subprocess, os, textwrap
+                  s = open('slint/docs/cpp/src/content/docs/embedded-linux.mdx').read()
+                  s = s[s.index('## Yocto'):]
+                  b = [textwrap.dedent(x) for x in re.findall(r'```\w+\n(.*?)```', s, re.S)]
+                  assert len(b) == 3
+                  open('app/my_application.service', 'w').write(b[0])
+                  subprocess.check_call('cd app && git checkout -q -B main && git add -A && git commit -qm service', shell=True)
+                  rev = subprocess.check_output('git -C app rev-parse HEAD', shell=True, text=True).strip()
+                  r = b[1].replace('git://github.com/me/my_application.git;protocol=https', 'git://' + os.getcwd() + '/app;protocol=file').replace('SRCREV = "..."', f'SRCREV = "{rev}"')
+                  l = 'bitbake-builds/poky-wrynose/layers/meta-mine'
+                  os.makedirs(l + '/conf'); os.makedirs(l + '/recipes-app/my-application')
+                  open(l + '/recipes-app/my-application/my-application_1.0.bb', 'w').write(r)
+                  open(l + '/conf/layer.conf', 'w').write('BBPATH .= ":${LAYERDIR}"\nBBFILES += "${LAYERDIR}/recipes-*/*/*.bb"\nBBFILE_COLLECTIONS += "mine"\nBBFILE_PATTERN_mine = "^${LAYERDIR}/"\nLAYERSERIES_COMPAT_mine = "wrynose"\n')
+                  open('extra.conf', 'w').write(b[2].replace('XXX', '1.19.1') + 'EXTRA_IMAGE_FEATURES += "allow-empty-password empty-root-password allow-root-login ssh-server-dropbear"\nINHERIT += "rm_work"\nexport CARGO_BUILD_JOBS = "3"\n')
+                  print(r, open('extra.conf').read())
+                  EOF
+                  cd bitbake-builds/poky-wrynose; . build/init-build-env
+                  for l in meta-rust-bin meta-slint meta-mine; do bitbake-layers add-layer ../layers/$l; done
+                  cat $GITHUB_WORKSPACE/extra.conf >> conf/local.conf
+                  bitbake -n my-application 2>&1 | tail -15
+            - name: Build the application
               run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_SHARED_LIBS=OFF -DRust_CARGO_TARGET=${{ matrix.target }} -DCMAKE_C_COMPILER=arm-none-eabi-gcc -DCMAKE_CXX_COMPILER=arm-none-eabi-g++ -DCMAKE_AR=arm-none-eabi-ar -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DSLINT_COMPILER=download ${{ env.SLINT_MCU_FEATURES }} ${{ inputs.extra_cmake_flags }}
-                  cmake --build "${{ runner.workspace }}/cppbuild" --config Release
-            - name: cpack
-              working-directory: ${{ runner.workspace }}/cppbuild
-              run: cpack -G TGZ
-            - name: "Upload C++ packages"
-              uses: actions/upload-artifact@v7
-              with:
-                  name: cpp_mcu_bin-${{ matrix.target }}
-                  path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
-
-    cmake_package_mcu_esp:
-        env:
-            CARGO_INCREMENTAL: false
-        strategy:
-            matrix:
-                idf_target: [esp32, esp32s2, esp32s3, esp32p4]
-                include:
-                  - idf_target: esp32
-                    rust_target: xtensa-esp32-none-elf
-                  - idf_target: esp32s2
-                    rust_target: xtensa-esp32s2-none-elf
-                  - idf_target: esp32s3
-                    rust_target: xtensa-esp32s3-none-elf
-                  - idf_target: esp32p4
-                    rust_target: riscv32imafc-esp-espidf
-
-        runs-on: ubuntu-22.04
-        steps:
-            - uses: actions/checkout@v7
-            - uses: ./.github/actions/install-linux-dependencies
-            - uses: dtolnay/rust-toolchain@stable
-            - uses: cargo-bins/cargo-binstall@main
-            - name: install espup
+                  cd bitbake-builds/poky-wrynose; . build/init-build-env
+                  bitbake my-application 2>&1 | grep -vE "^NOTE: (Running|recipe)" | tail -40; test ${PIPESTATUS[0]} = 0
+                  df -h /
+            - name: Build the image
               run: |
-                  cargo binstall espup
-                  espup install
-                  rustup default esp
-            - name: add esp toolchains to PATH
-              if: runner.os != 'Windows'
+                  cd bitbake-builds/poky-wrynose; . build/init-build-env
+                  bitbake core-image-minimal qemu-helper-native 2>&1 | grep -vE "^NOTE: (Running|recipe)" | tail -40; test ${PIPESTATUS[0]} = 0
+            - name: Start the image
+              timeout-minutes: 25
               run: |
-                  source "$HOME/export-esp.sh"
-                  echo "$PATH" >> "$GITHUB_PATH"
-            - name: Prepare licenses
-              run: bash -x ../../scripts/prepare_binary_package.sh ${{ runner.workspace }}/cppbuild
-              working-directory: api/cpp/
-            - name: C++ Build
-              # NOTE: xtensa-esp-elf-gcc as compiler for the RISC-V targets is wrong, but the compiler argument here is only
-              # used to ensure that SIZEOF_VOID_P is 4 in the generated cmake config file. Otherwise this build requires no
-              # C compiler.
-              shell: bash
-              run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DESP_PLATFORM=1 -DIDF_TARGET=${{ matrix.idf_target }} -DRust_CARGO_TARGET=${{ matrix.rust_target }} -DCMAKE_C_COMPILER=xtensa-esp-elf-gcc -DCMAKE_AR=xtensa-esp-elf-ar -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DSLINT_LIBRARY_CARGO_FLAGS='-Zbuild-std=core,alloc' -DSLINT_COMPILER=download ${{ env.SLINT_MCU_FEATURES }} ${{ inputs.extra_cmake_flags }}
-                  cmake --build "${{ runner.workspace }}/cppbuild" --config Release
-            - name: cpack
-              working-directory: ${{ runner.workspace }}/cppbuild
-              run: cpack -G TGZ
-            - name: "Upload C++ packages"
-              uses: actions/upload-artifact@v7
-              with:
-                  name: cpp_mcu_bin-${{ matrix.idf_target }}
-                  path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
-
-    cmake_package_arm_linux:
-        env:
-            CARGO_INCREMENTAL: false
-        strategy:
-            matrix:
-                include:
-                  - rust_target: aarch64-unknown-linux-gnu
-                    cmake_system_processor: arm64
-                  - rust_target: armv7-unknown-linux-gnueabihf
-                    cmake_system_processor: armhf
-
-        runs-on: ubuntu-22.04
-        container: ghcr.io/slint-ui/slint/${{ matrix.rust_target }}-cpp
-        steps:
-            - uses: actions/checkout@v7
-            - name: Prepare licenses
-              run: bash -x ../../scripts/prepare_binary_package.sh ../../build
-              working-directory: api/cpp/
-            - name: CMake configure
-              run: cmake -B build -S . -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_TOOLCHAIN_FILE=/opt/toolchain.cmake -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.cmake_system_processor }} -DRust_CARGO_TARGET=${{ matrix.rust_target }} -DSLINT_COMPILER=download ${{ env.SLINT_BINARY_FEATURES }} ${{ inputs.extra_cmake_flags }}
-            - name: CMake build
-              run: cmake --build build --parallel
-            - name: CMake package
-              working-directory: build
-              run: cpack -G TGZ
-            - name: "Upload C++ packages"
-              uses: actions/upload-artifact@v7
-              with:
-                  name: cpp_bin-${{ matrix.rust_target }}
-                  path: build/Slint-cpp-*
-
-    cmake_slint_compiler:
-        env:
-            CARGO_INCREMENTAL: false
-        strategy:
-            matrix:
-                os: [ubuntu-22.04, macos-15, windows-2022]
-                include:
-                    - os: ubuntu-22.04
-                      package_suffix: Linux-x86_64
-                      cargo_target: x86_64-unknown-linux-gnu
-                    - os: ubuntu-22.04-arm
-                      package_suffix: Linux-aarch64
-                      cargo_target: aarch64-unknown-linux-gnu
-                    - os: macos-15
-                      package_suffix: Darwin-arm64
-                      cargo_target: aarch64-apple-darwin
-                    - os: windows-2022
-                      package_suffix: Windows-AMD64
-                      msvc_arch: x64
-                      cargo_target: x86_64-pc-windows-msvc
-                    - os: windows-11-arm
-                      package_suffix: Windows-ARM64
-                      msvc_arch: arm64
-                      cargo_target: aarch64-pc-windows-msvc
-
-        runs-on: ${{ matrix.os }}
-        steps:
-            - uses: actions/checkout@v7
-            - uses: ./.github/actions/install-linux-dependencies
-            - uses: ./.github/actions/setup-rust
-            - uses: TheMrMilchmann/setup-msvc-dev@v4
-              with:
-                arch: ${{ matrix.msvc_arch }}
-              if: runner.os == 'Windows'
-            - name: Select MSVC (windows)
-              run: |
-                  echo "CC=cl.exe" >> $GITHUB_ENV
-                  echo "CXX=cl.exe" >> $GITHUB_ENV
-              if: runner.os == 'Windows'
-            # Build Slint-compiler with CMake so that CMakeLists.txt can configure C++ specific features
-            - name: Slint Compiler Build
-              run: |
-                  cmake -S . -B "${{ runner.workspace }}/cppbuild" -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSLINT_BUILD_RUNTIME=OFF ${{ inputs.extra_cmake_flags }} -DSLINT_FEATURE_SDF_FONTS=ON -DRust_CARGO_TARGET=${{ matrix.cargo_target }}
-                  cmake --build "${{ runner.workspace }}/cppbuild" --config Release
-            - name: cpack
-              working-directory: ${{ runner.workspace }}/cppbuild
-              run: cpack -G TGZ
-            - name: Extract Slint Compiler binary
-              working-directory: ${{ runner.workspace }}/cppbuild
-              shell: bash
-              run: cmake -E tar xvf Slint-cpp-*.tar.gz
-            - name: Repackage
-              working-directory: ${{ runner.workspace }}/cppbuild
-              shell: bash
-              run: |
-                  cd Slint-cpp-*/bin
-                  cmake -E tar czf ../../slint-compiler-${{ matrix.package_suffix }}.tar.gz slint-compiler*
-            - name: "Upload Slint compiler package"
-              uses: actions/upload-artifact@v7
-              with:
-                  name: slint-compiler-bin-${{ matrix.package_suffix }}
-                  path: ${{ runner.workspace }}/cppbuild/slint-compiler-*.tar.gz
+                  cd bitbake-builds/poky-wrynose; . build/init-build-env
+                  (runqemu qemuarm64 slirp nographic qemuparams="-device virtio-gpu-pci" > $GITHUB_WORKSPACE/qemu.log 2>&1 < /dev/null &)
+                  s() { ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10 root@localhost "$@"; }
+                  for i in $(seq 40); do s true && break; sleep 10; done
+                  sleep 30
+                  s 'ls -l /dev/dri; systemctl status my_application --no-pager -l; systemctl show my_application -p NRestarts; systemctl is-active getty@tty1; journalctl -u my_application --no-pager | tail -20; ls -l /proc/$(pidof my_application)/fd | grep -E "dri|input"' || true
+                  tail -30 $GITHUB_WORKSPACE/qemu.log
