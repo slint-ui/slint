@@ -81,7 +81,7 @@ Keep the project discovery and documentation lookup instructions aligned across 
 Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
 It shares `codex-skills/` with Codex.
 Antigravity starts the preview server with `--headless`, because its MCP App views can't compile WebAssembly ([ext-apps#605](https://github.com/modelcontextprotocol/ext-apps/issues/605)).
-Cursor has its manifest at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
+Grok Build has its manifest in `.cursor-plugin/` at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
 
 The Rust `slint` crate contains the standalone skill and registers the documentation MCP server through `api/rs/slint/Symposium.toml`.
 Its `skills` symlink points to `ai-plugins/skills`, so edits apply to both path dependencies and published packages.
