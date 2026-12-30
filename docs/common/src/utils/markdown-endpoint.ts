@@ -3,6 +3,11 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import remarkDirective from "remark-directive";
+import remarkMdx from "remark-mdx";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { visit } from "unist-util-visit";
 
 /** Minimal structural shape of an `astro:content` collection entry. */
 export interface MarkdownDocEntry {
@@ -26,10 +31,16 @@ export interface MarkdownLinkTarget {
 
 export interface MarkdownEndpointOptions {
     /**
-     * Base path prefixed onto each resolved `<Link>` href (e.g. `/docs/`). Only
-     * used when `linkMap` is provided.
+     * Base path the site is served under (e.g. `/docs/`). When set, the links
+     * between pages point to the target's `.md` sibling under it.
+     * Sites that only link to absolute URLs omit this.
      */
     basePath?: string;
+    /**
+     * The ids of the site's pages, needed with `basePath`.
+     * Only links to these get the `.md` extension.
+     */
+    pageIds?: string[];
     /**
      * Optional map for rewriting the astro-specific `<Link type=… label=…/>`
      * prose component into real markdown links. Sites without that component
@@ -163,8 +174,19 @@ export function renderMarkdownResponse(
     if (options.apiSignatures) {
         body = simplifyApiReferenceHtml(body);
     }
+    const { basePath, pageIds = [] } = options;
+    const resolveLinks = (text: string, filePath?: string) =>
+        basePath
+            ? resolvePageLinks(text, { ...entry, filePath }, basePath, pageIds)
+            : text;
+    body = resolveLinks(body, entry.filePath);
     if (options.projectRoot) {
-        body = inlineMarkdownImports(body, options.projectRoot, entry.filePath);
+        body = inlineMarkdownImports(
+            body,
+            options.projectRoot,
+            entry.filePath,
+            resolveLinks,
+        );
         body = inlineRawCodeImports(body, options.projectRoot, entry.filePath);
     }
     if (options.linkMap) {
@@ -331,7 +353,8 @@ const FRONTMATTER_RE = /^---\n[\s\S]*?\n---\n/;
 function inlineMarkdownImports(
     body: string,
     projectRoot: string,
-    entryFilePath?: string,
+    entryFilePath: string | undefined,
+    resolveLinks: (text: string, filePath: string) => string,
 ): string {
     const page = entryFilePath ?? "<unknown page>";
     const contents = new Map<string, string>();
@@ -354,7 +377,13 @@ function inlineMarkdownImports(
                     `${page}: cannot read "${importPath}" (resolved to ${file})`,
                 );
             }
-            contents.set(name, content.replace(FRONTMATTER_RE, "").trim());
+            contents.set(
+                name,
+                resolveLinks(
+                    content.replace(FRONTMATTER_RE, "").trim(),
+                    importPath,
+                ),
+            );
             return "";
         },
     );
@@ -376,6 +405,63 @@ function inlineMarkdownImports(
             return content;
         },
     );
+}
+
+// Starlight's `:::note{…}` asides are directives.
+const markdownParser = unified().use(remarkParse).use(remarkDirective).freeze();
+const mdxParser = unified()
+    .use(remarkParse)
+    .use(remarkDirective)
+    .use(remarkMdx)
+    .freeze();
+
+function resolvePageLinks(
+    body: string,
+    entry: MarkdownDocEntry,
+    basePath: string,
+    pageIds: string[],
+): string {
+    const base = basePath.replace(/\/?$/, "/");
+    // The rendered page is a folder, `guide/intro/`, and relative links count from there.
+    const route = markdownRouteContentPath(entry.id);
+    const page = `http://site/${route === "index" ? "" : `${route}/`}`;
+    const pages = new Set(pageIds.map(markdownRouteContentPath));
+
+    // JSX is only Markdown's opaque HTML without the MDX syntax, which would hide the links in it.
+    const parser = entry.filePath?.endsWith(".md") ? markdownParser : mdxParser;
+
+    let out = "";
+    let copied = 0;
+    visit(parser.parse(body), ["link", "definition"], (node) => {
+        if (node.type !== "link" && node.type !== "definition") {
+            return;
+        }
+        if (/^(?:\/\/|#|[a-z][a-z0-9+.-]*:)/i.test(node.url)) {
+            return;
+        }
+        // The tree has no position for the URL itself, which follows the link's text or the label.
+        const start = node.position?.start.offset ?? 0;
+        const end = node.position?.end.offset ?? 0;
+        const textEnd =
+            node.type === "definition"
+                ? body.indexOf("]:", start)
+                : (node.children.at(-1)?.position?.end.offset ?? start);
+        const urlStart = body.indexOf(node.url, textEnd);
+        if (urlStart < 0 || urlStart + node.url.length > end) {
+            throw new Error(
+                `${entry.filePath ?? entry.id}: cannot find "${node.url}" in \`${body.slice(start, end)}\` — write the URL without escapes`,
+            );
+        }
+        const { pathname, search, hash } = new URL(node.url, page);
+        const path = pathname.slice(1);
+        const id = decodeURI(path).replace(/\/$/, "") || "index";
+        const target = pages.has(id)
+            ? `${path.replace(/\/$/, "") || "index"}.md`
+            : path;
+        out += `${body.slice(copied, urlStart)}${base}${target}${search}${hash}`;
+        copied = urlStart + node.url.length;
+    });
+    return out + body.slice(copied);
 }
 
 // Pages include code examples via Vite raw imports —

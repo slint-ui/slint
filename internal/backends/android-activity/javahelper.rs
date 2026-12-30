@@ -496,6 +496,9 @@ impl JavaHelper {
         )
     }
 
+    /// Sends the text input's state to the input method.
+    /// Returns whether the input method's composing region is kept, which it isn't once the text
+    /// no longer matches it.
     pub fn set_imm_data(
         &self,
         data: &i_slint_core::window::InputMethodProperties,
@@ -503,7 +506,7 @@ impl JavaHelper {
         show_cursor_handles: bool,
         new_client: bool,
         end_composition: bool,
-    ) -> Result<(), jni::errors::Error> {
+    ) -> Result<bool, jni::errors::Error> {
         self.with_jni_env(|env, helper| {
             let mut text = data.text.to_string();
             let mut cursor_position = data.cursor_position;
@@ -521,8 +524,8 @@ impl JavaHelper {
 
             let to_utf16 = |x| byte_offset_to_utf16_offset(&text, x as usize) as i32;
             let mut last_known = self.3.borrow_mut();
-            // Slint doesn't track the composition, which input methods keep in the text, so their
-            // composing region is kept until the text changes or the composition ends.
+            // Input methods compose within the text, so their composing region is kept until the
+            // text changes or the composition ends.
             let composing = if !data.preedit_text.is_empty() {
                 (
                     to_utf16(data.preedit_offset),
@@ -652,7 +655,7 @@ impl JavaHelper {
                 update_editing_state,
             )?;
 
-            Ok(())
+            Ok(state.composing.0 >= 0)
         })
     }
 
@@ -820,6 +823,13 @@ fn callback_update_text<'local>(
 
     let cursor_position = utf16_offset_to_byte_offset_clamped(&text, cursor_position as usize);
     let anchor_position = utf16_offset_to_byte_offset_clamped(&text, anchor_position as usize);
+    let (composing_start, composing_end) = remote_state.composing;
+    let composition = if composing_start >= 0 {
+        utf16_offset_to_byte_offset_clamped(&text, composing_start as usize)
+            ..utf16_offset_to_byte_offset_clamped(&text, composing_end as usize)
+    } else {
+        0..0
+    };
 
     i_slint_core::api::invoke_from_event_loop(move || {
         if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
@@ -897,6 +907,17 @@ fn callback_update_text<'local>(
                     }
                 }
                 None => edit(text, Some(i32::MIN..i32::MAX), selection),
+            }
+            if let Some(focus_item) = focus_item.as_ref()
+                && let Some(text_input) = focus_item.downcast::<i_slint_core::items::TextInput>()
+            {
+                let text_input = text_input.as_pin_ref();
+                // The app's `edited` handler may have moved the focus, which ends the composition.
+                if adaptor.java_helper.3.borrow().as_ref() == Some(&remote_state) {
+                    text_input.set_composition(remote_state.text.as_str().into(), composition);
+                } else {
+                    text_input.clear_composition();
+                }
             }
         }
     })

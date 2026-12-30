@@ -81,8 +81,8 @@ Use `prepare_preview: true` when you want a live card after inspecting the check
 Only successful compilation and rendering produce a `previewId`; warnings do not block preparation.
 
 Call `publish_preview` with only that ID.
-Preparations expire after 15 minutes, are bounded to 16 entries, and are consumed when published.
-A missing or expired preparation needs another check.
+The server keeps the 16 latest preparations, and publishing one consumes it.
+A missing or used preparation needs another check.
 The card uses the original source or file path, including when restored.
 Every card has Light and Dark buttons in its toolbar, which set `Palette.color-scheme` for the previewed UI.
 Make light and dark colors follow `Palette.color-scheme`, and the toolbar switches them.

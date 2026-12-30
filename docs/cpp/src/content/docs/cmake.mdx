@@ -29,25 +29,19 @@ The Slint binary packages work without any Rust development environment.
 
 Steps:
 
-1. Open [https://github.com/slint-ui/slint/releases](https://github.com/slint-ui/slint/releases)
+1. Open the [latest release](https://github.com/slint-ui/slint/releases/latest).
 
-2. Click on the latest release
-
-3. From "Assets" ("XXX" refers to the version of the latest release),
-
-   * for Linux on x86-64 - download `Slint-cpp-XXX-Linux-x86_64.tar.gz`
-   * for Linux on arm64 - download `Slint-cpp-XXX-Linux-arm64.tar.gz`
-   * for Linux on armhf (32-bit Arm) - download `Slint-cpp-XXX-Linux-armhf.tar.gz`
-   * for Windows on x86-64 - download `Slint-cpp-XXX-win64-MSVC-AMD64.exe`
-   * for Windows on arm64 - download `Slint-cpp-XXX-win64-MSVC-ARM64.exe`
-
-   The Linux packages can also draw straight to the screen, without a desktop.
-
+2. From the "C++ SDK" section, download the package for your operating system and architecture.
    For microcontrollers, see the [microcontroller guides](../mcu/intro/).
 
-4. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
+3. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
+   On Debian and Ubuntu, also install the libraries that the package uses:
 
-5. Set environment variables
+   ```sh
+   sudo apt install libfontconfig1 libgbm1 libinput10 libxkbcommon0
+   ```
+
+4. Set environment variables
 
    * set `CMAKE_PREFIX_PATH` to the installation directory of Slint. Alternatively you can pass `-DCMAKE_PREFIX_PATH=/path/to/installed/slint` argument when invoking cmake. This helps `find_package(Slint)` to find Slint from within a `CMakeLists.txt` file.
 
@@ -165,12 +159,6 @@ building with CMake. You need to make sure your CMake setup is ready for
 cross-compilation, as documented in the [upstream CMake documentation](https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html#cross-compiling).
 
 If you are building against a Yocto SDK, it is sufficient to source the SDK's environment setup file.
-
-For Linux on arm64 and armhf, you can use a [binary package](#install-binary-packages) instead of building Slint from source.
-You then don't need Rust.
-CMake downloads the Slint compiler for your build machine when it configures your project.
-
-To build Slint from source, follow the steps below.
 
 Since Slint is implemented using the Rust programming language, you need to
 determine which Rust target matches the target architecture that you're

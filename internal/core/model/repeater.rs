@@ -1795,16 +1795,16 @@ mod ffi {
     }
 
     /// See [`ModelChangeListener::row_added`].
-    /// Returns whether the instances change, and if so, sets `slots`.
+    /// Returns whether the instances change, and if so, sets `added` to the slots to insert.
     #[unsafe(no_mangle)]
     pub extern "C" fn slint_repeater_rows_added(
         item_index: &mut CurrentItem,
         instance_count: usize,
         index: usize,
         count: usize,
-        slots: &mut InstanceSlots,
+        added: &mut InstanceSlots,
     ) -> bool {
-        item_index.rows_added(instance_count, index, count).map(|s| *slots = s).is_some()
+        item_index.rows_added(instance_count, index, count).map(|slots| *added = slots).is_some()
     }
 
     /// See [`ModelChangeListener::row_removed`].

@@ -1,6 +1,6 @@
 ---
 title: AI Coding Assistants
-description: Install the Slint plugin, Symposium integration, or standalone skill for Claude Code, Codex, Cursor, VS Code Agents, and other AI coding agents.
+description: Install the Slint plugin, Symposium integration, or standalone skill for Claude Code, Codex, Grok Build, VS Code Agents, and other AI coding agents.
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -24,6 +24,7 @@ For Rust projects, [Symposium](https://symposium.dev/) can install the Slint ski
   ```
 
   Claude Code can then use the plugin skill to look up Slint APIs, check diagnostics, and render local previews.
+  In Claude Desktop's Code tab, it also shows live previews in the conversation.
   </TabItem>
   <TabItem label="Codex">
   Install the Slint plugin from GitHub:
@@ -64,7 +65,7 @@ For Rust projects, [Symposium](https://symposium.dev/) can install the Slint ski
   gh skill install slint-ui/ai-plugins slint --agent claude-code
   ```
 
-  See [`gh skill install`](https://cli.github.com/manual/gh_skill_install) for the full list of supported agents (Cursor, Gemini CLI, Windsurf, and others). Restart your agent afterward so it picks up the new skill.
+  See [`gh skill install`](https://cli.github.com/manual/gh_skill_install) for the full list of supported agents (Grok Build, Gemini CLI, Windsurf, and others). For the Grok Build desktop app, use `--agent cursor`. Restart your agent afterward so it picks up the new skill.
   </TabItem>
   <TabItem label="npx skills">
   Install the Slint skill into the current project with the [`skills`](https://github.com/vercel-labs/skills) CLI:
@@ -73,7 +74,7 @@ For Rust projects, [Symposium](https://symposium.dev/) can install the Slint ski
   npx skills add slint-ui/ai-plugins --skill slint
   ```
 
-  This works for any agent supported by the `skills` CLI (Claude Code, Cursor, and others) and installs into the project's agent skills directory by default. Pass `-g` to install globally for all projects.
+  This works for any agent supported by the `skills` CLI (Claude Code, Grok Build, and others) and installs into the project's agent skills directory by default. Pass `-g` to install globally for all projects.
   </TabItem>
   <TabItem label="Symposium (Rust)">
   If your Rust project uses Slint 1.19.1 or later, [Symposium](https://symposium.dev/) can install the standalone Slint skill for your coding agents.
@@ -95,7 +96,7 @@ For Rust projects, [Symposium](https://symposium.dev/) can install the Slint ski
   To check whether Slint is enabled, run `cargo agents status`.
   If your project uses Slint 1.19.0 or older, install the standalone skill with the `GitHub CLI` or `npx skills` tab.
 
-  Symposium doesn't install the preview tools; for those, use the Claude Code or Codex plugin, or the [Slint VS Code extension](./vscode).
+  Symposium doesn't install the preview tools; for those, use the Claude Code or Codex plugin, or the [Slint VS Code extension](../vscode/).
 
   :::note
   To avoid duplicate Slint skills, choose one installation method per agent.
