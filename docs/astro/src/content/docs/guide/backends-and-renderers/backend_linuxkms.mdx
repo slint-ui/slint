@@ -2,7 +2,7 @@
 title: LinuxKMS Backend
 description: LinuxKMS Backend
 ---
-{/* cSpell: ignore linuxkms libinput libseat chvt libudev libgbm libxkbcommon xkbcommon noseat keymap xkeyboard udevadm DMABUF logind CRTC */}
+{/* cSpell: ignore linuxkms libinput libseat chvt libudev libgbm libxkbcommon xkbcommon keymap xkeyboard udevadm DMABUF logind CRTC */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
@@ -43,7 +43,7 @@ and C++.
 <Tabs syncKey="dev-language">
 <TabItem label="Rust" icon="seti:rust">
 
-Disable the default features, select the `compat-1-18` feature, and then combine
+Disable the default features, select the `compat-1-20` feature, and then combine
 `backend-linuxkms` with the capabilities you need:
 
 | Cargo features                                             | libseat | libinput |
@@ -55,8 +55,8 @@ Disable the default features, select the `compat-1-18` feature, and then combine
 
 ```toml
 [dependencies]
-slint = { version = "1.19.0", default-features = false, features = [
-    "compat-1-18",
+slint = { version = "1.20.0", default-features = false, features = [
+    "compat-1-20",
     "backend-linuxkms",
     "backend-linuxkms-libinput",
     "renderer-software",
@@ -65,9 +65,6 @@ slint = { version = "1.19.0", default-features = false, features = [
 
 With the default features instead, the `compat-1-2` feature is enabled and `backend-linuxkms`
 implies libseat and libinput, as it did before Slint 1.18.
-
-The `backend-linuxkms-noseat` feature is deprecated; use `backend-linuxkms-libinput`, which selects
-the same combination.
 
 </TabItem>
 <TabItem label="C++" icon="seti:cpp">
@@ -90,9 +87,6 @@ cmake -DSLINT_FEATURE_BACKEND_LINUXKMS=ON ..
 ```
 
 The configure output reports which of the two libraries the build ends up with.
-
-`SLINT_FEATURE_BACKEND_LINUXKMS_NOSEAT` is deprecated; use
-`SLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT`, which selects the same combination.
 
 </TabItem>
 </Tabs>
@@ -150,10 +144,6 @@ The Skia Vulkan and FemtoVG wgpu renderers show their frames through the Vulkan 
 Elsewhere they render into GBM buffers and show them with a DRM page flip.
 Set the `SLINT_KMS_WGPU_DMABUF` environment variable, to any value, to use GBM buffers even where the extension is available.
 
-:::note[Note]
-This backend is still experimental. The backend has not undergone a great variety of testing on different devices
-and there are [known issues](https://github.com/slint-ui/slint/labels/a%3Abackend-linuxkms).
-:::
 
 Enable the Rust `renderer-skia-software` feature together with a Linux KMS backend feature
 to compile Skia's CPU rendering path without a GPU renderer.

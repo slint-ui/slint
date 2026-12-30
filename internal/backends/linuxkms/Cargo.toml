@@ -61,6 +61,7 @@ renderer-vello = [
   "dep:wgpu-30",
 ]
 libseat = ["dep:libseat"]
+svg = ["i-slint-core/svg"]
 ## Handle mouse, touch and keyboard input via libinput. Without this feature the
 ## backend renders but receives no input events (and libinput, libudev and
 ## libxkbcommon are not needed at build or run time).
@@ -75,7 +76,7 @@ libdlmclient = []
 default = []
 
 [dependencies]
-i-slint-core = { workspace = true, features = ["default", "image-decoders", "svg"] }
+i-slint-core = { workspace = true, features = ["default", "image-decoders"] }
 i-slint-common = { workspace = true, features = ["default"] }
 i-slint-renderer-skia = { workspace = true, features = ["kms"], optional = true }
 i-slint-renderer-anyrender = { workspace = true, optional = true }

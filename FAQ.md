@@ -140,7 +140,12 @@ While your software modules can remain under the MIT-license, the work as a whol
 
 #### What are the Commercial license options?
 
-Check out the pricing plans on our website <https://slint.dev/pricing>.
+If you work for yourself, you can use Slint for free with the Individual plan.
+It covers proprietary applications, including the ones you sell, and embedded systems up to a yearly device limit.
+
+If you work for a company, choose a paid plan based on your company's size.
+
+For device limits and prices, see <https://slint.dev/pricing>.
 
 ## Miscellaneous
 

@@ -71,9 +71,11 @@ export component ComboBoxBase {
     function update-current-value() {
         if root.current-index < 0 || root.current-index >= root.model.length {
             root.current-value = "";
+            root.synced-value = "";
             return;
         }
         root.current-value = root.model[root.current-index];
+        root.synced-value = root.current-value;
     }
 
     changed model => {
@@ -82,6 +84,18 @@ export component ComboBoxBase {
 
     changed current-index => {
         root.update-current-value();
+    }
+
+    // The writes to `current-value` remove its default binding, so follow the current row here:
+    // `changed model` doesn't fire when rows change in place.
+    property <string> current-row-value: root.model[root.current-index];
+    // What `current-value` was last set to here. If it differs, a write is still waiting for
+    // `changed current-value`, which must not be overwritten.
+    property <string> synced-value;
+    changed current-row-value => {
+        if root.current-value == root.synced-value || root.current-value == root.current-row-value {
+            root.update-current-value();
+        }
     }
 
     // A write to `current-value` (host or declarative) expresses "select the row with this
@@ -103,6 +117,7 @@ export component ComboBoxBase {
     // resolution here, once, after the model and current-index have their initial values.
     init => {
         root.reverse-lookup-current-value();
+        root.synced-value = root.current-value;
     }
 
     function reverse-lookup-current-value() {

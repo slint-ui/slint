@@ -21,7 +21,7 @@ import SlintRef from "../../components/SlintRef.astro";
 
 To install Slint, either download the [binary packages](#install-binary-packages) or [build from sources](#build-from-sources).
 
-*Note*: Binary packages are available for only Linux and Windows on x86-64 architecture. The recommended and most flexible way to use the C++ API is to build Slint from sources.
+*Note*: Binary packages are available for Linux on x86-64, arm64, and armhf, and for Windows on x86-64 and arm64. The recommended and most flexible way to use the C++ API is to build Slint from sources.
 
 ### Install Binary Packages
 
@@ -29,18 +29,19 @@ The Slint binary packages work without any Rust development environment.
 
 Steps:
 
-1. Open [https://github.com/slint-ui/slint/releases](https://github.com/slint-ui/slint/releases)
+1. Open the [latest release](https://github.com/slint-ui/slint/releases/latest).
 
-2. Click on the latest release
+2. From the "C++ SDK" section, download the package for your operating system and architecture.
+   For microcontrollers, see the [microcontroller guides](../mcu/intro/).
 
-3. From "Assets" ("XXX" refers to the version of the latest release),
+3. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
+   On Debian and Ubuntu, also install the libraries that the package uses:
 
-   * for Linux x86-64 architecture - download `slint-cpp-XXX-Linux-x86_64.tar.gz`
-   * for Windows x86-64 architecture - download `slint-cpp-XXX-win64-MSVC.exe`
+   ```sh
+   sudo apt install libfontconfig1 libgbm1 libinput10 libxkbcommon0
+   ```
 
-4. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
-
-5. Set environment variables
+4. Set environment variables
 
    * set `CMAKE_PREFIX_PATH` to the installation directory of Slint. Alternatively you can pass `-DCMAKE_PREFIX_PATH=/path/to/installed/slint` argument when invoking cmake. This helps `find_package(Slint)` to find Slint from within a `CMakeLists.txt` file.
 
