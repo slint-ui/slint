@@ -45,7 +45,7 @@ Before you can run this example, make sure you have done the following:
    west init -l --mf demos/zephyr-common/west.yaml ./slint
 
    # If you do not have Slint source yet (this checks out Slint and Zephyr source into slint-zephyr):
-   west init -m https://github.com/slint-ui/slint --mr zephyr --mf demos/zephyr-common/west.yaml slint-zephyr
+   west init -m https://github.com/slint-ui/slint --mf demos/zephyr-common/west.yaml slint-zephyr
    cd slint-zephyr
 
    # Checkout the repositories:
@@ -61,7 +61,7 @@ Before you can run this example, make sure you have done the following:
 6. Zephyr's scripts/requirements.txt file declares additional Python dependencies. Install them with pip.
 
    ```bash
-   pip install -r ~/zephyrproject/zephyr/scripts/requirements.txt
+   pip install -r zephyr/scripts/requirements.txt
    ```
 
 7. [Install the Zephyr SDK](https://docs.zephyrproject.org/latest/develop/getting_started/index.html#install-the-zephyr-sdk) using version [v1.0.1](https://github.com/zephyrproject-rtos/sdk-ng/releases/tag/v1.0.1).
