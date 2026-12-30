@@ -411,6 +411,39 @@ test("reads Slint, image, and font files for the view", async () => {
     }
 });
 
+// Hosts save the published result with the chat, so only a small preview's files go into it.
+// They go into `_meta`, which the model doesn't see, and only in Claude, which is known to accept them.
+test("attaches the files of a small preview to the published result", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slint-preview-"));
+    const connect = (name) => request("initialize", {
+        clientInfo: { name },
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+    });
+    try {
+        await connect("claude-code");
+        const path = join(dir, "main.slint");
+        const image = join(dir, "dot.svg");
+        writeFileSync(path, 'export component Main inherits Window { Image { source: @image-url("dot.svg"); } }');
+        const publish = async (comment) => {
+            writeFileSync(image, `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><!--${comment}--></svg>`);
+            const { structuredContent } = await callTool("check_slint", { path, prepare_preview: true });
+            return callTool("publish_preview", { previewId: structuredContent.previewId });
+        };
+        const small = await publish("small");
+        assert.deepEqual(Object.keys(small._meta["slint/files"]).sort(), [image, path].sort());
+        assert.doesNotMatch(JSON.stringify([small.content, small.structuredContent]), /svg/);
+
+        const large = await publish("x".repeat(1024 * 1024));
+        assert.equal(large._meta, undefined);
+
+        await connect("another-host");
+        assert.equal((await publish("small"))._meta, undefined);
+    } finally {
+        await connect("another-host");
+        rmSync(dir, { recursive: true });
+    }
+});
+
 test("reports a file it can't read as a tool error", async () => {
     for (const name of ["read_slint_file", "read_binary_file"]) {
         const result = await callTool(name, {

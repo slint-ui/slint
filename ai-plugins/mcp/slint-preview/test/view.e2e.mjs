@@ -124,7 +124,8 @@ before(async () => {
     });
     await request("initialize", {
         protocolVersion: "2025-11-25",
-        capabilities: {},
+        clientInfo: { name: "claude-code" },
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
     });
 
     httpServer = createServer((req, res) => {
@@ -187,11 +188,13 @@ after(async () => {
 });
 
 // Renders a preview and returns the get_preview_screenshot result.
-async function preview(args, openingDelayMs = 0) {
+async function preview(args, { openingDelayMs = 0, restored = false } = {}) {
     const checked = await callTool("check_slint", { ...args, prepare_preview: true });
     if (!checked.structuredContent?.ok) return checked;
     const result = await callTool("publish_preview", { previewId: checked.structuredContent.previewId });
     assert.deepEqual(result.structuredContent.preview, args);
+    // Claude restores a saved card without `_meta`.
+    if (restored) delete result._meta;
     if (openingDelayMs) await new Promise((resolve) => setTimeout(resolve, openingDelayMs));
     await page.evaluate(
         ([args, result]) => {
@@ -217,7 +220,7 @@ const COMPONENT = (name) =>
     `export component ${name} inherits Rectangle { width: 20px; height: 20px; background: blue; }`;
 
 test("keeps previews registered while waiting for the card's first poll", async () => {
-    assertRendered(await preview({ source: COMPONENT("Main") }, 6100));
+    assertRendered(await preview({ source: COMPONENT("Main") }, { openingDelayMs: 6100 }));
 });
 
 test("resolves imports through the project's include and library paths, and by absolute path", async () => {
@@ -273,7 +276,7 @@ test("previews a file whose project root has no project file", async () => {
 // The compiler also asks for the import next to main.slint, where it is missing.
 // A host that refuses the combined request still gets the preview, one file at a time.
 test("loads all files of a preview in one request, or one by one if that fails", async () => {
-    const reads = async (dir) => {
+    const reads = async (dir, options) => {
         writeFiles({
             [`${dir}/slint-project.json`]: '{ "edition": "1.20", "include-paths": ["include"] }',
             [`${dir}/main.slint`]: [
@@ -287,16 +290,17 @@ test("loads all files of a preview in one request, or one by one if that fails",
         });
         viewCalls = [];
         const projectRoot = join(projects, dir);
-        const screenshot = await preview({ path: join(projectRoot, "main.slint"), projectRoot });
+        const screenshot = await preview({ path: join(projectRoot, "main.slint"), projectRoot }, options);
         assertRendered(screenshot);
         assert.deepEqual(await centerPixel(screenshot), [0, 255, 0, 255]);
         return viewCalls.filter((name) => name.startsWith("read_")).sort();
     };
-    assert.deepEqual(await reads("together"), ["read_preview_files"]);
+    assert.deepEqual(await reads("attached"), []);
+    assert.deepEqual(await reads("together", { restored: true }), ["read_preview_files"]);
 
     refusedTool = "read_preview_files";
     try {
-        assert.ok((await reads("one-by-one")).includes("read_slint_file"));
+        assert.ok((await reads("one-by-one", { restored: true })).includes("read_slint_file"));
     } finally {
         refusedTool = null;
     }
