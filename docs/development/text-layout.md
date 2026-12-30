@@ -106,8 +106,12 @@ Elision cuts lines that are already shaped and broken; the kept glyphs aren't sh
   Spaces at the end of the line don't count, while `elide` counts them as text when wrapping is off.
 - The paragraph direction decides which side is the start.
   A line of mixed directions is cut in visual order.
-- The last visible line also gets an ellipsis when the height or `max-lines` drops lines below it.
-  If that line fits the width, the ellipsis goes to its end in every mode, so wrapped text is always cut at its end.
+- When the height or `max-lines` drops lines, the ellipsis takes their place.
+  `elide` drops the last lines, and the ellipsis is at the end of the last visible one.
+  `elide-start` drops the first lines, and the ellipsis is at the start of the first visible one.
+  `elide-middle` keeps as many lines of both ends, with one more of the start for an odd number, and the ellipsis is at the end of the last line before the dropped ones.
+  With a single visible line, that is the first line of the text.
+  `kept_lines` in `sharedparley/layout.rs` chooses the lines for `elide-start` and `elide-middle`, and drawing moves up those after the dropped ones.
 - When not even the ellipsis fits, it's drawn alone.
 
 ### Drawing and Geometry Queries

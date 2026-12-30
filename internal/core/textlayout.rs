@@ -261,7 +261,7 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
         let max_lines_from_height = elide.then(|| self.max_lines_that_fit(line_height).max(1));
         let max_lines = [self.max_lines, max_lines_from_height].into_iter().flatten().min();
 
-        let new_line_break_iter = || {
+        let line_breaker = |max_lines| {
             TextLineBreaker::<Font>::new(
                 self.string,
                 &shape_buffer,
@@ -270,13 +270,35 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
                 self.wrap,
             )
         };
+        let new_line_break_iter = || line_breaker(max_lines);
         let mut text_lines = None;
+
+        // `elide-start` and `elide-middle` drop lines at the start and in the middle of the text.
+        // This is the line, among those that are left, that shows the ellipsis for them.
+        let mut line_next_to_dropped = None;
+        if matches!(self.overflow, TextOverflow::ElideStart | TextOverflow::ElideMiddle)
+            && !self.single_line
+            && let Some(max_lines) = max_lines
+        {
+            let mut lines = line_breaker(None).collect::<Vec<_>>();
+            if lines.len() > max_lines {
+                let head = if self.overflow == TextOverflow::ElideMiddle {
+                    max_lines.div_ceil(2)
+                } else {
+                    0
+                };
+                lines.drain(head..lines.len() - (max_lines - head));
+                line_next_to_dropped = Some(head.saturating_sub(1));
+            }
+            text_lines = Some(lines);
+        }
 
         let mut text_height = || {
             if self.single_line {
                 line_height
             } else {
-                let lines = text_lines.insert(new_line_break_iter().collect::<Vec<_>>());
+                let lines =
+                    text_lines.get_or_insert_with(|| new_line_break_iter().collect::<Vec<_>>());
                 line_height.mul_count(lines.len())
             }
         };
@@ -298,10 +320,21 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
             // The last line before the line limit carries the ellipsis just like the last line
             // that fits the height, so `max-lines` truncation is signalled the same way.
             let reached_line_limit = max_lines.is_some_and(|max_lines| line_index + 1 == max_lines);
-            let elide_last_line = elide
-                && line.glyph_range.end < glyphs.len()
-                && (y + line_height * two > self.max_height || reached_line_limit);
-            let elide_start_or_middle = elide_long_line && self.overflow != TextOverflow::Elide;
+            let next_to_dropped = line_next_to_dropped == Some(line_index);
+            let elide_last_line = match self.overflow {
+                TextOverflow::ElideStart => false,
+                TextOverflow::ElideMiddle => next_to_dropped,
+                _ => {
+                    elide
+                        && line.glyph_range.end < glyphs.len()
+                        && (y + line_height * two > self.max_height || reached_line_limit)
+                }
+            };
+            let elide_start_or_middle = match self.overflow {
+                TextOverflow::ElideStart => elide_long_line || next_to_dropped,
+                TextOverflow::ElideMiddle => elide_long_line,
+                _ => false,
+            };
 
             // On a vertically truncated line the ellipsis is anchored right after the text by
             // ignoring trailing whitespace, so it reads "please…" rather than "please   …". The
@@ -487,7 +520,7 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
         baseline_y
     }
 
-    /// Cuts the line of `glyph_range`, which is too wide, for `overflow: elide-start` and
+    /// Cuts the line of `glyph_range`, which has to give way to an ellipsis, for `overflow: elide-start` and
     /// `overflow: elide-middle`.
     /// Returns the glyphs to keep at the left and at the right of the ellipsis.
     fn cut_start_or_middle(
@@ -944,14 +977,13 @@ fn test_elide_start_and_middle() {
 
 #[test]
 fn test_elide_start_and_middle_with_line_breaks() {
-    // Each line is cut on its own. The ellipsis for dropped lines goes to the end of the last
-    // visible line, unless that line has one because it's too wide.
+    // Each line is cut on its own. A line next to dropped ones has an ellipsis too, but only one.
     let render = |height, max_lines| {
         let paragraph = elided_paragraph("01234567\n01\n01234567", 50., height);
         render_elided(TextParagraphLayout { max_lines, ..paragraph })
     };
     let all = [["0123…", "01", "0123…"], ["…4567", "01", "…4567"], ["01…67", "01", "01…67"]];
-    let two = [["0123…", "01…"], ["…4567", "01…"], ["01…67", "01…"]];
+    let two = [["0123…", "01…"], ["…01", "…4567"], ["01…67", "01…67"]];
     assert_eq!(render(30., None), all);
     assert_eq!(render(20., None), two);
     assert_eq!(render(30., Some(2)), two);
@@ -960,14 +992,43 @@ fn test_elide_start_and_middle_with_line_breaks() {
 
 #[test]
 fn test_elide_start_and_middle_of_wrapped_text() {
-    // The missing text is below the last visible line, so every mode cuts that line at its end.
-    let render = |width, height| {
-        let paragraph = elided_paragraph("one two six", width, height);
+    // The ellipsis takes the place of the lines that are missing at the end, at the start, or in
+    // the middle of the text.
+    let render = |text, width, height| {
+        let paragraph = elided_paragraph(text, width, height);
         render_elided(TextParagraphLayout { wrap: TextWrap::WordWrap, ..paragraph })
     };
-    assert_eq!(render(40., 30.), [["one ", "two ", "six"]; 3]);
-    assert_eq!(render(40., 20.), [["one ", "two…"]; 3]);
-    assert_eq!(render(30., 20.), [["one ", "tw…"]; 3]);
+    let three = "one two six";
+    assert_eq!(render(three, 40., 30.), [["one ", "two ", "six"]; 3]);
+    assert_eq!(render(three, 40., 20.), [["one ", "two…"], ["…two", "six"], ["one…", "six"]]);
+    assert_eq!(render(three, 30., 20.), [["one ", "tw…"], ["…wo", "six"], ["on…", "six"]]);
+    // A single line can't show both ends of the text.
+    assert_eq!(render(three, 40., 10.), [["one…"], ["…six"], ["one…"]]);
+    assert_eq!(
+        render("one two six ten", 40., 30.),
+        [["one ", "two ", "six…"], ["…two", "six ", "ten"], ["one ", "two…", "ten"]]
+    );
+}
+
+#[test]
+fn test_elide_start_and_middle_align_the_visible_lines() {
+    for overflow in [TextOverflow::Elide, TextOverflow::ElideStart, TextOverflow::ElideMiddle] {
+        let paragraph = TextParagraphLayout {
+            wrap: TextWrap::WordWrap,
+            vertical_alignment: TextVerticalAlignment::Bottom,
+            overflow,
+            ..elided_paragraph("one two six ten", 40., 25.)
+        };
+        let mut positions = Vec::new();
+        paragraph.layout_lines(
+            &mut |_, _, line_y, _, _| {
+                positions.push(line_y);
+                core::ops::ControlFlow::Continue(())
+            },
+            None,
+        );
+        assert_eq!(positions, [5f32, 15.], "{overflow:?}");
+    }
 }
 
 #[test]

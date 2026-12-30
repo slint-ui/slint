@@ -1104,8 +1104,9 @@ fn build(l: &mut Loader) {
         /// ```
         in property <TextHorizontalAlignment> horizontal-alignment;
         /// The maximum number of lines to display. Wrapped lines count towards the limit, and
-        /// with `overflow` set to `elide`, `elide-start`, or `elide-middle`, the ellipsis is placed
-        /// on the last visible line.
+        /// with `overflow` set to `elide`, the ellipsis is placed on the last visible line.
+        /// With `elide-start`, the last lines are visible, and the ellipsis is on the first of them.
+        /// With `elide-middle`, the first and the last lines are visible, and the ellipsis is between them.
         /// Values less than or equal to zero don't limit the number of lines.
         @since("1.18") in property <int> max-lines;
         /// The text rendered.

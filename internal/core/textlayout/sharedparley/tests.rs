@@ -502,13 +502,55 @@ struct DrawnLine {
 }
 
 /// Returns the last line that `TextParagraph::draw` draws of a paragraph.
+/// `layout` doesn't drop lines at the start or in the middle of the text.
 fn last_drawn_line(layout: &Layout, paragraph_index: usize) -> DrawnLine {
-    let paragraph = &layout.paragraphs[paragraph_index];
     let (last_line, needs_ellipsis) = match layout.visible_extent() {
         Some(cut) if cut.last_paragraph == paragraph_index => (cut.last_line, cut.needs_ellipsis),
-        _ => (paragraph.layout.lines().len() - 1, false),
+        _ => (layout.paragraphs[paragraph_index].layout.lines().len() - 1, false),
     };
-    let line = paragraph.layout.lines().nth(last_line).unwrap();
+    drawn_line_at(layout, paragraph_index, last_line, needs_ellipsis)
+}
+
+/// Returns the lines drawn when `layout` drops some at the start or in the middle of the text,
+/// with their top edges.
+fn drawn_kept_lines(layout: &Layout) -> Vec<(f32, DrawnLine)> {
+    let kept = layout.kept_lines.as_ref().expect("no line is dropped");
+    let mut drawn = Vec::new();
+    for after_dropped in [false, true] {
+        let mut first_line = 0;
+        for (index, paragraph) in layout.paragraphs.iter().enumerate() {
+            let line_count = paragraph.layout.lines().len();
+            if let Some(lines) =
+                layout.drawn_kept_lines(kept, after_dropped, first_line, line_count)
+            {
+                for line_index in lines.first..=lines.last {
+                    let line = paragraph.layout.lines().nth(line_index).unwrap();
+                    let top = layout.y_offset + paragraph.y - lines.shift;
+                    drawn.push((
+                        top.get() + line.metrics().block_min_coord,
+                        drawn_line_at(
+                            layout,
+                            index,
+                            line_index,
+                            lines.ellipsis_line == Some(line_index),
+                        ),
+                    ));
+                }
+            }
+            first_line += line_count;
+        }
+    }
+    drawn
+}
+
+fn drawn_line_at(
+    layout: &Layout,
+    paragraph_index: usize,
+    line_index: usize,
+    needs_ellipsis: bool,
+) -> DrawnLine {
+    let paragraph = &layout.paragraphs[paragraph_index];
+    let line = paragraph.layout.lines().nth(line_index).unwrap();
     let elision = layout.line_elision(
         &line,
         paragraph.layout.is_rtl(),
@@ -852,50 +894,118 @@ fn test_elide_start_and_middle_cut_each_paragraph() {
 }
 
 #[test]
-fn test_elide_start_and_middle_with_dropped_lines() {
-    // The ellipsis for lines that `max-lines` or the height drops goes to the end of the last
-    // visible line, like with `elide`. If that line is too wide, the ellipsis that cuts it is
-    // enough.
+fn test_elide_start_and_middle_with_dropped_paragraphs() {
+    // Two of the three lines fit. If the line next to the dropped one is too wide, the ellipsis
+    // that cuts it is enough.
     let font_ctx = &mut test_font_context();
-    let text = "one two three four\nFive";
-    for (max_lines, max_height) in [(Some(1), None), (None, Some(LogicalLength::new(20.)))] {
-        for text_overflow in ELIDE_START_AND_MIDDLE {
-            let mut drawn = |text: &str, width, text_overflow| {
+    let builder = super::shaping::plain_builder_for_tests();
+    let text = "one two three\nfour five six\nseven eight nine";
+    for (max_lines, max_height) in [(Some(2), None), (None, Some(LogicalLength::new(35.)))] {
+        for width in [200., 70.] {
+            for text_overflow in ELIDE_START_AND_MIDDLE {
                 let options = LayoutOptions {
                     max_lines,
                     max_height,
                     ..overflow_options(width, text_overflow)
                 };
-                drawn_line(font_ctx, text, options)
-            };
-            let fitting = drawn(text, 200., text_overflow);
-            assert!(fitting.ellipsis.is_some() && fitting.right.is_empty(), "{text_overflow:?}");
-            assert_eq!(fitting, drawn(text, 200., TextOverflow::Elide), "{text_overflow:?}");
-            let too_wide = drawn(text, 70., text_overflow);
-            assert!(!too_wide.right.is_empty(), "{text_overflow:?}");
-            assert_eq!(too_wide, drawn("one two three four", 70., text_overflow));
+                let layout = layout_text_in_context(font_ctx, text, &builder, options);
+                let [(_, first), (_, second)] = &drawn_kept_lines(&layout)[..] else {
+                    panic!("two lines are visible");
+                };
+                assert!(first.ellipsis.is_some(), "{text_overflow:?}: {first:?}");
+                if text_overflow == TextOverflow::ElideStart {
+                    assert!(first.left.is_empty(), "{first:?}");
+                } else {
+                    assert_eq!(first.right.is_empty(), width == 200., "{first:?}");
+                }
+                let options = overflow_options(width, text_overflow);
+                assert_eq!(*second, drawn_line(font_ctx, "seven eight nine", options));
+            }
         }
     }
 }
 
 #[test]
 fn test_elide_start_and_middle_of_wrapped_text() {
-    // What is missing of wrapped text is below its last visible line, so the ellipsis goes to the
-    // end of that line whatever the mode.
+    // The ellipsis takes the place of the lines missing at the start or in the middle of the text.
+    // The lines after it move up, and the others stay as they are in the whole text.
     let font_ctx = &mut test_font_context();
     let builder = super::shaping::wrap_builder_for_tests();
-    for text in ["abc ".repeat(12), "\u{5d0}\u{5d1}\u{5d2} ".repeat(12)] {
-        for (max_lines, max_height) in [(Some(2), None), (None, Some(LogicalLength::new(35.)))] {
-            let mut drawn = |text_overflow| {
-                let options =
-                    LayoutOptions { max_lines, max_height, ..overflow_options(60., text_overflow) };
-                last_drawn_line(&layout_text_in_context(font_ctx, &text, &builder, options), 0)
-            };
-            let elided = drawn(TextOverflow::Elide);
-            assert!(elided.ellipsis.is_some(), "{text:?} isn't cut");
-            for text_overflow in ELIDE_START_AND_MIDDLE {
-                assert_eq!(drawn(text_overflow), elided, "{text:?} with {text_overflow:?}");
+    let ids = |glyphs: &[(u32, XRange)]| glyphs.iter().map(|&(id, _)| id).collect::<Vec<_>>();
+    for text in ["abc def ghi ".repeat(4), "\u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4} ".repeat(6)] {
+        let mut layout = |options| layout_text_in_context(font_ctx, &text, &builder, options);
+        let whole = layout(overflow_options(60., TextOverflow::Clip));
+        let line_count = whole.paragraphs[0].layout.lines().len();
+        assert!(line_count > 4, "{text:?} has {line_count} lines");
+        let line_height = whole.height.get() / line_count as f32;
+        for visible in [1usize, 2, 3] {
+            for by_height in [false, true] {
+                for (text_overflow, head) in [
+                    (TextOverflow::ElideStart, 0),
+                    (TextOverflow::ElideMiddle, visible.div_ceil(2)),
+                ] {
+                    let context =
+                        alloc::format!("{text:?} {visible} {by_height} {text_overflow:?}");
+                    let height = line_height * (visible as f32 + 0.5);
+                    let cut = layout(LayoutOptions {
+                        max_lines: (!by_height).then_some(visible),
+                        max_height: by_height.then_some(LogicalLength::new(height)),
+                        ..overflow_options(60., text_overflow)
+                    });
+                    let drawn = drawn_kept_lines(&cut);
+                    assert_eq!(drawn.len(), visible, "{context}");
+                    for (index, (top, line)) in drawn.iter().enumerate() {
+                        assert!(
+                            (top - line_height * index as f32).abs() < 0.05,
+                            "{context}: {top}"
+                        );
+                        let whole_index =
+                            if index < head { index } else { line_count - visible + index };
+                        let whole_line = ids(&drawn_line_at(&whole, 0, whole_index, false).left);
+                        let kept = [ids(&line.left), ids(&line.right)].concat();
+                        let next_to_dropped = index == head.saturating_sub(1);
+                        assert_eq!(line.ellipsis.is_some(), next_to_dropped, "{context}");
+                        if next_to_dropped {
+                            assert!(
+                                !kept.is_empty() && kept.len() <= whole_line.len(),
+                                "{context}"
+                            );
+                            let at_left = whole_line.starts_with(&kept);
+                            assert!(at_left || whole_line.ends_with(&kept), "{context}");
+                        } else {
+                            assert_eq!(kept, whole_line, "{context}");
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_align_the_visible_lines() {
+    let font_ctx = &mut test_font_context();
+    let builder = super::shaping::wrap_builder_for_tests();
+    let text = "abc ".repeat(12);
+    for text_overflow in ELIDE_START_AND_MIDDLE {
+        let mut layout = |vertical_align| {
+            let options = LayoutOptions {
+                vertical_align,
+                max_lines: Some(2),
+                max_height: Some(LogicalLength::new(100.)),
+                ..overflow_options(60., text_overflow)
+            };
+            layout_text_in_context(font_ctx, &text, &builder, options)
+        };
+        let lines = drawn_kept_lines(&layout(TextVerticalAlignment::Top));
+        let height = 2. * (lines[1].0 - lines[0].0);
+        for (vertical_align, expected) in [
+            (TextVerticalAlignment::Top, 0.),
+            (TextVerticalAlignment::Center, (100. - height) / 2.),
+            (TextVerticalAlignment::Bottom, 100. - height),
+        ] {
+            let (top, _) = drawn_kept_lines(&layout(vertical_align))[0];
+            assert!((top - expected).abs() < 0.05, "{top} with {vertical_align:?}");
         }
     }
 }

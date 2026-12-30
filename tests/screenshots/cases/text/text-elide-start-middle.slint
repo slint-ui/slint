@@ -52,8 +52,8 @@ component Column inherits Rectangle {
         overflow: root.overflow;
     }
 
-    // Each line is cut on its own. The last visible line has a single ellipsis, although there is
-    // another line below it.
+    // Each line is cut on its own. One line doesn't fit, and the line next to it has a single
+    // ellipsis.
     ElidedText {
         x: 0px;
         y: 40px;
@@ -63,7 +63,7 @@ component Column inherits Rectangle {
         overflow: root.overflow;
     }
 
-    // Wrapped text is cut at its end.
+    // Wrapped text shows its last lines, or its first and its last ones.
     ElidedText {
         x: 0px;
         y: 94px;

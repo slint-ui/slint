@@ -77,11 +77,11 @@ macro_rules! for_each_enums {
                 /// The text will be elided with `…` at its end.
                 Elide,
                 /// Elides the text with `…` at its start.
-                /// Wrapped text is elided at its end, like with `elide`.
+                /// If only some lines are visible, they're the last ones, with the `…` on the first of them.
                 #[since("1.20")]
                 ElideStart,
                 /// Elides the text with `…` in its middle.
-                /// Wrapped text is elided at its end, like with `elide`.
+                /// If only some lines are visible, they're the first and the last ones, with the `…` between them.
                 #[since("1.20")]
                 ElideMiddle,
             }
