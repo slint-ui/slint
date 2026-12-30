@@ -581,6 +581,34 @@ struct FlickableDataInner {
     pending_flicked: bool,
 }
 
+/// The axes along which a Flickable has something to pan.
+#[derive(Clone, Copy)]
+struct PanAxes {
+    x: bool,
+    y: bool,
+}
+
+impl PanAxes {
+    fn of(flick: Pin<&Flickable>, flick_rc: &ItemRc) -> Self {
+        let geometry = Flickable::geometry_without_virtual_keyboard(flick_rc);
+        let zero = LogicalLength::zero();
+        Self {
+            x: flick.content_width() > geometry.width_length() || flick.content_x() != zero,
+            y: flick.content_height() > geometry.height_length() || flick.content_y() != zero,
+        }
+    }
+
+    fn any(self) -> bool {
+        self.x || self.y
+    }
+
+    /// Whether the drag is long enough to pan along one of the axes.
+    fn exceeds_threshold(self, delta: LogicalVector) -> bool {
+        (self.x && abs(delta.x_length()) > DISTANCE_THRESHOLD)
+            || (self.y && abs(delta.y_length()) > DISTANCE_THRESHOLD)
+    }
+}
+
 impl FlickableDataInner {
     /// Lose momentum if certain conditions are not fulfilled
     fn maybe_lose_momentum(&mut self, tick: &Instant) {
@@ -1291,7 +1319,7 @@ impl FlickableData {
             MouseEvent::Pressed {
                 position, button: PointerEventButton::Left, event_time, ..
             } => {
-                if inner.capture_events.is_none() && !Self::can_pan(flick, flick_rc) {
+                if inner.capture_events.is_none() && !PanAxes::of(flick, flick_rc).any() {
                     // There is nothing to pan in either direction: don't hold up the press waiting to see if it turns into a drag,
                     // just let it fall through to whatever is underneath,
                     // the same way wheel events already are when the Flickable can't scroll in their direction.
@@ -1329,7 +1357,7 @@ impl FlickableData {
                             let mouse_delta = *position - pressed_mouse_position;
 
                             crate::animations::current_tick() - pressed_time <= DURATION_THRESHOLD
-                                && self.should_capture_mouse_direction(mouse_delta, flick, flick_rc)
+                                && PanAxes::of(flick, flick_rc).exceeds_threshold(mouse_delta)
                         },
                     );
                 if do_intercept {
@@ -1407,45 +1435,6 @@ impl FlickableData {
         }
     }
 
-    fn should_capture_mouse_direction(
-        &self,
-        mouse_delta: LogicalVector,
-        flick: Pin<&Flickable>,
-        flick_rc: &ItemRc,
-    ) -> bool {
-        let flickable_geometry = Flickable::geometry_without_virtual_keyboard(flick_rc);
-        let flickable_width = flickable_geometry.width_length();
-        let flickable_height = flickable_geometry.height_length();
-        let content_width = flick.content_width();
-        let content_height = flick.content_height();
-        let zero = LogicalLength::zero();
-
-        // We should capture the mouse movement, if the flickable can move in this
-        // axis, and the mouse has moved more than the threshold in this axis.
-        let should_capture_x = (content_width > flickable_width || flick.content_x() != zero)
-            && abs(mouse_delta.x_length()) > DISTANCE_THRESHOLD;
-        let should_capture_y = (content_height > flickable_height || flick.content_y() != zero)
-            && abs(mouse_delta.y_length()) > DISTANCE_THRESHOLD;
-        should_capture_x || should_capture_y
-    }
-
-    /// Whether the flickable has any content to pan in either direction, regardless of mouse movement.
-    /// Used to decide whether a press that no descendant claimed is worth grabbing,
-    /// mirroring the direction check wheel events already get in `handle_mouse_filter`.
-    fn can_pan(flick: Pin<&Flickable>, flick_rc: &ItemRc) -> bool {
-        let flickable_geometry = Flickable::geometry_without_virtual_keyboard(flick_rc);
-        let flickable_width = flickable_geometry.width_length();
-        let flickable_height = flickable_geometry.height_length();
-        let content_width = flick.content_width();
-        let content_height = flick.content_height();
-        let zero = LogicalLength::zero();
-
-        let can_pan_x = content_width > flickable_width || flick.content_x() != zero;
-        let can_pan_y = content_height > flickable_height || flick.content_y() != zero;
-
-        can_pan_x || can_pan_y
-    }
-
     fn handle_mouse(
         &self,
         flick: Pin<&Flickable>,
@@ -1506,9 +1495,7 @@ impl FlickableData {
                         history,
                     );
 
-                    if is_capturing
-                        || self.should_capture_mouse_direction(mouse_delta, flick, flick_rc)
-                    {
+                    if is_capturing || PanAxes::of(flick, flick_rc).exceeds_threshold(mouse_delta) {
                         // The drag event is meant to move the content, set it to the new position
                         // and start capturing mouse events.
                         let content_x = (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick);
