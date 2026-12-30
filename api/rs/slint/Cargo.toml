@@ -31,16 +31,22 @@ default = [
 ]
 
 ## Mandatory feature:
-## This feature is required to keep the compatibility with Slint 1.18
+## This feature is required to keep the compatibility with Slint 1.20
 ## Newer patch version may put current functionality behind a new feature
 ## that would be enabled by default only if this feature was added.
 ## [More info in this blog post](https://slint.dev/blog/rust-adding-default-cargo-feature.html)
-"compat-1-18" = []
+"compat-1-20" = []
+"compat-1-18" = ["compat-1-20", "i-slint-backend-selector/svg"]
 "compat-1-2" = ["compat-1-18", "i-slint-backend-linuxkms?/libseat", "i-slint-backend-linuxkms?/libinput"]
 "compat-1-0" = ["compat-1-2", "renderer-software"]
 
 ## Enable use of the Rust standard library.
 std = ["i-slint-core/std", "i-slint-renderer-software?/std"]
+
+## Render `.svg` images, including the icons of the std-widgets,
+## such as the check mark of a `CheckBox`.
+## This also provides `Image::load_from_svg_data()`.
+svg = ["i-slint-core/svg"]
 
 ## Enable the translations using [gettext](https://www.gnu.org/software/gettext/gettext)
 ##

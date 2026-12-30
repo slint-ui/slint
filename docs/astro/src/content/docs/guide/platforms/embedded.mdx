@@ -26,6 +26,8 @@ with working OpenGL ES 2.0 (or newer) or Vulkan drivers. We've had success runni
 For C++ applications see [meta-slint](https://github.com/slint-ui/meta-slint) for recipes.
 
 Rust applications work out of the box with Yocto's Rust support.
+
+TI's Linux SDK for AM62x has [its own guide to Slint](https://software-dl.ti.com/processor-sdk-linux/esd/AM62X/latest/exports/docs/linux/Demo_User_Guides/GUI_Frameworks_User_Guide.html).
 </TabItem>
 <TabItem label="Torizon">
 Toradex provides [Torizon OS](https://developer.toradex.com/torizon/), a Linux based platform for its embedded devices that packages applications in docker containers.
@@ -239,6 +241,15 @@ You can start with the template <ReleaseLink id="slint-cpp-template-stm32h747i-d
 
 </TabItem>
 </Tabs>
+
+### NXP (i.MX RT and MCX)
+
+C++ demos that run on Zephyr:
+
+- **MIMXRT1170-EVKB** (Cortex-M7): [printer demo](https://github.com/slint-ui/slint/tree/master/demos/printerdemo/zephyr)
+- **FRDM-MCXN947** (Cortex-M33): [printer demo for small displays](https://github.com/slint-ui/slint/tree/master/demos/printerdemo_mcu/zephyr)
+
+Each README lists the display and the build steps.
 
 ### Raspberry Pi (Pico)
 

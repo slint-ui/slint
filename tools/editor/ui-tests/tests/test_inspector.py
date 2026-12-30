@@ -835,12 +835,12 @@ def test_color_field_shows_gradients_and_property_references(
 
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
-        for element, label in (
+        for element_id, label in (
             ("linear", "Linear Gradient"),
             ("radial", "Radial Gradient"),
             ("conic", "Conic Gradient"),
         ):
-            select_outline_row(window, element)
+            select_outline_row(window, element_id)
             wait_until(lambda label=label: next(iter(elements(window, label)), None))
             assert not elements(
                 window,
