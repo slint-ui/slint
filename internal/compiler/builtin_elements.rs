@@ -3350,42 +3350,6 @@ fn build(l: &mut Loader) {
         /// The color for drawing the outline of the path.
         in property <brush> stroke;
         /// The width of the outline.
-        ///
-        /// Unless `fit` is `preserve`, the path is scaled to fit into the element's size minus the `stroke-width`,
-        /// so that the outline stays inside the element.
-        /// Changing the `stroke-width` therefore also changes the size and position of the path.
-        /// To prevent this, add the `stroke-width` to the element's width and height, and define a view box.
-        /// For example, the two rings of this countdown have the same radius, although their widths differ:
-        ///
-        /// ```slint
-        /// component Ring inherits Path {
-        ///     // The part of the ring to draw, from 0 to 1.
-        ///     in property <float> value: 1;
-        ///     // A full circle would start and end at the same point, which draws nothing.
-        ///     property <float> part: clamp(root.value, 0, 0.9999);
-        ///     width: 100px + self.stroke-width;
-        ///     height: self.width;
-        ///     viewbox-width: 100;
-        ///     viewbox-height: 100;
-        ///     MoveTo { x: 50; y: 0; }
-        ///     ArcTo {
-        ///         x: 50 + 50 * sin(root.part * 360deg);
-        ///         y: 50 - 50 * cos(root.part * 360deg);
-        ///         radius-x: 50;
-        ///         radius-y: 50;
-        ///         large-arc: root.part > 0.5;
-        ///         sweep: true;
-        ///     }
-        /// }
-        ///
-        /// export component Example inherits Window {
-        ///     in property <float> remaining: 0.7;
-        ///     width: 140px;
-        ///     height: 140px;
-        ///     Ring { stroke: lightgray; stroke-width: 4px; }
-        ///     Ring { stroke: royalblue; stroke-width: 12px; value: root.remaining; }
-        /// }
-        /// ```
         in property <length> stroke-width;
         /// The appearance of the ends of the path's outline.
         @since("1.10") in property <LineCap> stroke-line-cap;
