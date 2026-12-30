@@ -1,0 +1,242 @@
+---
+title: Embedded Linux
+description: Build a C++ application for an embedded Linux device such as a Raspberry Pi, run it with or without a windowing system, and start it with the device.
+---
+{/* cSpell: ignore armhf bindir bitbake crossbuild fontconfig getty gles journalctl libgbm libgles libinput libxkbcommon OECMAKE PACKAGECONFIG raspi SRCREV unitdir usermod whinlatter */}
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+import SlintRef from "../../components/SlintRef.astro";
+
+This page shows how to build a C++ application for an embedded Linux device, run it with or without a windowing system, and start it with the device.
+The commands are for Debian based systems, such as Raspberry Pi OS and Ubuntu.
+If you build your own Linux image with Yocto, go to [Yocto](#yocto).
+
+## What You Need
+
+- A device with arm64, armhf, or x86-64 Linux, and glibc 2.35 or newer. Debian 12 and Ubuntu 22.04 are new enough.
+- A display that Linux supports through DRM/KMS.
+- An application, for example from the [Slint C++ template](https://github.com/slint-ui/slint-cpp-template).
+- The [Slint binary package](../cmake/#install-binary-packages) for the architecture of the device. You don't need Rust.
+
+Install these libraries on the device:
+
+```sh
+sudo apt install libfontconfig1 libgbm1 libinput10 libxkbcommon0 libegl1 libgles2
+```
+
+## Build
+
+In the commands below, `~/slint-package` is the directory with the unpacked Slint package.
+
+Build on the device itself, or cross-compile on your development computer, which is usually faster for large applications.
+
+<Tabs>
+<TabItem label="On the device">
+
+This works on arm64 and x86-64.
+
+```sh
+sudo apt install cmake g++
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=~/slint-package -DDEFAULT_SLINT_EMBED_RESOURCES=embed-files
+cmake --build build
+```
+
+</TabItem>
+<TabItem label="Cross-compile">
+
+Use a development computer or container with the same version of Debian as the device.
+For a device with armhf, replace `arm64` with `armhf`, `aarch64-linux-gnu` with `arm-linux-gnueabihf`, and `aarch64` with `armv7l`.
+
+```sh
+sudo dpkg --add-architecture arm64
+sudo apt update
+sudo apt install cmake make crossbuild-essential-arm64 libfontconfig1 libfontconfig1:arm64 libgbm1:arm64 libinput10:arm64 libxkbcommon0:arm64
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=~/slint-package -DDEFAULT_SLINT_EMBED_RESOURCES=embed-files \
+    -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++
+cmake --build build
+```
+
+</TabItem>
+</Tabs>
+
+`embed-files` puts images and fonts into the application, so that you don't have to copy them to the device.
+See [Resource Embedding](../cmake-reference/resource-embedding/).
+
+## Install
+
+Put the application and the Slint library into one directory on the device:
+
+```sh
+sudo mkdir -p /opt/my_application
+sudo cp build/my_application ~/slint-package/lib/libslint_cpp.so /opt/my_application/
+```
+
+If you cross-compiled, copy both files to the device first, for example with `scp`.
+
+## Run Without a Windowing System
+
+The application fills the whole screen, and the device needs neither Wayland nor X11.
+Slint draws straight to the screen with the <SlintRef href="guide/backends-and-renderers/backend_linuxkms/" label="LinuxKMS backend" code={false} />.
+Only one program can do this at a time, so stop the desktop or compositor first, if there is one.
+On a Raspberry Pi, use Raspberry Pi OS Lite, or select "Console" as the boot option in `raspi-config`.
+
+Allow your user to use the screen and the input devices, then log in again:
+
+```sh
+sudo usermod -aG video,render,input $USER
+```
+
+Start the application:
+
+```sh
+SLINT_BACKEND=linuxkms LD_LIBRARY_PATH=/opt/my_application /opt/my_application/my_application
+```
+
+Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Backspace</kbd> to quit.
+
+A warning about `/dev/tty0` is expected here.
+Without root, Slint can't turn off the text console, so the console also receives what you type.
+With the service below this is harmless, because it stops the login prompt there.
+
+These environment variables help when something doesn't look right:
+
+| Variable | What it does |
+|----------|--------------|
+| `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console` | Prints which renderer is used. |
+| `SLINT_BACKEND=linuxkms-software` | Draws without the GPU. |
+| `SLINT_DRM_OUTPUT=list` | Lists the displays. Set it to a name from the list to select one. |
+| `SLINT_KMS_ROTATION=90` | Rotates the user interface. |
+| `SLINT_SCALE_FACTOR=1.5` | Makes everything larger. |
+
+## Start with the Device
+
+Create `/etc/systemd/system/my_application.service`, and replace `my_user`:
+
+```ini
+[Unit]
+Description=My Application
+Conflicts=getty@tty1.service
+After=getty@tty1.service systemd-user-sessions.service
+
+[Service]
+User=my_user
+SupplementaryGroups=video render input
+Environment=SLINT_BACKEND=linuxkms
+Environment=LD_LIBRARY_PATH=/opt/my_application
+ExecStart=/opt/my_application/my_application
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`Conflicts` stops the login prompt on the screen, so that it doesn't receive what people type into your application.
+`Restart` starts the application again when it stops.
+
+Turn it on:
+
+```sh
+sudo systemctl enable --now my_application
+```
+
+To see the output of the application, run `journalctl -u my_application`.
+
+## With Wayland or X11
+
+If the device already runs a Wayland compositor or an X server, Slint uses it.
+The Slint binary package supports both.
+Without `SLINT_BACKEND`, Slint chooses in this order:
+
+1. Wayland, if `WAYLAND_DISPLAY` is set.
+2. X11, if `DISPLAY` is set.
+3. Drawing straight to the screen.
+
+For X11, install these libraries too:
+
+```sh
+sudo apt install libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0
+```
+
+Start the application in full screen:
+
+```sh
+SLINT_FULLSCREEN=1 LD_LIBRARY_PATH=/opt/my_application /opt/my_application/my_application
+```
+
+On X11, full screen needs a window manager.
+
+To start it with the device, change the service above:
+
+- Remove the `Conflicts` line, and replace `SLINT_BACKEND=linuxkms` with `SLINT_FULLSCREEN=1`.
+- For Wayland, set `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY` to the values of the compositor, and `User` to the user that runs it.
+- For X11, set `DISPLAY`.
+
+With Yocto, `slint-cpp` supports Wayland or X11 if `DISTRO_FEATURES` contains `wayland` or `x11`.
+
+See the <SlintRef href="guide/backends-and-renderers/backend_winit/" label="Winit backend" code={false} /> for more options.
+
+## Yocto
+
+With Yocto, your application and Slint become part of the image.
+The [meta-slint](https://github.com/slint-ui/meta-slint) layer has the recipes for Slint.
+See its README for the Yocto releases and the other layers that it needs.
+
+Your application's `CMakeLists.txt` needs `find_package(Slint)`, as in the [Slint C++ template](https://github.com/slint-ui/slint-cpp-template).
+
+1. Add a `my_application.service` file to your application's repository:
+
+   ```ini
+   [Unit]
+   Description=My Application
+   Conflicts=getty@tty1.service
+   After=getty@tty1.service
+
+   [Service]
+   Environment=SLINT_BACKEND=linuxkms
+   ExecStart=/usr/bin/my_application
+   Restart=always
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   This service runs the application as root.
+
+2. Add a recipe to your own layer, for example `my-application_1.0.bb`:
+
+   ```txt
+   SUMMARY = "My Application"
+   # The license of your application. "CLOSED" means proprietary.
+   LICENSE = "CLOSED"
+
+   SRC_URI = "git://github.com/me/my_application.git;protocol=https;branch=main"
+   SRCREV = "..."
+   # Only for releases before whinlatter:
+   # S = "${WORKDIR}/git"
+
+   inherit cmake slint systemd
+
+   EXTRA_OECMAKE += "-DDEFAULT_SLINT_EMBED_RESOURCES=embed-files"
+   SYSTEMD_SERVICE:${PN} = "my_application.service"
+
+   do_install() {
+       install -Dm 0755 ${B}/my_application ${D}${bindir}/my_application
+       install -Dm 0644 ${S}/my_application.service ${D}${systemd_system_unitdir}/my_application.service
+   }
+   ```
+
+3. Add this to `conf/local.conf`, where "XXX" is the Slint version:
+
+   ```txt
+   PREFERRED_VERSION_slint-cpp = "XXX"
+   PREFERRED_VERSION_slint-cpp-native = "XXX"
+   PACKAGECONFIG:append:pn-slint-cpp = " backend-linuxkms"
+   DISTRO_FEATURES:append = " opengl"
+   INIT_MANAGER = "systemd"
+   IMAGE_INSTALL:append = " my-application liberation-fonts"
+   ```
+
+   Without the first two lines, Yocto builds the development version of Slint.
+   `liberation-fonts` is an example: the image needs at least one font.
+
+4. Build your image with `bitbake`.
