@@ -418,19 +418,19 @@ pub struct Texture<'a> {
 
 impl<'a> Texture<'a> {
     pub fn source_size(&self) -> PhysicalSize {
+        let bpp = self.format.bpp();
         let mut len = self.data.len();
         if self.format == TexturePixelFormat::SignedDistanceField {
             len -= 1;
-        } else {
-            len /= self.format.bpp();
         }
         let stride = self.pixel_stride as usize;
-        let h = len / stride;
-        let w = len % stride;
-        if w == 0 {
+        let byte_stride = stride * bpp;
+        let h = len / byte_stride;
+        let last_row = len % byte_stride;
+        if last_row == 0 {
             PhysicalSize::new(stride as _, h as _)
         } else {
-            PhysicalSize::new(w as _, (h + 1) as _)
+            PhysicalSize::new((last_row / bpp) as _, (h + 1) as _)
         }
     }
 
