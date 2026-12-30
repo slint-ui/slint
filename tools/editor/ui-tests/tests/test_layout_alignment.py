@@ -28,6 +28,8 @@ LABELS = {
     "space-evenly": "Space evenly",
     "row": "Row",
     "column-reverse": "Column reverse",
+    "wrap": "Wrap",
+    "no-wrap": "No wrap",
 }
 
 
@@ -79,6 +81,15 @@ LABELS = {
             b"        y: 280px;\n        width: 200px;\n",
             b"        y: 280px;\n        width: 200px;\n        flex-direction: column-reverse;\n",
         ),
+        (
+            "default-flexbox-layout",
+            "FlexboxLayout",
+            "Flex Wrap",
+            "wrap",
+            "no-wrap",
+            b"        y: 280px;\n        width: 200px;\n",
+            b"        y: 280px;\n        width: 200px;\n        flex-wrap: no-wrap;\n",
+        ),
     ],
     ids=(
         "horizontal-layout-alignment",
@@ -86,6 +97,7 @@ LABELS = {
         "flexbox-layout-alignment",
         "flexbox-layout-line-alignment",
         "flexbox-layout-direction",
+        "flexbox-layout-wrap",
     ),
 )
 def test_layout_alignment_writes_exact_source(
