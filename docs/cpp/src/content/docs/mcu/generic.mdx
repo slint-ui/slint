@@ -23,15 +23,17 @@ following generic instructions on what's needed to compile and use Slint.
 
 ## Install Slint
 
-For Cortex-M4F and Cortex-M7F, download the [prebuilt library](#prebuilt-library).
+For Cortex-M4F, Cortex-M7F, and Cortex-M33 with FPU, download the [prebuilt library](#prebuilt-library).
 For other chips, [build Slint from source](#build-from-source).
 
 ### Prebuilt Library
 
 The prebuilt library works without a Rust development environment.
 
-1. Open the [latest release](https://github.com/slint-ui/slint/releases/latest), then download and extract `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz`.
+1. Open the [latest release](https://github.com/slint-ui/slint/releases/latest), then download and extract the archive for your chip.
    Replace `VERSION` with the version you see.
+   * Cortex-M4F and Cortex-M7F: `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz`
+   * Cortex-M33 with FPU: `Slint-cpp-VERSION-thumbv8m.main-none-eabihf.tar.gz`
 2. Set `CMAKE_PREFIX_PATH` to the extracted directory, so that `find_package(Slint)` finds it.
 3. Pass `-DDEFAULT_SLINT_EMBED_RESOURCES=embed-for-software-renderer` to CMake, to embed images and fonts in the binary.
 
