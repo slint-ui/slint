@@ -17,6 +17,8 @@ build = "build.rs"
 path = "lib.rs"
 
 [features]
+std = ["i-slint-renderer-software?/image-decoders"]
+
 backend-winit = ["backend-winit-x11", "backend-winit-wayland"]
 backend-winit-x11 = ["i-slint-backend-winit/x11"]
 backend-winit-wayland = ["i-slint-backend-winit/wayland"]
@@ -78,6 +80,7 @@ renderer-skia-software = [
   "i-slint-backend-linuxkms?/renderer-skia-software",
 ]
 renderer-software = [
+  "dep:i-slint-renderer-software",
   "i-slint-backend-winit?/renderer-software",
   "i-slint-backend-linuxkms?/renderer-software",
   "i-slint-backend-testing?/renderer-software",
@@ -140,6 +143,10 @@ i-slint-backend-android-activity = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 i-slint-backend-qt = { workspace = true, optional = true }
+# Not used from code: `std` enables the image decoders through this dependency,
+# except on the web, where the browser decodes images.
+# The backends and the other renderers enable them on their own.
+i-slint-renderer-software = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 i-slint-backend-linuxkms = { workspace = true, features = ["default"], optional = true }
