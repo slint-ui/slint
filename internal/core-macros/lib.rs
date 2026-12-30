@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 
@@ -237,4 +237,11 @@ pub fn remove_extern(_attr: TokenStream, item: TokenStream) -> TokenStream {
     }
 
     quote!(#input).into()
+}
+
+/// Accepts `#[since("1.20")]`, the Slint release that added a builtin enum or struct,
+/// on the type, its values, and its fields. It generates nothing.
+#[proc_macro_derive(BuiltinSince, attributes(since))]
+pub fn builtin_since(_input: TokenStream) -> TokenStream {
+    TokenStream::new()
 }

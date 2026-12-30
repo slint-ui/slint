@@ -15,6 +15,7 @@ Every piece of text follows the Universal Principles, plus the section that matc
 - Markdown in the repository, documentation pages, blog posts, and social media:
   [Documentation, Blog, and Social](#documentation-blog-and-social).
 - Commit messages: [Commit Messages](#commit-messages).
+- PR Descriptions: [PR Descriptions](#pull-request-descriptions)
 
 Apply the guide to text you add or change.
 Don't reformat existing text just to match it.
@@ -57,7 +58,7 @@ For comments in source code — both internal implementation notes and public AP
 
 1. Where a comment earns its place (see rule 6), describe what the code *is*, in the present tense.
    - Rationale: The comment should make sense to whoever reads the code next; what changed belongs in the commit message, not the source.
-2. A documentation comment documents the item's interface for its users, and is the one exception to rule 6.
+2. A documentation comment documents the item's interface for its users, and is an exception to rule 6.
    - It says what the item does and when to use it, not how it works inside.
      It may restate the signature.
    - Private items may have one, but don't need it.
@@ -89,11 +90,14 @@ For comments in source code — both internal implementation notes and public AP
      The code that consumes a type usually answers a comment on the type.
      A check, and the tests that pin it, usually answer a comment on the check.
    - "It explains the why", "it states the design intent", and "it records an invariant" aren't exemptions.
-     Rule 2 is the only one.
+     Rules 2 and 9 are the only ones.
    - Use: a code-level fix over a reworded comment,
      such as a shared constant or a clearer name.
    - Rationale: A comment can be true and sound useful, yet still repeat what the code says.
 8. Self-documented code is better than a comment.
+9. Start a test with a sentence or two on the behavior it checks; this is an exception to rule 6.
+   - Avoid: restating the test's name or its steps.
+   - Rationale: The body shows the steps, not which outcome matters.
 
 ## Diagnostics
 
@@ -116,7 +120,12 @@ For diagnostics emitted by the Slint compiler:
 
 Use [the commit template](../../scripts/commit-template.txt) for commit messages,
 also with `git commit -m`, which skips it.
-Structure a pull request description the same way, since a squash merge turns it into the commit message.
+
+## Pull Request Descriptions
+
+When an agent creates a pull request or drafts or updates its description,
+use the [PR description skill](../../.agents/skills/pr-description/SKILL.md)
+to summarize decisions and alternatives from the development session.
 
 ## ChangeLog
 

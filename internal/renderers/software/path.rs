@@ -1,15 +1,17 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Path rendering support for the software renderer using zeno
 
 use super::PhysicalRect;
-use super::draw_functions::{LineClip, PremultipliedRgbaColor, TargetPixel, interpolate_color};
-use super::{
-    AnyGradientCommand, PhysicalLength, PhysicalRegion, RoundedClip, ShapeClip, shape_clips,
+use super::draw_functions::{
+    LineClip, SpanCache, draw_gradients_line, for_each_scratch_pixel, interpolate_color,
 };
+use super::target_pixel::{PremultipliedRgbaColor, TargetPixel};
+use super::{Paint, PhysicalLength, PhysicalRegion, RoundedClip, ShapeClip, shape_clips};
 use alloc::vec;
 use alloc::vec::Vec;
+use i_slint_core::shared_pointer::SharedPtr;
 use zeno::{Cap, Fill, Join, Mask, Stroke, Style};
 
 pub use zeno::Command;
@@ -61,13 +63,6 @@ pub fn convert_path_data_to_zeno(
     commands
 }
 
-/// What a path's coverage mask is filled with.
-pub enum Paint {
-    Solid(PremultipliedRgbaColor),
-    /// Gradient commands, each with the rect it's placed in.
-    Gradient(Vec<(PhysicalRect, AnyGradientCommand)>),
-}
-
 /// Common rendering logic for both filled and stroked paths.
 ///
 /// Rasterizes the path's mask once and draws it into each rectangle of `region`.
@@ -88,15 +83,13 @@ fn render_path_with_style<T: TargetPixel>(
         return;
     }
 
-    // The mask is always rendered at the full path size: rasterizing a translated or cropped
-    // path rounds differently, so a partial repaint would differ from a full one.
-    let mut mask_buffer = vec![0u8; path_width * path_height];
-    Mask::new(commands)
-        .size(path_width as u32, path_height as u32)
-        .style(style)
-        .render_into(&mut mask_buffer, None);
+    let mask_buffer = mask(commands, path_width, path_height, style);
 
-    for clip_geometry in region.iter_box().map(|r| r.to_rect()) {
+    for (pos, size) in region.iter() {
+        let clip_geometry = PhysicalRect::new(
+            euclid::point2(pos.x as i16, pos.y as i16),
+            euclid::size2(size.width as i16, size.height as i16),
+        );
         clips.clear();
         clips.extend(shape_clips(rounded_clips, &clip_geometry));
         draw_mask(
@@ -108,6 +101,19 @@ fn render_path_with_style<T: TargetPixel>(
             buffer,
         );
     }
+}
+
+/// Rasterizes the coverage of the path into a `width` × `height` alpha map, row by row.
+///
+/// The mask is always rendered at the full path size: rasterizing a translated or cropped
+/// path rounds differently, so a partial repaint would differ from a full one.
+pub fn mask(commands: &[Command], width: usize, height: usize, style: Style) -> SharedPtr<[u8]> {
+    let mut mask_buffer: SharedPtr<[u8]> = core::iter::repeat_n(0, width * height).collect();
+    Mask::new(commands)
+        .size(width as u32, height as u32)
+        .style(style)
+        .render_into(SharedPtr::get_mut(&mut mask_buffer).unwrap(), None);
+    mask_buffer
 }
 
 /// Draws `mask` within `clip_geometry`.
@@ -141,7 +147,9 @@ fn draw_mask<T: TargetPixel>(
     for screen_y in y_start..y_end {
         let row_start = (screen_y as isize - mask_y_origin) as usize * mask_width + mask_x;
         let mut mask_row = &mask_buffer[row_start..row_start + (x_end - x_start)];
+        let mut spans = SpanCache::default();
         if let Some(line_clip) = LineClip::new(
+            &mut spans,
             clip_geometry,
             PhysicalLength::new(screen_y as i16),
             clips,
@@ -204,15 +212,12 @@ fn draw_mask<T: TargetPixel>(
                         line,
                         run,
                         |scratch, chunk| {
-                            for (rect, gradient) in gradients {
-                                gradient.as_command::<T>().draw_scratch_line(
-                                    rect,
-                                    line_number,
-                                    scratch,
-                                    chunk.start as i16 - rect.min_x(),
-                                    rect.max_x() - chunk.end as i16,
-                                );
-                            }
+                            draw_gradients_line(
+                                gradients,
+                                line_number,
+                                scratch,
+                                chunk.start as i16..chunk.end as i16,
+                            );
                         },
                         |x| mask_row[x - x_start] as u32,
                     );
@@ -227,22 +232,12 @@ fn draw_mask<T: TargetPixel>(
 fn blend_with_coverage<T: TargetPixel>(
     buffer: &mut [T],
     range: core::ops::Range<usize>,
-    mut draw: impl FnMut(&mut [PremultipliedRgbaColor], core::ops::Range<usize>),
+    draw: impl FnMut(&mut [PremultipliedRgbaColor], core::ops::Range<usize>),
     coverage: impl Fn(usize) -> u32,
 ) {
-    // Bounds the stack scratch buffer.
-    const CHUNK: usize = 16;
-    let mut scratch = [PremultipliedRgbaColor::default(); CHUNK];
-    for start in range.clone().step_by(CHUNK) {
-        let chunk = start..(start + CHUNK).min(range.end);
-        let scratch = &mut scratch[..chunk.len()];
-        scratch.fill(PremultipliedRgbaColor::default());
-        draw(scratch, chunk.clone());
-        for (x, color) in chunk.zip(scratch.iter()) {
-            let color = interpolate_color(coverage(x), PremultipliedRgbaColor::default(), *color);
-            buffer[x].blend(color);
-        }
-    }
+    for_each_scratch_pixel(range, draw, |x, color| {
+        buffer[x].blend(interpolate_color(coverage(x), PremultipliedRgbaColor::default(), color));
+    });
 }
 
 /// Render a filled path
@@ -265,10 +260,6 @@ pub fn render_filled_path<T: TargetPixel>(
     fill_rule: i_slint_core::items::FillRule,
     buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
 ) {
-    let fill = match fill_rule {
-        i_slint_core::items::FillRule::Evenodd => Fill::EvenOdd,
-        i_slint_core::items::FillRule::Nonzero | _ => Fill::NonZero,
-    };
     render_path_with_style(
         commands,
         path_geometry,
@@ -276,18 +267,26 @@ pub fn render_filled_path<T: TargetPixel>(
         rounded_clips,
         clips,
         paint,
-        zeno::Style::Fill(fill),
+        fill_style(fill_rule),
         buffer,
     );
 }
 
-#[derive(Clone, Copy)]
-pub struct StrokeStyle<'a> {
+/// The zeno style that fills a path with `fill_rule`.
+pub fn fill_style(fill_rule: i_slint_core::items::FillRule) -> Style<'static> {
+    Style::Fill(match fill_rule {
+        i_slint_core::items::FillRule::Evenodd => Fill::EvenOdd,
+        i_slint_core::items::FillRule::Nonzero | _ => Fill::NonZero,
+    })
+}
+
+#[derive(Clone)]
+pub struct StrokeStyle {
     pub width: f32,
     pub line_cap: i_slint_core::items::LineCap,
     pub line_join: i_slint_core::items::LineJoin,
     pub miter_limit: f32,
-    pub dash_array: &'a [f32],
+    pub dash_array: Vec<f32>,
     pub dash_offset: f32,
 }
 
@@ -308,25 +307,9 @@ pub fn render_stroked_path<T: TargetPixel>(
     rounded_clips: &[RoundedClip],
     clips: &mut Vec<ShapeClip>,
     paint: &Paint,
-    stroke_style: StrokeStyle<'_>,
+    stroke_style: &StrokeStyle,
     buffer: &mut impl crate::target_pixel_buffer::TargetPixelBuffer<TargetPixel = T>,
 ) {
-    let mut stroke = Stroke::new(stroke_style.width);
-    stroke
-        .cap(match stroke_style.line_cap {
-            i_slint_core::items::LineCap::Round => Cap::Round,
-            i_slint_core::items::LineCap::Square => Cap::Square,
-            i_slint_core::items::LineCap::Butt | _ => Cap::Butt,
-        })
-        .join(match stroke_style.line_join {
-            i_slint_core::items::LineJoin::Round => Join::Round,
-            i_slint_core::items::LineJoin::Bevel => Join::Bevel,
-            i_slint_core::items::LineJoin::Miter | _ => Join::Miter,
-        })
-        .miter_limit(stroke_style.miter_limit)
-        .dash(stroke_style.dash_array, stroke_style.dash_offset);
-
-    let style = Style::Stroke(stroke);
     render_path_with_style(
         commands,
         path_geometry,
@@ -334,7 +317,28 @@ pub fn render_stroked_path<T: TargetPixel>(
         rounded_clips,
         clips,
         paint,
-        style,
+        stroke_style.to_style(),
         buffer,
     );
+}
+
+impl StrokeStyle {
+    /// The zeno style that strokes a path like this.
+    pub fn to_style(&self) -> Style<'_> {
+        let mut stroke = Stroke::new(self.width);
+        stroke
+            .cap(match self.line_cap {
+                i_slint_core::items::LineCap::Round => Cap::Round,
+                i_slint_core::items::LineCap::Square => Cap::Square,
+                i_slint_core::items::LineCap::Butt | _ => Cap::Butt,
+            })
+            .join(match self.line_join {
+                i_slint_core::items::LineJoin::Round => Join::Round,
+                i_slint_core::items::LineJoin::Bevel => Join::Bevel,
+                i_slint_core::items::LineJoin::Miter | _ => Join::Miter,
+            })
+            .miter_limit(self.miter_limit)
+            .dash(&self.dash_array, self.dash_offset);
+        Style::Stroke(stroke)
+    }
 }

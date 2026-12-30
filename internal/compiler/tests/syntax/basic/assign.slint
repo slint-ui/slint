@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 //edition: 1.18
 
 export SuperSimple := Rectangle {
@@ -27,7 +27,10 @@ export SuperSimple := Rectangle {
 
     FocusScope {
         key-pressed(event) => { accept = 1; EventResult.accept }
-//                              >     <error{Unknown unqualified identifier 'accept'. Did you mean 'DialogButtonRole.accept' or 'EventResult.accept'?}
+//                              >     <error{Unknown unqualified identifier 'accept'}
+//                              help{Did you mean 'DialogButtonRole.accept' or 'EventResult.accept'?}
+//                              >    <suggestion{DialogButtonRole.accept}
+//                              >    <suggestion{EventResult.accept}
     }
 
     property <string> plop;

@@ -1,0 +1,50 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+import { Metrics } from "../style.slint";
+
+export component ElementNameLabel inherits HorizontalLayout {
+    in property <string> element-id;
+    in property <string> element-type;
+    in property <bool> show-id: true;
+    in property <bool> show-type: true;
+    in property <bool> show-separator: root.element-id != "";
+    in property <bool> strong-type: false;
+    in property <length> font-size;
+    in property <color> foreground;
+    in property <color> muted;
+
+    spacing: Metrics.space-small;
+    alignment: start;
+    cross-axis-alignment: center;
+
+    if root.show-id && root.element-id != "": Text {
+        max-width: self.preferred-width;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        text: root.element-id;
+        color: root.foreground;
+        font-size: root.font-size;
+        font-weight: 600;
+        overflow: elide;
+    }
+
+    @children
+
+    if root.show-separator: Text {
+        vertical-alignment: center;
+        text: ":=";
+        color: root.muted;
+        font-size: root.font-size;
+    }
+
+    if root.show-type: Text {
+        horizontal-stretch: 0;
+        vertical-alignment: center;
+        text: root.element-type;
+        color: root.foreground;
+        font-size: root.font-size;
+        font-weight: root.strong-type ? 600 : 400;
+        overflow: elide;
+    }
+}

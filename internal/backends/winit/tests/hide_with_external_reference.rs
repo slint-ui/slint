@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! An application that keeps the winit window of a hidden window alive is told about it.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use slint::winit_030::WinitWindowAccessor;
+use slint::winit_031::WinitWindowAccessor;
 
 /// Part of the message the backend logs about a window kept alive after being hidden.
 const REPORT: &str = "references to it still exist";

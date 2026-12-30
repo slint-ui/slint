@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #[cfg(feature = "unstable-wgpu-30")]
 use i_slint_core::api::GraphicsAPI;
@@ -47,6 +47,8 @@ pub struct WGPUSurface {
     surface_config: RefCell<Option<wgpu::SurfaceConfiguration>>,
     surface: Option<wgpu::Surface<'static>>,
     textures_to_transition_for_sampling: RefCell<Vec<wgpu::Texture>>,
+    /// The texture that [`Self::flush_and_submit`] makes a color target.
+    color_target_to_transition: RefCell<Option<wgpu::Texture>>,
     pub(crate) backend: Backend,
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
@@ -126,7 +128,9 @@ impl WGPUSurface {
 
         let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         surface.configure(device, &surface_config);
-        if let Some(e) = spin_on::spin_on(error_scope.pop()) {
+        if let Some(e) = i_slint_core::graphics::wgpu_30::poll_once(error_scope.pop())
+            .expect("internal error: wgpu error scopes are not expected to be async")
+        {
             return Err(PlatformError::from(format!("Error configuring WGPU surface: {e}")));
         }
 
@@ -142,6 +146,7 @@ impl WGPUSurface {
             surface_config: Some(surface_config).into(),
             surface: Some(surface),
             textures_to_transition_for_sampling: RefCell::new(Vec::new()),
+            color_target_to_transition: Default::default(),
             backend,
             alpha_modes: swapchain_capabilities.alpha_modes,
         })
@@ -161,18 +166,59 @@ impl WGPUSurface {
             surface_config: None.into(),
             surface: None,
             textures_to_transition_for_sampling: RefCell::new(Vec::new()),
+            color_target_to_transition: Default::default(),
             backend,
             alpha_modes: vec![],
         }
     }
 
-    /// Moves `texture` to a color target through wgpu, before Skia draws into it as one.
+    /// Has [`Self::flush_and_submit`] move `texture` to a color target through wgpu,
+    /// ahead of what Skia draws into it as one.
     /// The application may have left it in another layout, such as by sampling it.
     /// Going through wgpu keeps wgpu's record of the layout true, see `release_vulkan_surface`.
-    pub(crate) fn transition_to_color_target(
-        &self,
-        texture: &wgpu::Texture,
-    ) -> Result<(), PlatformError> {
+    pub(crate) fn transition_to_color_target(&self, texture: &wgpu::Texture) {
+        *self.color_target_to_transition.borrow_mut() = Some(texture.clone());
+    }
+
+    /// Records a clear of `texture` through wgpu, ahead of what Skia draws into it.
+    ///
+    /// Skia renders through the raw backend queue, invisible to wgpu's usage tracking.
+    /// For a texture wgpu never wrote itself, the next read or present through wgpu
+    /// would treat it as uninitialized and clear it, erasing what Skia drew.
+    /// The in-order queue keeps Skia's later-committed work on top of this clear.
+    fn encode_color_target_clear(encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) {
+        // Skia draws into the first mip level and array layer, and a render pass
+        // attachment can only cover one of each.
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2),
+            mip_level_count: Some(1),
+            array_layer_count: Some(1),
+            ..Default::default()
+        });
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Slint color target clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+    }
+
+    /// Fails if `texture` isn't 2D or lacks a usage that Skia needs to draw into it.
+    pub(crate) fn check_color_target(&self, texture: &wgpu::Texture) -> Result<(), PlatformError> {
+        if texture.dimension() != wgpu::TextureDimension::D2 {
+            return Err(format!(
+                "The texture to render into must be 2D, not {:?}",
+                texture.dimension()
+            )
+            .into());
+        }
         let needed = match self.backend {
             #[cfg(target_vendor = "apple")]
             Backend::Metal => wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -190,43 +236,50 @@ impl WGPUSurface {
         if !missing.is_empty() {
             return Err(format!("The texture to render into lacks {missing:?} usage").into());
         }
-        let mut encoder =
-            self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Skia render target transition encoder"),
-            });
-        encoder.transition_resources(
-            std::iter::empty(),
-            std::iter::once(wgpu::TextureTransition {
-                texture,
-                selector: None,
-                state: wgpu::TextureUses::COLOR_TARGET,
-            }),
-        );
-        self.wgpu.queue.submit(Some(encoder.finish()));
         Ok(())
     }
 
-    /// Transitions any imported wgpu textures to sampling state and flushes
-    /// the Skia graphics context. Must be called after rendering to ensure
-    /// Skia's GPU work is submitted.
+    /// Transitions any imported wgpu textures to sampling state,
+    /// and the texture given to [`Self::transition_to_color_target`] to a color target.
+    /// Clears `color_target_to_clear` after that.
+    /// Then submits Skia's GPU work, which the frame's rendering only recorded.
+    ///
+    /// Clearing right before Skia's work narrows the time in which another thread,
+    /// submitting to the same queue, sees the texture cleared but not drawn yet.
     pub(crate) fn flush_and_submit(
         &self,
         gr_context: &mut skia_safe::gpu::DirectContext,
+        color_target_to_clear: Option<&wgpu::Texture>,
     ) -> Result<(), PlatformError> {
         let textures_to_transition = self.textures_to_transition_for_sampling.take();
-        if !textures_to_transition.is_empty() {
+        let color_target = self.color_target_to_transition.take();
+        if !textures_to_transition.is_empty()
+            || color_target.is_some()
+            || color_target_to_clear.is_some()
+        {
             let mut encoder =
                 self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("Skia texture transition encoder"),
                 });
             encoder.transition_resources(
                 std::iter::empty(),
-                textures_to_transition.iter().map(|texture| wgpu::TextureTransition {
-                    texture,
-                    selector: None,
-                    state: wgpu::TextureUses::RESOURCE,
-                }),
+                textures_to_transition
+                    .iter()
+                    .map(|texture| (texture, wgpu::TextureUses::RESOURCE))
+                    .chain(
+                        color_target
+                            .iter()
+                            .map(|texture| (texture, wgpu::TextureUses::COLOR_TARGET)),
+                    )
+                    .map(|(texture, state)| wgpu::TextureTransition {
+                        texture,
+                        selector: None,
+                        state,
+                    }),
             );
+            if let Some(texture) = color_target_to_clear {
+                Self::encode_color_target_clear(&mut encoder, texture);
+            }
             self.wgpu.queue.submit(Some(encoder.finish()));
         }
 
@@ -452,31 +505,11 @@ impl crate::Surface for WGPUSurface {
             }
         };
 
-        // Skia renders through the raw backend queue, invisible to wgpu's usage
-        // tracking, so `Queue::present` would treat the frame as never written
-        // and clear it. Clear it through wgpu instead before Skia draws; the
-        // in-order queue keeps Skia's later-committed work on top.
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder =
             self.wgpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Slint frame init"),
             });
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Slint frame init"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        Self::encode_color_target_clear(&mut encoder, &frame.texture);
         self.wgpu.queue.submit(Some(encoder.finish()));
 
         let skia_surface = self.backend.make_swapchain_surface(gr_context, &frame.texture);
@@ -488,7 +521,7 @@ impl crate::Surface for WGPUSurface {
 
         self.backend.release_swapchain_surface(gr_context, &mut skia_surface)?;
 
-        self.flush_and_submit(gr_context)?;
+        self.flush_and_submit(gr_context, None)?;
 
         // Skia drew via the raw queue behind wgpu's back, and `Queue::present` skips its own
         // transition when the tracker already says PRESENT, so nothing would order the
@@ -543,7 +576,7 @@ impl crate::Surface for WGPUSurface {
         callback(api)
     }
 
-    #[cfg(any(feature = "unstable-wgpu-29", feature = "unstable-wgpu-30"))]
+    #[cfg(feature = "unstable-wgpu-30")]
     fn import_wgpu_texture(
         &self,
         canvas: &skia_safe::Canvas,
@@ -592,7 +625,7 @@ impl crate::Surface for WGPUSurface {
         let gr_context = &mut *self.gr_context.try_borrow_mut().ok()?;
         Some(crate::render_snapshot_on_gpu(gr_context, size, &mut |canvas, gr_context| {
             render_callback(canvas, gr_context)?;
-            self.flush_and_submit(gr_context)
+            self.flush_and_submit(gr_context, None)
         }))
     }
 

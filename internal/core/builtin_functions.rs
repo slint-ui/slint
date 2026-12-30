@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The implementation of the `.slint` builtin functions whose result only depends on their arguments.
 //!
@@ -14,7 +14,7 @@ use crate::input::Keys;
 use crate::item_tree::ItemRc;
 use crate::items::{
     ContextMenu, Flickable, FontMetrics, ItemRef, ItemVTable, OperatingSystemType, ScrollBehavior,
-    StyledTextItem, SwipeGestureHandler, TextInput, WindowItem,
+    StyledTextItem, SwipeGestureHandler, TextEditAccess, TextInput, WindowItem,
 };
 use crate::lengths::logical_position_to_api;
 use crate::string::ToSharedString;

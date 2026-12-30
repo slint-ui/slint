@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_core::cursor::MouseCursorInner;
 use i_slint_core::graphics::{Image, Rgba8Pixel, SharedPixelBuffer};
@@ -183,7 +183,7 @@ impl Item for NativeLineEdit {
         FocusEventResult::FocusIgnored
     }
 
-    fn_render! { this dpr size painter widget initial_state =>
+    fn_render! { this size painter widget initial_state =>
         let has_focus: bool = this.has_focus();
         let enabled: bool = this.enabled();
 
@@ -191,7 +191,6 @@ impl Item for NativeLineEdit {
             painter as "QPainterPtr*",
             widget as "QWidget*",
             size as "QSize",
-            dpr as "float",
             enabled as "bool",
             has_focus as "bool",
             initial_state as "int"
@@ -199,7 +198,7 @@ impl Item for NativeLineEdit {
             QStyleOptionFrame option;
             option.styleObject = widget;
             option.state |= QStyle::State(initial_state);
-            option.rect = QRect(QPoint(), size / dpr);
+            option.rect = QRect(QPoint(), size);
             option.lineWidth = qApp->style()->pixelMetric(
                 QStyle::PM_DefaultFrameWidth, &option, widget);
             option.midLineWidth = 0;

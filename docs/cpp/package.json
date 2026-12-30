@@ -23,14 +23,13 @@
     },
     "dependencies": {
         "@astrojs/check": "catalog:",
-        "@astrojs/sitemap": "catalog:",
         "@astrojs/starlight": "catalog:",
         "@pagefind/default-ui": "catalog:",
         "@slint/common-files": "workspace:*",
         "@types/node": "catalog:",
         "astro": "catalog:",
         "sharp": "catalog:",
-        "shiki": "4.5.0",
+        "shiki": "4.8.2",
         "typescript": "catalog:"
     }
 }

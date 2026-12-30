@@ -1,0 +1,57 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// cSpell: ignore mainwidget
+import { StandardButton, Button } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 300px;
+
+    layout := DialogLayout {
+        padding: 8px;
+
+        mainwidget := Rectangle {
+            preferred-width: 200px;
+            preferred-height: 100px;
+        }
+        cancel-button := StandardButton { kind: cancel; }
+        ok-button := StandardButton { kind: ok; }
+        action-button := Button {
+            text: "More";
+            dialog-button-role: action;
+        }
+    }
+
+    property <length> buttons_y: ok-button.y;
+
+    // The button order depends on the platform at run time
+    property <bool> mainwidget_ok: mainwidget.x == 8px && mainwidget.y == 8px
+        && buttons_y > mainwidget.y + mainwidget.height;
+    property <bool> ok_ok: ok-button.y == buttons_y && ok-button.width > 0;
+    property <bool> action_ok: action-button.y == buttons_y && action-button.width > 0;
+    property <bool> cancel_ok: cancel-button.y == buttons_y && cancel-button.width > 0;
+    property <bool> order_ok: ok-button.x != cancel-button.x && ok-button.x != action-button.x
+        && cancel-button.x != action-button.x;
+    // A DialogLayout fills its parent, like the other layouts
+    property <bool> size_ok: layout.width == root.width && layout.height == root.height;
+    out property <bool> test: mainwidget_ok && ok_ok && action_ok && cancel_ok && order_ok && size_ok;
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert!(instance.get_test());
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+assert(instance.get_test());
+```
+
+```js
+var instance = new slint.TestCase({});
+assert(instance.test);
+```
+*/

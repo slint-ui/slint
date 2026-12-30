@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore descendents dontcrash Digitall
 
@@ -26,7 +26,9 @@ fn reuse_window() {
     let handle = {
         let mut compiler = Compiler::default();
         compiler.set_style("fluent".into());
-        let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+        let result = i_slint_compiler::poll_ready(
+            compiler.build_from_source(code.into(), Default::default()),
+        );
         assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
         let definition = result.component("MainWindow").unwrap();
         let instance = definition.create().unwrap();
@@ -40,7 +42,9 @@ fn reuse_window() {
     let _handle2 = {
         let mut compiler = Compiler::default();
         compiler.set_style("fluent".into());
-        let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+        let result = i_slint_compiler::poll_ready(
+            compiler.build_from_source(code.into(), Default::default()),
+        );
         assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
         let definition = result.component("MainWindow").unwrap();
         let instance = definition.create_with_existing_window(handle.window()).unwrap();
@@ -90,7 +94,8 @@ export component Clock {
 }
     "#;
     let compiler = Compiler::default();
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let definition = result.component("Clock").unwrap();
     let instance = definition.create().unwrap();
@@ -120,54 +125,20 @@ export component Clock {
     assert_eq!(instance.get_property("time").unwrap(), Value::String("10:37".into()));
 }
 
-/// Run the eager instantiation pass, materializing repeaters and
-/// conditionals — normally driven by the window before rendering and
-/// event dispatch. Headless tests call it explicitly after creation and
-/// after changing what a repeater depends on.
-fn ensure_instantiated(instance: &crate::component::ComponentInstanceInner) {
-    instance.0.ensure_instantiated();
-}
-
-/// Compile and create a runtime instance of a single component for tests.
-fn llr_compile(code: &str, name: &str) -> crate::component::ComponentInstanceInner {
-    let config = i_slint_compiler::CompilerConfiguration::new(
-        i_slint_compiler::generator::OutputFormat::Interpreter,
-    );
-    let result = spin_on::spin_on(crate::component::build_from_source(
-        code.into(),
-        Default::default(),
-        config,
-        crate::AnimationMode::Running,
-        None,
-    ));
-    assert!(
-        result
-            .diagnostics
-            .iter()
-            .all(|d| d.level() != i_slint_compiler::diagnostics::DiagnosticLevel::Error),
-        "{:?}",
-        result.diagnostics
-    );
-    result
-        .components
-        .get(name)
-        .expect("component should compile")
-        .create_with_context(i_slint_backend_selector::with_global_context(Clone::clone).unwrap())
-}
-
 #[cfg(feature = "internal")]
 fn compile_motion_test(code: &str, static_preview: bool) -> crate::ComponentInstance {
     let compiler = crate::Compiler::default();
     let result = if static_preview {
-        use i_slint_core::InternalToken;
-
-        spin_on::spin_on(compiler.build_static_from_source(
+        i_slint_compiler::poll_ready(compiler.build(
             Some(code.into()),
             SourcePath::new("test.slint"),
-            InternalToken,
+            crate::component::AnimationMode::Static,
+            None,
+            false,
         ))
+        .0
     } else {
-        spin_on::spin_on(
+        i_slint_compiler::poll_ready(
             compiler.build_from_source(code.into(), std::path::PathBuf::from("test.slint")),
         )
     };
@@ -258,225 +229,6 @@ fn static_preview_stops_runtime_motion() {
     assert!(transitioned_value > 5. && transitioned_value < 200.);
 }
 
-/// Nested sub-component composition.
-#[test]
-fn interpreter_sub_component() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            component Inner {
-                in property <int> value: 5;
-                out property <int> doubled: value * 2;
-            }
-            export component Outer {
-                in-out property <int> v: 11;
-                inner := Inner { value: root.v; }
-                out property <int> seen: inner.doubled;
-            }
-        "#,
-        "Outer",
-    );
-
-    assert_eq!(instance.get_property("seen"), Some(Value::Number(22.)));
-    instance.set_property("v", Value::Number(7.)).unwrap();
-    assert_eq!(instance.get_property("seen"), Some(Value::Number(14.)));
-}
-
-/// A callback declared on a sub-component can be invoked
-/// via a conditional child's `init` handler. Without inlining, `if true`
-/// expands to a repeater whose init must reach the parent sub-component's
-/// callbacks table.
-#[test]
-fn interpreter_sub_component_callback_from_if() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            component Inner {
-                callback dontcrash();
-                dontcrash => {}
-                VerticalLayout {
-                    if true: Rectangle {
-                        init => { dontcrash(); }
-                    }
-                }
-            }
-            export component Outer {
-                property <bool> ok;
-                inner := Inner {
-                    dontcrash => { ok = true; }
-                }
-                out property <length> pw: inner.preferred-width;
-                out property <bool> test: ok;
-            }
-        "#,
-        "Outer",
-    );
-    // Exactly mirrors `callbacks/init_access_base_compo.slint`: the
-    // instantiation pass initializes the nested conditional child (running
-    // its `init` code) before the boolean is evaluated.
-    ensure_instantiated(&instance);
-    assert_eq!(instance.get_property("test"), Some(Value::Bool(true)));
-}
-
-/// A two-way binding from a repeated sub-component's property
-/// up to a parent property. The parent's value must be preserved; the inner
-/// component's default binding should not clobber it.
-#[test]
-fn interpreter_two_way_binding_repeated_priority() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            component Compo {
-                preferred-height: 10px;
-                in-out property <int> bar: 120;
-            }
-            export component TestCase {
-                in-out property <int> override_bar: 22;
-                force_instance := VerticalLayout {
-                    if true : Compo { bar <=> root.override_bar; }
-                }
-                out property <bool> test: force_instance.preferred-height == 10px
-                    && override_bar == 22;
-            }
-        "#,
-        "TestCase",
-    );
-    ensure_instantiated(&instance);
-    assert_eq!(instance.get_property("test"), Some(Value::Bool(true)));
-}
-
-/// A container component with `@children` must host outer
-/// children at the placeholder slot even without full element inlining.
-#[test]
-fn interpreter_children_placeholder() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            component Container inherits HorizontalLayout {
-                Rectangle { width: 50px; }
-                @children
-                Rectangle { width: 50px; }
-            }
-            export component TestCase inherits Window {
-                width: 300px;
-                height: 100px;
-                Container {
-                    target := Rectangle { width: 50px; }
-                }
-                out property <length> target_x: target.absolute-position.x;
-                out property <bool> test: target_x == 50px;
-            }
-        "#,
-        "TestCase",
-    );
-    assert_eq!(instance.get_property("test"), Some(Value::Bool(true)));
-}
-
-/// Nested @children where a wrapper component has
-/// `@children` placed inside a nested element (not at the root).
-#[test]
-fn interpreter_nested_children_placeholder() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            component Fgh inherits HorizontalLayout {
-                Rectangle { background: red; width: 100px; }
-                Rectangle {
-                    background: yellow;
-                    GridLayout { @children }
-                }
-                Rectangle { background: gray; width: 100px; }
-            }
-            export component TestCase inherits Window {
-                width: 300px;
-                height: 100px;
-                Fgh { target := Rectangle {} }
-                out property <length> target_x: target.absolute-position.x;
-                out property <bool> test: target_x == 100px;
-            }
-        "#,
-        "TestCase",
-    );
-    assert_eq!(instance.get_property("test"), Some(Value::Bool(true)));
-}
-
-/// model_data and model_index propagation through repeaters.
-#[test]
-fn interpreter_model_index_propagation() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            export component MI inherits Window {
-                in property <[int]> values: [10, 20, 30];
-                out property <int> total;
-                out property <int> hits;
-                in-out property <length> echo: layout.preferred-height;
-                layout := VerticalLayout {
-                    for v[i] in values: Rectangle {
-                        height: v * 1px;
-                        init => { root.hits += 1; root.total += v; }
-                    }
-                }
-            }
-        "#,
-        "MI",
-    );
-    // The instantiation pass materializes the repeater and runs each
-    // row's `init` block.
-    ensure_instantiated(&instance);
-    assert_eq!(instance.get_property("hits"), Some(Value::Number(3.)));
-    assert_eq!(instance.get_property("total"), Some(Value::Number(60.)));
-}
-
-/// Simple grid layout with `for` cells using explicit row/col.
-#[test]
-fn interpreter_grid_with_for_cells() {
-    i_slint_backend_testing::init_no_event_loop();
-    use Value;
-
-    let instance = llr_compile(
-        r#"
-            export component G inherits Window {
-                width: 200px;
-                height: 200px;
-                in property <[{r: int, c: int}]> cells: [
-                    { r: 0, c: 0 },
-                    { r: 0, c: 1 },
-                    { r: 1, c: 0 },
-                ];
-                GridLayout {
-                    for cell[i] in cells: Rectangle {
-                        row: cell.r;
-                        col: cell.c;
-                        width: 50px;
-                        height: 50px;
-                    }
-                    next := Rectangle { width: 50px; height: 50px; }
-                }
-                out property <int> next-row: next.row;
-                out property <int> next-col: next.col;
-            }
-        "#,
-        "G",
-    );
-    // After 3 cells at (0,0), (0,1), (1,0), `next` should auto-place at (1,1).
-    ensure_instantiated(&instance);
-    assert_eq!(instance.get_property("next-row"), Some(Value::Number(1.)));
-    assert_eq!(instance.get_property("next-col"), Some(Value::Number(1.)));
-}
-
 /// Exercises `Cast { to: Type::PathData }` during binding install. The LLR
 /// lowers `Path { MoveTo {..} … }` to a cast over an array of builtin-struct
 /// literals, which the interpreter has to recover at eval time because
@@ -510,12 +262,13 @@ fn interpreter_path_elements() {
     let config = i_slint_compiler::CompilerConfiguration::new(
         i_slint_compiler::generator::OutputFormat::Interpreter,
     );
-    let result = spin_on::spin_on(crate::component::build_from_source(
+    let result = i_slint_compiler::poll_ready(crate::component::build_from_source(
         code.into(),
         Default::default(),
         config,
-        crate::AnimationMode::Running,
+        crate::component::AnimationMode::Running,
         None,
+        false,
     ));
     assert!(
         result
@@ -566,7 +319,8 @@ fn context_debug_handler_overrides_platform() {
     "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let definition = result.component("MainWindow").unwrap();
     let instance = definition.create().unwrap();
@@ -606,7 +360,7 @@ export component MainWindow inherits Window {
 "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(
+    let result = i_slint_compiler::poll_ready(
         compiler.build_from_source(code.into(), std::path::PathBuf::from("test.slint")),
     );
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
@@ -649,7 +403,7 @@ export component MainWindow inherits Window {
 "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(
+    let result = i_slint_compiler::poll_ready(
         compiler.build_from_source(code.into(), std::path::PathBuf::from("test.slint")),
     );
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
@@ -684,7 +438,8 @@ fn platform_debug_handler_is_fallback() {
     "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let definition = result.component("MainWindow").unwrap();
     let instance = definition.create().unwrap();
@@ -725,7 +480,8 @@ fn global_debug_messages_use_context_handler() {
     "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let definition = result.component("MainWindow").unwrap();
     let instance = definition.create().unwrap();
@@ -744,184 +500,6 @@ fn global_debug_messages_use_context_handler() {
     );
 
     set_global_log_message_handler(previous);
-}
-
-#[test]
-fn popup_is_open() {
-    i_slint_backend_testing::init_no_event_loop();
-    use crate::{Compiler, ComponentHandle, Value};
-    // `Dropdown` is used twice, so it stays a real sub-component and gets fully inlined, which moves
-    // the synthesized `is-open` property to the parent's root with a mangled name -- exercising the
-    // `move_declarations` fixup path. `popup.is-open` is read from `open` inside the sub-component.
-    let code = r#"
-component Dropdown inherits Rectangle {
-    width: 40px;
-    height: 20px;
-    out property <bool> open: popup.is-open;
-    callback do-show;
-    callback do-close;
-    do-show => { popup.show(); }
-    do-close => { popup.close(); }
-    popup := PopupWindow {
-        close-policy: no-auto-close;
-        x: 0; y: 20px; width: 40px; height: 40px;
-        Rectangle { background: blue; }
-    }
-}
-export component TestCase {
-    width: 300px;
-    height: 300px;
-    out property <bool> a-open: a.open;
-    out property <bool> a2-open: a2.open;
-    callback show-a;
-    callback close-a;
-    callback show-a2;
-    show-a => { a.do-show(); }
-    close-a => { a.do-close(); }
-    show-a2 => { a2.do-show(); }
-    a := Dropdown { x: 0; y: 0; }
-    a2 := Dropdown { x: 50px; y: 0; }
-}
-    "#;
-    let compiler = Compiler::default();
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
-    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
-    let definition = result.component("TestCase").unwrap();
-    let instance = definition.create().unwrap();
-    let _ = instance.window(); // ensure window
-
-    assert_eq!(instance.get_property("a-open").unwrap(), Value::from(false), "a before show");
-    assert_eq!(instance.get_property("a2-open").unwrap(), Value::from(false), "a2 before show");
-
-    // Showing `a` flips only `a`'s is-open to true.
-    instance.invoke("show-a", &[]).unwrap();
-    assert_eq!(instance.get_property("a-open").unwrap(), Value::from(true), "a after show");
-    assert_eq!(instance.get_property("a2-open").unwrap(), Value::from(false), "a2 unaffected");
-
-    // A second independent instance opens on its own.
-    instance.invoke("show-a2", &[]).unwrap();
-    assert_eq!(instance.get_property("a2-open").unwrap(), Value::from(true), "a2 after show");
-
-    // Programmatic close() drops the `PopupWindow`, whose `Drop` impl resets is-open to false.
-    instance.invoke("close-a", &[]).unwrap();
-    assert_eq!(instance.get_property("a-open").unwrap(), Value::from(false), "a after close");
-}
-
-/// `root_component()` must return the component the definition was built
-/// from, not a same-named component from another loaded document.
-#[cfg(feature = "internal")]
-#[test]
-fn root_component_resolves_to_the_right_document() {
-    i_slint_backend_testing::init_no_event_loop();
-    let mut compiler = crate::Compiler::default();
-    compiler.set_file_loader(|path| {
-        let path = path.to_path_buf();
-        Box::pin(async move {
-            (path.file_name().and_then(|n| n.to_str()) == Some("lib.slint")).then(|| {
-                Ok("component App inherits Rectangle { }\nexport component Helper inherits Rectangle { App {} }".to_owned())
-            })
-        })
-    });
-    let result = spin_on::spin_on(
-        compiler.build_from_source(
-            r#"
-            import { Helper } from "lib.slint";
-            export component App inherits Window {
-                width: 123px;
-                Helper { }
-            }
-        "#
-            .into(),
-            std::path::PathBuf::from("main.slint"),
-        ),
-    );
-    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
-    let definition = result.component("App").unwrap();
-    let root = definition.root_component();
-    assert_eq!(
-        root.root_element.borrow().debug.first().unwrap().node.source_file.path(),
-        &SourcePath::new("main.slint")
-    );
-}
-
-#[test]
-fn accent_color_reachable_from_global() {
-    i_slint_backend_testing::init_no_event_loop();
-    use crate::Compiler;
-    // The style palette reads the accent color in a global, which has no
-    // enclosing sub-component to reach the window from.
-    let code = r#"
-        import { Palette } from "std-widgets.slint";
-        export component App inherits Window {
-            out property <brush> accent: Palette.accent-background;
-        }
-    "#;
-    let mut compiler = Compiler::default();
-    compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
-    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
-    let instance = result.component("App").unwrap().create().unwrap();
-
-    let before = instance.get_property("accent").unwrap();
-    i_slint_core::context::with_existing_context(|ctx| {
-        ctx.set_accent_color(i_slint_core::Color::from_argb_u8(255, 255, 0, 0))
-    })
-    .expect("context should already be initialized");
-    let after = instance.get_property("accent").unwrap();
-    assert_ne!(before, after, "accent-background should follow the system accent color");
-}
-
-#[test]
-fn text_runs_belong_to_the_nearest_accessible_item() {
-    i_slint_backend_testing::init_no_event_loop();
-    use crate::{Compiler, ComponentHandle};
-    use i_slint_core::accessibility::{
-        AccessibleStringProperty, accessible_descendents, find_exposed_text_input,
-        find_text_input_with_rc,
-    };
-    use i_slint_core::items::ItemRc;
-    use i_slint_core::window::WindowInner;
-
-    // `nested` leaves its TextInput accessible, `hidden` doesn't.
-    let code = r#"
-        export component App inherits Window {
-            HorizontalLayout {
-                nested := Rectangle {
-                    accessible-role: text-input;
-                    accessible-label: "nested";
-                    TextInput { text: "one"; }
-                }
-                hidden := Rectangle {
-                    accessible-role: text-input;
-                    accessible-label: "hidden";
-                    TextInput { text: "two"; accessible-role: none; }
-                }
-            }
-        }
-    "#;
-    let mut compiler = Compiler::default();
-    compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
-    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
-    let instance = result.component("App").unwrap().create().unwrap();
-    instance.show().unwrap();
-
-    let root = ItemRc::new_root(WindowInner::from_pub(instance.window()).component());
-    let labeled = |label: &str| {
-        accessible_descendents(&root)
-            .find(|item| {
-                item.accessible_string_property(AccessibleStringProperty::Label)
-                    .is_some_and(|found| found == label)
-            })
-            .unwrap_or_else(|| panic!("no accessible item labeled {label}"))
-    };
-
-    for (label, wrapper_exposes) in [("nested", false), ("hidden", true)] {
-        let wrapper = labeled(label);
-        let (input, _) = find_text_input_with_rc(&wrapper).expect("input below the wrapper");
-        assert_eq!(find_exposed_text_input(&wrapper).is_some(), wrapper_exposes, "{label}");
-        assert_eq!(find_exposed_text_input(&input).is_some(), !wrapper_exposes, "{label}");
-    }
 }
 
 /// The address of the compilation unit's sub component storage. It survives the
@@ -956,7 +534,9 @@ fn compilation_result_moves_to_the_instantiating_thread() {
     // The compiler is not Send either, so the worker builds its own.
     let (sent, storage_on_the_worker) = std::thread::spawn(move || {
         let compiler = Compiler::default();
-        let result = poll_ready(compiler.build_from_source(code.into(), Default::default()));
+        let result = i_slint_compiler::poll_ready(
+            compiler.build_from_source(code.into(), Default::default()),
+        );
         let storage = unit_storage(&result);
         (result.into_send(), storage)
     })
@@ -993,7 +573,7 @@ fn every_component_survives_the_round_trip() {
     use crate::{CompilationResult, Compiler, Value};
 
     let compiler = Compiler::default();
-    let result = poll_ready(
+    let result = i_slint_compiler::poll_ready(
         compiler.build_from_source(
             r#"
             export component First inherits Window { out property <int> v: 1; }
@@ -1028,7 +608,7 @@ fn a_failed_compilation_survives_the_round_trip() {
     use crate::{CompilationResult, Compiler};
 
     let compiler = Compiler::default();
-    let result = poll_ready(
+    let result = i_slint_compiler::poll_ready(
         compiler
             .build_from_source("export component App inherits { oops".into(), Default::default()),
     );
@@ -1050,7 +630,7 @@ fn a_definition_kept_alive_across_into_send_still_works() {
     use crate::{CompilationResult, Compiler, Value};
 
     let compiler = Compiler::default();
-    let result = poll_ready(compiler.build_from_source(
+    let result = i_slint_compiler::poll_ready(compiler.build_from_source(
         "export component App inherits Window { in-out property <int> v: 7; }".into(),
         Default::default(),
     ));
@@ -1073,17 +653,6 @@ fn a_definition_kept_alive_across_into_send_still_works() {
     assert_eq!(from_sent.get_property("v").unwrap(), Value::Number(2.));
 }
 
-/// Poll a future that is expected to be immediately ready. The compiler is only
-/// asynchronous when an async file loader is set, which these tests don't use.
-fn poll_ready<F: core::future::Future>(future: F) -> F::Output {
-    let mut future = core::pin::pin!(future);
-    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
-    match core::future::Future::poll(future.as_mut(), &mut cx) {
-        core::task::Poll::Ready(result) => result,
-        core::task::Poll::Pending => unreachable!("Compiler returned Pending"),
-    }
-}
-
 #[test]
 #[cfg(feature = "internal")]
 fn system_tray_uses_its_context() {
@@ -1102,7 +671,8 @@ fn system_tray_uses_its_context() {
     "#;
     let mut compiler = Compiler::default();
     compiler.set_style("fluent".into());
-    let result = spin_on::spin_on(compiler.build_from_source(code.into(), Default::default()));
+    let result =
+        i_slint_compiler::poll_ready(compiler.build_from_source(code.into(), Default::default()));
     assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
     let definition = result.component("TestCase").unwrap();
     let backend = i_slint_backend_testing::TestingBackend::new(Default::default());
@@ -1145,7 +715,7 @@ fn hooks_see_the_windows_of_a_sibling_context() {
     let events_ = events.clone();
     set_window_event_hook(Some(Box::new(move |_, _, _| events_.set(events_.get() + 1)))).unwrap();
 
-    let result = spin_on::spin_on(crate::Compiler::default().build_from_source(
+    let result = i_slint_compiler::poll_ready(crate::Compiler::default().build_from_source(
         "export component TestCase inherits Window {}".into(),
         Default::default(),
     ));
@@ -1195,7 +765,7 @@ fn a_window_shown_twice_keeps_the_event_loop_alive_once() {
         i_slint_backend_testing::TestingBackend::new(Default::default()),
         quits.clone(),
     )));
-    let result = spin_on::spin_on(crate::Compiler::default().build_from_source(
+    let result = i_slint_compiler::poll_ready(crate::Compiler::default().build_from_source(
         "export component TestCase inherits Window {}".into(),
         Default::default(),
     ));
@@ -1214,7 +784,9 @@ fn diagnostic_source_file_and_url() {
     let compiler = crate::Compiler::default();
     let code = "export component App { property <int> p: unknown; }";
 
-    let result = poll_ready(compiler.build_from_source(code.into(), "ui/app.slint".into()));
+    let result = i_slint_compiler::poll_ready(
+        compiler.build_from_source(code.into(), "ui/app.slint".into()),
+    );
     let diag = result
         .diagnostics()
         .find(|d| d.level() == crate::DiagnosticLevel::Error)
@@ -1223,8 +795,9 @@ fn diagnostic_source_file_and_url() {
     let url = diag.source_url().unwrap();
     assert!(url.starts_with("file:///") && url.ends_with("/ui/app.slint"), "{url}");
 
-    let result =
-        poll_ready(compiler.build_from_source(code.into(), "https://example.com/app.slint".into()));
+    let result = i_slint_compiler::poll_ready(
+        compiler.build_from_source(code.into(), "https://example.com/app.slint".into()),
+    );
     let diag = result
         .diagnostics()
         .find(|d| d.level() == crate::DiagnosticLevel::Error)
@@ -1276,7 +849,7 @@ export component Label inherits Text { }
         i_slint_core::InternalToken,
     );
 
-    let result = spin_on::spin_on(
+    let result = i_slint_compiler::poll_ready(
         compiler.build_from_source(
             r#"
 import "fonts/Main.ttf";
@@ -1320,4 +893,58 @@ export component App inherits Window { Label { font-family: "01 Digitall"; } }
             .family_by_name("01 Digitall")
             .is_some()
     );
+}
+
+#[test]
+#[cfg(feature = "internal")]
+fn change_handlers_run_on_their_context() {
+    i_slint_backend_testing::init_no_event_loop();
+    use crate::{Compiler, Value};
+
+    let code = r#"
+        global Glob {
+            in-out property <int> value: 1;
+            out property <int> changes;
+            changed value => { changes += 1; }
+        }
+        export component TestCase inherits Window {
+            in property <int> value: 1;
+            out property <int> changes;
+            changed value => { changes += 1; }
+            in-out property <int> global-value <=> Glob.value;
+            out property <int> global-changes: Glob.changes;
+        }
+    "#;
+    let result = i_slint_compiler::poll_ready(
+        Compiler::default().build_from_source(code.into(), Default::default()),
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+    let definition = result.component("TestCase").unwrap();
+    let new_context = || {
+        i_slint_core::SlintContext::new(Box::new(i_slint_backend_testing::TestingBackend::new(
+            Default::default(),
+        )))
+    };
+    // The handlers must not run on the current context, so `ctx` must be another one.
+    let current = i_slint_core::SlintContext::current().unwrap_or_else(new_context);
+    let ctx = new_context();
+    let instance = definition.create_with_context(ctx.clone()).unwrap();
+
+    instance.set_property("value", Value::from(5)).unwrap();
+    instance.set_property("global-value", Value::from(5)).unwrap();
+    current.run_change_handlers();
+    assert_eq!(instance.get_property("changes").unwrap(), Value::from(0));
+    assert_eq!(instance.get_property("global-changes").unwrap(), Value::from(0));
+
+    ctx.update_timers_and_animations();
+    assert_eq!(instance.get_property("changes").unwrap(), Value::from(1));
+    assert_eq!(instance.get_property("global-changes").unwrap(), Value::from(1));
+
+    // Driving a context also runs the handlers of the contexts sharing its platform.
+    let sibling = definition.create_with_context(ctx.new_sharing_platform()).unwrap();
+    sibling.set_property("value", Value::from(5)).unwrap();
+    sibling.set_property("global-value", Value::from(5)).unwrap();
+    ctx.update_timers_and_animations();
+    assert_eq!(sibling.get_property("changes").unwrap(), Value::from(1));
+    assert_eq!(sibling.get_property("global-changes").unwrap(), Value::from(1));
 }

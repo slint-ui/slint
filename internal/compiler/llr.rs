@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore optim
 //! The Low Level Representation module
@@ -33,6 +33,8 @@ pub mod optim_passes {
     pub fn run_passes(root: &mut super::CompilationUnit) {
         count_property_use::count_property_use(root);
         inline_expressions::inline_simple_expressions(root);
+        count_property_use::reset_use_counts(root);
+        count_property_use::count_property_use(root);
         remove_unused::remove_unused(root);
     }
 }
@@ -61,7 +63,7 @@ pub(crate) fn lower_test_source_with_config(
         &mut diags,
     );
     let (doc, diag, _) =
-        spin_on::spin_on(crate::compile_syntax_node(doc_node, diags, config.clone()));
+        crate::poll_ready(crate::compile_syntax_node(doc_node, diags, config.clone()));
     assert!(!diag.has_errors(), "compile error: {:#?}", diag.to_string_vec());
     lower_to_item_tree::lower_to_item_tree(&doc, &config)
 }

@@ -19,11 +19,10 @@
   },
   "dependencies": {
     "@astrojs/check": "catalog:",
-    "@astrojs/sitemap": "catalog:",
     "@astrojs/starlight": "catalog:",
     "@types/node": "catalog:",
     "astro": "catalog:",
-    "astro-embed": "catalog:",
+    "@astro-community/astro-embed-youtube": "catalog:",
     "playwright-ctrf-json-reporter": "catalog:",
     "remark-parse": "catalog:",
     "sharp": "catalog:",

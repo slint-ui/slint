@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore descendents
 
@@ -11,6 +11,9 @@ use crate::{
 use alloc::vec::Vec;
 use bitflags::bitflags;
 use vtable::VRcMapped;
+
+#[cfg(feature = "accessibility-text")]
+pub mod accesskit_tree;
 
 /// The property names of the accessible-properties
 #[repr(u32)]

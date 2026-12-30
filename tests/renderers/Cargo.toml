@@ -1,0 +1,37 @@
+# Copyright © SixtyFPS GmbH <info@slint.dev>
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+[package]
+name = "test-renderers"
+description = "Tests that are shared between the different renderers"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish = false
+
+[features]
+default = ["skia"]
+skia = ["dep:i-slint-renderer-skia"]
+femtovg = ["dep:i-slint-renderer-femtovg", "dep:wgpu-31", "dep:i-slint-backend-testing"]
+
+[dependencies]
+i-slint-core = { workspace = true, features = ["std"] }
+i-slint-renderer-skia = { workspace = true, optional = true }
+i-slint-renderer-femtovg = { workspace = true, optional = true, features = ["unstable-wgpu-31"] }
+wgpu-31 = { package = "wgpu", version = "31.0.1", optional = true }
+i-slint-backend-testing = { workspace = true, features = ["internal"], optional = true }
+
+[dev-dependencies]
+slint-interpreter = { workspace = true, features = ["display-diagnostics", "compat-1-2"] }
+
+[[test]]
+name = "skia"
+required-features = ["skia"]
+
+[[test]]
+name = "femtovg"
+required-features = ["femtovg"]

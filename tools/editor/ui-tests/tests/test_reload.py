@@ -1,17 +1,20 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import time
 from pathlib import Path
 
 import pytest
 import slint_testing
+from inspector_interactions import wait_for_field
 from source_snapshot import SourceSnapshot
+from ui_assertions import expect
 from ui_driver import (
     element,
     elements,
     first_window,
     launch_editor,
+    select_outline_row,
 )
 
 
@@ -91,27 +94,40 @@ def test_rapid_root_writes_show_newest_revision(
         assert_editor_stable(editor, window, handle, size)
 
 
+@pytest.mark.usefixtures("canvas_scene_directory")
 def test_imported_dependency_reload(
     editor_binary: Path,
     editor_environment: dict[str, str],
-    fixture_project: Path,
+    tmp_path: Path,
 ) -> None:
-    source_file = fixture_project / "Main.slint"
-    imported_file = fixture_project / "components" / "Nested.slint"
-    snapshot = SourceSnapshot.capture(fixture_project)
+    source_file = tmp_path / "bar.slint"
+    source_file.write_text(
+        'import { Foo } from "foo.slint";\n'
+        "export component Bar inherits Window { instance := Foo {} }\n"
+    )
+    imported_file = tmp_path / "foo.slint"
+    imported_file.write_text(
+        'export component Foo { Text { text: "Imported component"; } }\n'
+    )
+    snapshot = SourceSnapshot.capture(tmp_path)
     with launch_editor(editor_binary, editor_environment, source_file) as editor:
         window = first_window(editor)
         element(window, "Imported component", role=slint_testing.AccessibleRole.Text)
+        instance = select_outline_row(window, "instance")
         handle, size = window.handle, window.size
-        expected = imported_file.read_bytes().replace(
-            b"Imported component", b"Reloaded import", 1
-        )
+        expected = b'export component Foo inherits Rectangle { Text { text: "Reloaded import"; } }\n'
         imported_file.write_bytes(expected)
-        snapshot.wait_for_exact(expected, "components/Nested.slint")
+        snapshot.wait_for_exact(expected, "foo.slint")
         element(
             window,
             "Reloaded import",
             role=slint_testing.AccessibleRole.Text,
             timeout=15,
         )
+        expect(instance).to_be_selected()
         assert_editor_stable(editor, window, handle, size)
+
+        expected = b'export component Foo inherits Text { text: "Inherited text"; }\n'
+        imported_file.write_bytes(expected)
+        snapshot.wait_for_applied(expected, "foo.slint")
+        wait_for_field(window, "Text content", "Inherited text")

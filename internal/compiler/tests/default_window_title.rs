@@ -1,5 +1,5 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author David Faure <david.faure@kdab.com>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! A window the source leaves untitled falls back to the `DefaultWindowTitle` builtin, which the
 //! runtime answers with the name of the running program.
@@ -17,8 +17,11 @@ fn title_falls_back_to_default(source: &str) -> bool {
     let mut diagnostics = BuildDiagnostics::default();
     let syntax_node = parse(source.into(), None, None, &mut diagnostics);
     let compiler_config = CompilerConfiguration::new(OutputFormat::Interpreter);
-    let (doc, diagnostics, _) =
-        spin_on::spin_on(compile_syntax_node(syntax_node, diagnostics, compiler_config));
+    let (doc, diagnostics, _) = i_slint_compiler::poll_ready(compile_syntax_node(
+        syntax_node,
+        diagnostics,
+        compiler_config,
+    ));
     assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
     let root = doc.last_exported_component().unwrap().root_element.clone();
     let root = root.borrow();
@@ -94,8 +97,11 @@ fn title_binding(source: &str) -> String {
     let mut diagnostics = BuildDiagnostics::default();
     let syntax_node = parse(source.into(), None, None, &mut diagnostics);
     let compiler_config = CompilerConfiguration::new(OutputFormat::Interpreter);
-    let (doc, diagnostics, _) =
-        spin_on::spin_on(compile_syntax_node(syntax_node, diagnostics, compiler_config));
+    let (doc, diagnostics, _) = i_slint_compiler::poll_ready(compile_syntax_node(
+        syntax_node,
+        diagnostics,
+        compiler_config,
+    ));
     assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
     let root = doc.last_exported_component().unwrap().root_element.clone();
     let root = root.borrow();

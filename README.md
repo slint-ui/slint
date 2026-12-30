@@ -167,7 +167,7 @@ You can use Slint under ***any*** of the following licenses, at your choice:
 
 1. Build proprietary desktop, mobile, or web applications for free with the [Royalty-free License](LICENSES/LicenseRef-Slint-Royalty-free-2.0.md),
 2. Build open source embedded, desktop, mobile, or web applications for free with the [GNU GPLv3](LICENSES/GPL-3.0-only.txt),
-3. Build proprietary embedded, desktop, mobile, or web applications with the [Commercial license](LICENSES/LicenseRef-Slint-Software-3.0.md).
+3. Build proprietary embedded, desktop, mobile, or web applications with the [Commercial license](LICENSES/LicenseRef-Slint-Software-4.0.md).
 
 See the [Slint licensing options on the website](https://slint.dev/pricing) and the [Licensing FAQ](FAQ.md#licensing).
 
@@ -207,6 +207,8 @@ We chat in [our Mattermost instance](https://chat.slint.dev) where you are
 welcome to listen in or ask your questions.
 
 You can of course also contact us privately via email to [info@slint.dev](mailto:info@slint.dev).
+
+<a href="https://www.blacksmith.sh"><img src="https://github.com/user-attachments/assets/427b8763-2f4d-4816-80fa-aa6e1e4106f5" alt="CI powered by Blacksmith" width="368"></a>
 
 [#1]: https://www.youtube.com/watch?v=_BDbNHrjK7g
 [#2]: https://www.youtube.com/watch?v=NNNOJJsOAis

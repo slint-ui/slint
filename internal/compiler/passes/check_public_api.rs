@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore Slintcomponents
 //! Pass that check that the public api is ok and mark the property as exposed
@@ -159,7 +159,7 @@ fn component_selected_by_either_of_its_names() {
             None,
             &mut diags,
         );
-        let (doc, diag, _) = spin_on::spin_on(crate::compile_syntax_node(doc_node, diags, config));
+        let (doc, diag, _) = crate::poll_ready(crate::compile_syntax_node(doc_node, diags, config));
         assert!(!diag.has_errors(), "{:#?}", diag.to_string_vec());
         doc.last_exported_component().map(|c| c.id.clone())
     }
@@ -189,7 +189,7 @@ export component Foo {
         None,
         &mut diags,
     );
-    let (doc, diag, _) = spin_on::spin_on(crate::compile_syntax_node(doc_node, diags, config));
+    let (doc, diag, _) = crate::poll_ready(crate::compile_syntax_node(doc_node, diags, config));
     assert!(!diag.has_errors(), "{:#?}", diag.to_string_vec());
     let component = doc.last_exported_component().unwrap();
     let private_names: Vec<_> =

@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # We have a different workflow to schedule the nightly snapshot because we want to be able to run
 # it from a different branch
@@ -17,9 +17,9 @@ jobs:
       matrix:
         # Exactly one branch uses `mode: full-nightly`: it owns the `nightly` tag and the VS Code extension.
         include:
-          - branch: pre-release/1.19
-            mode: full-nightly
           - branch: master
+            mode: full-nightly
+          - branch: pre-release/1.19
             mode: website-only
 
     steps:

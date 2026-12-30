@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Inline properties that are simple enough to be inlined
 //!
@@ -420,6 +420,8 @@ fn number_literal(expr: &Expression) -> Option<f64> {
 /// the menu item tree of a popup menu, and `UpdateTimers`,
 /// refer to the enclosing component implicitly,
 /// so they can only move within the same component.
+/// A `ModelDataAssignment` reaches its repeater by parent depth alone,
+/// so `map` must not have a sub-component path.
 /// Also unsafe when it reads a parameter more than once:
 /// a real call clones each read (`args.N.clone()`),
 /// but the inlined body reads a local that a second read would move.
@@ -434,6 +436,13 @@ fn body_is_inline_safe(exp: &Expression, map: &ContextMap) -> bool {
                 | BuiltinFunction::ShowPopupMenuInternal
                 | BuiltinFunction::UpdateTimers => matches!(map, ContextMap::Identity),
                 _ => true,
+            }
+        }
+        Expression::ModelDataAssignment { .. } => {
+            safe &= match map {
+                ContextMap::Identity => true,
+                ContextMap::InSubElement { path, .. } => path.is_empty(),
+                ContextMap::InGlobal(_) => false,
             }
         }
         _ => {}

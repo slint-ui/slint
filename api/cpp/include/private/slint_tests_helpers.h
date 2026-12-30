@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #pragma once
 #include "slint-testing.h"
@@ -81,6 +81,11 @@ template<typename Component>
 inline size_t active_popup_count(const Component *component)
 {
     return cbindgen_private::slint_testing_active_popup_count(&component->window().window_handle());
+}
+
+inline size_t live_window_count()
+{
+    return cbindgen_private::slint_testing_live_window_count();
 }
 
 #define assert_eq(A, B)                                                                            \

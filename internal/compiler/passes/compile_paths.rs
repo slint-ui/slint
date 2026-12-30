@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! This pass converts the verbose markup used for paths, such as
 //!    Path {
@@ -145,7 +145,7 @@ pub fn check_derived_paths(
             diag.push_error(
                 format!(
                     "{} cannot be placed in a Path that already has path elements",
-                    slot_error_subject(name)
+                    cip.node.error_subject(name)
                 ),
                 &cip.node,
             );

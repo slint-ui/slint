@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! A project directory loads `slint-project.json` from that directory, and the command line adds to it.
 
@@ -122,6 +122,39 @@ fn a_library_path_argument_replaces_the_project_library_of_the_same_name() {
     let library_path = format!("widgets={}", project.root.join("other-widgets.slint").display());
     let output = project.compile(&project.root, &["-L", &library_path]);
     assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[test]
+fn fonts_from_the_project_file_are_registered() {
+    let project = Project::new(Some(
+        r#"{ "edition": "1.20", "main": "main.slint", "fonts": ["fonts/Font.ttf"] }"#,
+    ));
+    project.write("fonts/Font.ttf", "");
+    project.write("main.slint", PLAIN);
+
+    let output = project.compile(&project.input(false), &[]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let generated = std::fs::read_to_string(project.root.join("generated.h")).unwrap();
+    assert!(
+        generated
+            .lines()
+            .any(|line| line.contains("register_font_from_path(") && line.contains("Font.ttf\")")),
+        "{generated}"
+    );
+}
+
+#[test]
+fn a_missing_font_is_reported_on_the_project_file() {
+    let project = Project::new(Some(
+        r#"{ "edition": "1.20", "main": "main.slint", "fonts": ["fonts/Missing.ttf"] }"#,
+    ));
+    project.write("main.slint", PLAIN);
+
+    let output = project.compile(&project.input(false), &[]);
+    assert!(!output.status.success());
+    let stderr = stderr(&output);
+    assert!(stderr.contains("Missing.ttf") && stderr.contains("not found"), "{stderr}");
+    assert!(stderr.contains("slint-project.json"), "{stderr}");
 }
 
 #[test]
@@ -277,7 +310,7 @@ fn generated_python_loads_the_project_directory_it_was_generated_from() {
         assert!(output.status.success(), "{}", stderr(&output));
 
         let code = std::fs::read_to_string(&generated).unwrap();
-        assert!(code.contains("path=os.path.join(os.path.dirname(__file__), r'')"), "{code}");
+        assert!(code.contains("path=os.path.join(os.path.dirname(__file__), '')"), "{code}");
     }
 }
 
@@ -348,17 +381,17 @@ fn an_old_edition_option_does_not_warn() {
 #[test]
 fn generated_python_passes_include_and_library_paths_to_the_run_time_compiler() {
     let project = Project::new(None);
-    project.write("include/shared.slint", "export component Shared { }");
+    project.write("it's/shared.slint", "export component Shared { }");
     project.write("widgets.slint", "export component Widget { }");
     let main = project.write(
         "ui/main.slint",
         r#"import { Shared } from "shared.slint";
-           import { Widget } from "@widgets";
+           import { Widget } from "@it's";
            export component Main inherits Window { Shared { } Widget { } }"#,
     );
     let generated = project.write("generated/app_window.py", "");
     let parent = Path::new("..");
-    let include_path = parent.join("include");
+    let include_path = parent.join("it's");
     let library_path = parent.join("widgets.slint");
 
     let output = Command::new(env!("CARGO_BIN_EXE_slint-compiler"))
@@ -366,8 +399,8 @@ fn generated_python_passes_include_and_library_paths_to_the_run_time_compiler() 
         .args(["-f", "python", "-I"])
         .arg(&include_path)
         .arg("-I")
-        .arg(project.root.join("include"))
-        .args(["-L", "widgets=widgets.slint", "-o"])
+        .arg(project.root.join("it's"))
+        .args(["-L", "it's=widgets.slint", "-o"])
         .arg(&generated)
         .arg(&main)
         .output()
@@ -375,15 +408,17 @@ fn generated_python_passes_include_and_library_paths_to_the_run_time_compiler() 
     assert!(output.status.success(), "{}", stderr(&output));
 
     let code = std::fs::read_to_string(&generated).unwrap();
+    let python_path =
+        |path: &Path| path.display().to_string().replace('\\', r"\\").replace('\'', r"\'");
     let expected = [
         format!(
-            "include_paths=[r'{}', os.path.join(os.path.dirname(__file__), r'{}')]",
-            include_path.display(),
-            include_path.display()
+            "include_paths=['{}', os.path.join(os.path.dirname(__file__), '{}')]",
+            python_path(&include_path),
+            python_path(&include_path)
         ),
         format!(
-            "library_paths={{r'widgets': os.path.join(os.path.dirname(__file__), r'{}')}}",
-            library_path.display()
+            "library_paths={{'it\\'s': os.path.join(os.path.dirname(__file__), '{}')}}",
+            python_path(&library_path)
         ),
     ];
     for expected in expected {

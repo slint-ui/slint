@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Module for a renderer proxy that tries to render only the parts of the tree that have changed.
 //!
@@ -355,6 +355,24 @@ impl DirtyRegion {
         ret
     }
 
+    /// Expand each rectangle to the physical pixels it touches at the given scale factor.
+    ///
+    /// A renderer that repaints whole pixels must cull items against this region,
+    /// because an item next to the original region can share a pixel with it.
+    /// Compute the pixels to repaint from the original region:
+    /// scaling the result again can end just past a pixel boundary.
+    #[must_use]
+    pub fn round_out_to_pixels(&self, factor: ScaleFactor) -> Self {
+        let mut rounded = Self::default();
+        for r in self.iter() {
+            let r = (r.cast::<f32>() * factor).round_out() / factor;
+            #[cfg(slint_int_coord)]
+            let r = r.round_out();
+            rounded.add_box(r.cast());
+        }
+        rounded
+    }
+
     fn draw_intersects(&self, clipped_geom: LogicalRect) -> bool {
         let b = clipped_geom.to_box2d();
         self.iter().any(|r| r.intersects(&b))
@@ -419,6 +437,30 @@ fn screen_rect(rect: &LogicalRect, transform: &ItemTransform) -> Option<LogicalR
             transform.outer_transformed_rect(&rect)
         };
     Some(transformed.cast())
+}
+
+/// The screen region that a clipping item and its children can change in, covering the item's
+/// old and new positions.
+/// `parent_to_screen` holds the transforms of the item's parent to the screen, as `(new, old)`,
+/// where `old` is `None` for an item without a previous position,
+/// and `screen_clip` is the screen region that the item is already clipped to.
+fn clipped_item_dirty_region(
+    item_geometry: &CachedItemBoundingBoxAndTransform,
+    (new_parent_to_screen, old_parent_to_screen): (ItemTransform, Option<ItemTransform>),
+    screen_clip: &LogicalRect,
+) -> LogicalRect {
+    let CachedItemBoundingBoxAndTransform::ClipItem { geometry, .. } = item_geometry else {
+        return *screen_clip;
+    };
+    let to_screen = |transform: ItemTransform| -> LogicalRect {
+        transform.outer_transformed_rect(&geometry.cast()).cast()
+    };
+    let new_clip = to_screen(new_parent_to_screen);
+    let clip = match old_parent_to_screen {
+        Some(old_parent_to_screen) => new_clip.union(&to_screen(old_parent_to_screen)),
+        None => new_clip,
+    };
+    screen_clip.intersection(&clip).unwrap_or_default()
 }
 
 /// Put this structure in the renderer to help with partial rendering
@@ -643,28 +685,13 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                                 tr.as_ref().register_as_dependency_to_current_binding();
                             }
 
-                            if let CachedItemBoundingBoxAndTransform::ClipItem {
-                                geometry, ..
-                            } = &cached_geom
-                            {
-                                new_state.clipped = new_state
-                                    .clipped
-                                    .intersection(
-                                        &state
-                                            .transform_to_screen
-                                            .outer_transformed_rect(&geometry.cast())
-                                            .cast()
-                                            .union(
-                                                &state
-                                                    .old_transform_to_screen
-                                                    .outer_transformed_rect(&geometry.cast())
-                                                    .cast(),
-                                            ),
-                                    )
-                                    .unwrap_or_default();
-                                if new_state.clipped.is_empty() {
-                                    return ItemVisitorResult::SkipChildren;
-                                }
+                            new_state.clipped = clipped_item_dirty_region(
+                                cached_geom,
+                                (state.transform_to_screen, Some(state.old_transform_to_screen)),
+                                &new_state.clipped,
+                            );
+                            if new_state.clipped.is_empty() {
+                                return ItemVisitorResult::SkipChildren;
                             }
                             ItemVisitorResult::Continue(new_state)
                         }
@@ -679,19 +706,11 @@ impl<'a, T: ItemRenderer + ItemRendererFeatures> PartialRenderer<'a, T> {
                             &new_geom.transform(),
                         );
 
-                        if let CachedItemBoundingBoxAndTransform::ClipItem { geometry, .. } =
-                            new_geom
-                        {
-                            new_state.clipped = new_state
-                                .clipped
-                                .intersection(
-                                    &state
-                                        .transform_to_screen
-                                        .outer_transformed_rect(&geometry.cast())
-                                        .cast(),
-                                )
-                                .unwrap_or_default();
-                        }
+                        new_state.clipped = clipped_item_dirty_region(
+                            &new_geom,
+                            (state.transform_to_screen, None),
+                            &new_state.clipped,
+                        );
 
                         self.dirty_region.add_rect(new_screen_rect);
                         if new_state.clipped.is_empty() {
@@ -1042,4 +1061,21 @@ fn dirty_region_no_intersection() {
     let i = region
         .intersection(LogicalRect::new(LogicalPoint::new(50., 50.), LogicalSize::new(10., 10.)));
     assert_eq!(i.iter().count(), 0);
+}
+
+/// The rounded region covers every physical pixel the original one touches, and no others.
+#[test]
+fn dirty_region_round_out_to_pixels() {
+    let rect = |x, y, w, h| LogicalRect::new(LogicalPoint::new(x, y), LogicalSize::new(w, h));
+    let round_out = |rect: LogicalRect, factor| {
+        DirtyRegion::from(rect).round_out_to_pixels(ScaleFactor::new(factor)).bounding_rect()
+    };
+
+    // Whole pixels stay as they are, so that the items next to them aren't drawn.
+    assert_eq!(round_out(rect(5., 6., 7., 8.), 1.), rect(5., 6., 7., 8.));
+    assert_eq!(round_out(rect(5.5, 6., 7., 8.5), 2.), rect(5.5, 6., 7., 8.5));
+
+    assert_eq!(round_out(rect(5.5, 6., 7., 8.25), 1.), rect(5., 6., 8., 9.));
+    // Physical pixels 7 to 18 and 9 to 21.
+    assert_eq!(round_out(rect(5., 6., 7., 8.), 1.5), rect(7. / 1.5, 6., 12. - 7. / 1.5, 8.));
 }

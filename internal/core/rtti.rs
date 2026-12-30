@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*!
  This module enable runtime type information for the builtin items and
@@ -293,9 +293,7 @@ where
         }
 
         let p1 = self.apply_pin(item);
-        if let Some(shared_property) = p1.check_mapped_common_property::<Value>().or_else(|| {
-            p1.check_common_property().and_then(|c| c.as_ref().check_mapped_common_property())
-        }) {
+        if let Some(shared_property) = p1.check_mapped_common_property::<Value>() {
             return shared_property;
         }
 

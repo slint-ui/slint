@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 [package]
 name = "i-slint-backend-qt"
@@ -16,6 +16,7 @@ version.workspace = true
 links = "i_slint_backend_qt"                   # just so we can pass metadata to the dependencies's build script
 
 [features]
+svg = ["i-slint-core/svg"]
 image-pixel-format-gray8 = ["i-slint-core/image-pixel-format-gray8"]
 image-pixel-format-rgb565 = ["i-slint-core/image-pixel-format-rgb565"]
 rtti = ["i-slint-core/rtti"]
@@ -41,9 +42,9 @@ qttypes = { version = "0.2.7", default-features = false, optional = true }
 # Color bitmap glyphs (emoji), which Qt's QRawFont overruns a buffer on (qt_window.rs).
 swash = { workspace = true, optional = true, features = ["std", "scale"] }
 
-# The browser decodes images on the web; decode with the image and resvg crates elsewhere.
+# The browser decodes images on the web; decode them with the image crate elsewhere.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-i-slint-core = { workspace = true, features = ["image-decoders", "svg"] }
+i-slint-core = { workspace = true, features = ["image-decoders"] }
 
 [build-dependencies]
 cpp_build = { version = "0.5.5", optional = true }

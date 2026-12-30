@@ -95,8 +95,6 @@ async function bundle(scripts) {
                 minify: true,
                 outfile: path.join(out, "_astro", `offline-${key}.js`),
                 logLevel: "warning",
-                // Raised by code in third-party chunks, such as mermaid.
-                logOverride: { "equals-negative-zero": "silent" },
                 plugins: [{
                     name: "site-root",
                     setup(build) {

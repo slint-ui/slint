@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The LLR lowering picks the most minimal native class that still has every property the
 //! element uses, and a binding that just repeats the default value of the builtin element isn't a
@@ -20,8 +20,11 @@ fn compile(source: &str) -> CompilationUnit {
     let mut diagnostics = BuildDiagnostics::default();
     let syntax_node = parse(source.into(), None, None, &mut diagnostics);
     let compiler_config = CompilerConfiguration::new(OutputFormat::Interpreter);
-    let (doc, diagnostics, _) =
-        spin_on::spin_on(compile_syntax_node(syntax_node, diagnostics, compiler_config.clone()));
+    let (doc, diagnostics, _) = i_slint_compiler::poll_ready(compile_syntax_node(
+        syntax_node,
+        diagnostics,
+        compiler_config.clone(),
+    ));
     assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
     i_slint_compiler::llr::lower_to_item_tree::lower_to_item_tree(&doc, &compiler_config)
 }

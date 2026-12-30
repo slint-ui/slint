@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Runtime component tree: a hierarchy of [`SubComponentInstance`]s rooted
 //! in an [`Instance`].
@@ -179,7 +179,7 @@ pub struct SubComponentInstance {
     pub change_trackers: Vec<ChangeTracker>,
     /// One runtime `Timer` per `SubComponent::timers` entry.
     pub timers: Vec<i_slint_core::timers::Timer>,
-    /// One entry per `SubComponent::popup_windows`. Stores the currently
+    /// One entry per `SubComponent::sub_windows`. Stores the currently
     /// open popup's id (handed out by `WindowInner::show_popup`) so a
     /// later `popup.close()` in the same sub-component can resolve which
     /// popup to tear down.
@@ -246,11 +246,6 @@ pub struct Instance {
     /// `parent_node` uses this to let coordinate-mapping helpers walk up
     /// into the outer tree.
     pub embedded_in: OnceCell<(VWeak<ItemTreeVTable>, u32)>,
-    /// `TypeLoader` snapshots (post-pass + pre-pass) kept around for the
-    /// highlight module and the LSP live preview's `DocumentCache`
-    /// reconstruction. Both sides are `None` on sub-tree / popup / repeated
-    /// instances — only the top-level definition sets them.
-    pub type_loaders: crate::component::TypeLoaders,
 }
 
 impl Drop for Instance {
@@ -282,24 +277,15 @@ impl Drop for Instance {
         // Same order as `i_slint_core::item_tree::unregister_item_tree`:
         // deinit each item (a focused TextInput resets
         // `text-input-focused`), free the renderer caches, notify the
-        // adapter, then close popups whose parent item just went away.
+        // adapter, then close the popups and windows that lost their parent.
         for item in &items {
             item.as_ref().deinit(&adapter);
         }
-        let _ =
-            adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
+        adapter.renderer().free_graphics_resources(item_tree_ref, &mut items.iter().copied());
         if let Some(internal) = adapter.internal(i_slint_core::InternalToken) {
             internal.unregister_item_tree(item_tree_ref, &mut items.iter().copied());
         }
-        let window_inner = i_slint_core::window::WindowInner::from_pub(adapter.window());
-        let to_close_popups = window_inner
-            .active_popups()
-            .iter()
-            .filter_map(|p| p.parent_item.upgrade().is_none().then_some(p.popup_id))
-            .collect::<Vec<_>>();
-        for popup_id in to_close_popups {
-            window_inner.close_popup(popup_id);
-        }
+        i_slint_core::window::WindowInner::from_pub(adapter.window()).close_orphaned_children();
     }
 }
 
@@ -626,7 +612,6 @@ impl Instance {
         compilation_unit: Rc<CompilationUnit>,
         public_component_index: PublicComponentIdx,
         window_adapter: i_slint_core::window::WindowAdapterRc,
-        type_loaders: crate::component::TypeLoaders,
         resources: Rc<crate::component::Resources>,
     ) -> VRc<ItemTreeVTable, Instance> {
         let context =
@@ -635,7 +620,6 @@ impl Instance {
             compilation_unit,
             public_component_index,
             Some(window_adapter),
-            type_loaders,
             resources,
             None,
             context,
@@ -648,7 +632,6 @@ impl Instance {
     pub fn new_with_context(
         compilation_unit: Rc<CompilationUnit>,
         public_component_index: PublicComponentIdx,
-        type_loaders: crate::component::TypeLoaders,
         resources: Rc<crate::component::Resources>,
         context: SlintContext,
     ) -> VRc<ItemTreeVTable, Instance> {
@@ -656,7 +639,6 @@ impl Instance {
             compilation_unit,
             public_component_index,
             None,
-            type_loaders,
             resources,
             None,
             context,
@@ -669,7 +651,6 @@ impl Instance {
         compilation_unit: Rc<CompilationUnit>,
         public_component_index: PublicComponentIdx,
         window_adapter: i_slint_core::window::WindowAdapterRc,
-        type_loaders: crate::component::TypeLoaders,
         resources: Rc<crate::component::Resources>,
     ) -> VRc<ItemTreeVTable, Instance> {
         let context =
@@ -678,7 +659,6 @@ impl Instance {
             compilation_unit,
             public_component_index,
             Some(window_adapter),
-            type_loaders,
             resources,
             None,
             context,
@@ -693,7 +673,6 @@ impl Instance {
     pub fn new_embedded(
         compilation_unit: Rc<CompilationUnit>,
         public_component_index: PublicComponentIdx,
-        type_loaders: crate::component::TypeLoaders,
         resources: Rc<crate::component::Resources>,
         parent: vtable::VWeak<ItemTreeVTable>,
         parent_item_tree_index: u32,
@@ -706,7 +685,6 @@ impl Instance {
             compilation_unit,
             public_component_index,
             None,
-            type_loaders,
             resources,
             Some((parent, parent_item_tree_index)),
             context,
@@ -720,7 +698,6 @@ impl Instance {
         compilation_unit: Rc<CompilationUnit>,
         public_component_index: PublicComponentIdx,
         window_adapter: Option<i_slint_core::window::WindowAdapterRc>,
-        type_loaders: crate::component::TypeLoaders,
         resources: Rc<crate::component::Resources>,
         embedded_in: Option<(vtable::VWeak<ItemTreeVTable>, u32)>,
         context: SlintContext,
@@ -735,7 +712,6 @@ impl Instance {
             Weak::new(),
             globals,
             Some(public_component_index),
-            type_loaders,
             disable_window_attachment,
         );
         if let Some(adapter) = window_adapter {
@@ -769,15 +745,8 @@ impl Instance {
         repeater_idx: RepeatedElementIdx,
         globals: Rc<GlobalStorage>,
     ) -> VRc<ItemTreeVTable, Instance> {
-        let vrc = build_instance(
-            &compilation_unit,
-            item_tree,
-            parent.clone(),
-            globals,
-            None,
-            Default::default(),
-            false,
-        );
+        let vrc =
+            build_instance(&compilation_unit, item_tree, parent.clone(), globals, None, false);
         let _ = vrc.root_sub_component.repeated_in.set((parent, repeater_idx));
         vrc
     }
@@ -791,15 +760,7 @@ impl Instance {
         parent: Weak<SubComponentInstance>,
         globals: Rc<GlobalStorage>,
     ) -> VRc<ItemTreeVTable, Instance> {
-        build_instance(
-            &compilation_unit,
-            item_tree,
-            parent,
-            globals,
-            None,
-            Default::default(),
-            false,
-        )
+        build_instance(&compilation_unit, item_tree, parent, globals, None, false)
     }
 }
 
@@ -816,7 +777,6 @@ fn build_instance(
     parent: Weak<SubComponentInstance>,
     globals: Rc<GlobalStorage>,
     public_component_index: Option<PublicComponentIdx>,
-    type_loaders: crate::component::TypeLoaders,
     disable_window_attachment: bool,
 ) -> VRc<ItemTreeVTable, Instance> {
     let parent_for_root = parent.clone();
@@ -841,7 +801,6 @@ fn build_instance(
         bindings_installed: OnceCell::new(),
         init_code_run: OnceCell::new(),
         embedded_in: OnceCell::new(),
-        type_loaders,
     });
     let weak = VRc::downgrade(&vrc);
     let _ = vrc.self_weak.set(weak.clone());
@@ -965,7 +924,7 @@ fn build_sub_component_instance(
                 .take(sc.change_callbacks.len())
                 .collect(),
             timers: core::iter::repeat_with(Default::default).take(sc.timers.len()).collect(),
-            popup_ids: vec![Cell::new(None); sc.popup_windows.len()],
+            popup_ids: vec![Cell::new(None); sc.sub_windows.len()],
             repeated_in: OnceCell::new(),
             menubar: RefCell::new(None),
         }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore frontmost
 #![doc = include_str!("README.md")]
@@ -24,9 +24,11 @@ mod minimal_software_window;
 #[cfg(feature = "path")]
 mod path;
 mod scene;
+mod simd;
+mod target_pixel;
 
 pub use self::api::*;
-use self::box_shadow::{BoxShadowCommand, process_drop_shadow};
+use self::box_shadow::{BoxShadowCommand, process_drop_shadow, process_inner_shadow};
 use self::fonts::GlyphRenderer;
 use self::scene::*;
 use alloc::rc::Rc;
@@ -71,8 +73,45 @@ type PhysicalRect = euclid::Rect<i16, PhysicalPx>;
 type PhysicalSize = euclid::Size2D<i16, PhysicalPx>;
 type PhysicalPoint = euclid::Point2D<i16, PhysicalPx>;
 type PhysicalBorderRadius = BorderRadius<i16, PhysicalPx>;
+/// The unit the text layout works in, wider than `PhysicalLength` for texts past the `i16` range.
+type TextLength = euclid::Length<i32, PhysicalPx>;
+type TextRect = euclid::Rect<i32, PhysicalPx>;
+type TextSize = euclid::Size2D<i32, PhysicalPx>;
+type TextPoint = euclid::Point2D<i32, PhysicalPx>;
 
 use fonts::with_font;
+
+/// The pixels of the raster images that are decoded when drawn, and the SVG documents.
+#[cfg(feature = "std")]
+type ImageCache = i_slint_core::graphics::cache::RendererImageCache<
+    i_slint_core::graphics::ImageCacheKey,
+    SharedImageBuffer,
+>;
+
+/// The pixels of the raster image that each item decodes when drawn.
+#[cfg(feature = "std")]
+type ItemImageCache = i_slint_core::item_rendering::ItemCache<Option<Rc<SharedImageBuffer>>>;
+
+/// Returns the encoded image in `image`, if it's a raster image to draw from [`decoded_pixels`].
+#[cfg(feature = "std")]
+fn decoded_when_drawn(image: &ImageInner) -> Option<&i_slint_core::graphics::EncodedImage> {
+    use i_slint_core::graphics::EncodedImageKind;
+    match image {
+        ImageInner::Encoded(encoded) if encoded.kind() != EncodedImageKind::Svg => Some(encoded),
+        ImageInner::NineSlice(nine) => decoded_when_drawn(&nine.0),
+        _ => None,
+    }
+}
+
+/// Returns the pixels of an image that's [`decoded_when_drawn`], shared through `cache`.
+#[cfg(feature = "std")]
+fn decoded_pixels(cache: &ImageCache, image: &ImageInner) -> Option<Rc<SharedImageBuffer>> {
+    cache.image(Some(decoded_when_drawn(image)?.source().clone()), || {
+        let pixels = image.render_to_buffer(None)?;
+        let weight = i_slint_core::graphics::cache::buffer_weight(&pixels);
+        Some((pixels, weight))
+    })
+}
 
 #[derive(Copy, Clone, Debug)]
 struct RotationInfo {
@@ -537,6 +576,25 @@ impl SoftwareRenderer {
     ) -> PhysicalRegion {
         let pixels_per_line = buffer.line_slice(0).len();
         let num_lines = buffer.num_lines();
+        self.render_frame(pixels_per_line, num_lines, |scale_factor| BufferRasterizer {
+            buffer,
+            dirty_range_cache: Vec::new(),
+            dirty_region: Default::default(),
+            scale_factor,
+            clips: Vec::new(),
+        })
+        .map(|(r, _)| r)
+        .unwrap_or_default()
+    }
+
+    /// Walks the window's items into the sink that `sink` creates for the scale factor.
+    /// Returns the dirty region and the sink, or `None` when there's nothing to draw.
+    fn render_frame<S: RasterCommandSink>(
+        &self,
+        pixels_per_line: usize,
+        num_lines: usize,
+        sink: impl FnOnce(ScaleFactor) -> S,
+    ) -> Option<(PhysicalRegion, S)> {
         let buffer_pixel_count = num_lines * pixels_per_line;
 
         let Some(window) = self.maybe_window_adapter.borrow().as_ref().and_then(|w| w.upgrade())
@@ -578,25 +636,21 @@ impl SoftwareRenderer {
             "buffer of size {} with {pixels_per_line} pixels per line is too small to handle a window of size {size:?}",
             buffer_pixel_count
         );
-        let buffer_renderer = SceneBuilder::new(
+        let buffer_renderer = SoftwareItemRenderer::new(
             size,
             factor,
             window_inner,
-            RenderToBuffer {
-                buffer,
-                dirty_range_cache: Vec::new(),
-                dirty_region: Default::default(),
-                scale_factor: factor,
-                clips: Vec::new(),
-            },
+            sink(factor),
             rotation,
             #[cfg(feature = "systemfonts")]
             &self.text_layout_cache,
+            #[cfg(feature = "std")]
+            &self.item_image_cache,
         );
         let mut renderer = self.partial_rendering_state.create_partial_renderer(buffer_renderer);
         let window_adapter = renderer.window_adapter.clone();
 
-        window_inner
+        let dirty_region = window_inner
             .draw_contents(|components, post_render| {
                 let logical_size = (size.cast() / factor).cast();
 
@@ -608,30 +662,7 @@ impl SoftwareRenderer {
                     size,
                 );
 
-                renderer.actual_renderer.processor.dirty_region = dirty_region.clone();
-                if !renderer
-                    .actual_renderer
-                    .processor
-                    .buffer
-                    .fill_background(&background, &dirty_region)
-                {
-                    let gradient_background = gradient_background(&background);
-                    if !gradient_background.is_some_and(Brush::is_opaque) {
-                        let mut bg = TargetPixel::background();
-                        if gradient_background.is_none() {
-                            TargetPixel::blend(&mut bg, background.color().into());
-                        }
-                        renderer.actual_renderer.processor.foreach_ranges(
-                            &dirty_region.bounding_rect(),
-                            |_, buffer, _, _| {
-                                buffer.fill(bg);
-                            },
-                        );
-                    }
-                    if let Some(gradient) = gradient_background {
-                        renderer.actual_renderer.draw_window_background_gradient(gradient);
-                    }
-                }
+                renderer.actual_renderer.push_background(&background, &dirty_region);
 
                 let partial = self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer;
                 for (component, origin) in components {
@@ -655,12 +686,23 @@ impl SoftwareRenderer {
 
                 dirty_region
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        #[cfg(feature = "std")]
+        self.trim_image_cache(&renderer.actual_renderer.image_cache, size);
+        Some((dirty_region, renderer.into_inner().raster_commands))
     }
+
+    #[cfg(feature = "std")]
+    fn trim_image_cache(&self, image_cache: &ImageCache, window_size: PhysicalSize) {
+        let window_size =
+            i_slint_core::api::PhysicalSize::new(window_size.width as _, window_size.height as _);
+        image_cache.trim_after_drawing(window_size, &self.image_cache_last_drawing);
+    }
+
     /// Computes the dirty region for this frame according to the repaint buffer type, converts
     /// it to the physical region to return to the caller, applying the configured
     /// dirty region alignment, and expands the logical dirty region in place so that the
-    /// partial renderer repaints every pixel the alignment added.
+    /// partial renderer repaints every pixel that rounding and the alignment added.
     ///
     /// This runs before the items are drawn, so `renderer`'s dirty region is what the partial
     /// renderer culls against.
@@ -701,6 +743,12 @@ impl SoftwareRenderer {
             }
         }
 
+        if let Some(overlay_rect) =
+            self.rendering_metrics_collector.as_ref().and_then(|m| m.overlay_rect())
+        {
+            renderer.dirty_region.add_rect(overlay_rect);
+        }
+
         let alignment = self.dirty_region_alignment.get();
         let rotation = self.rotation.get();
         let physical_region = to_physical_region(
@@ -710,15 +758,17 @@ impl SoftwareRenderer {
             size,
             alignment,
         );
-        if alignment != DirtyRegionAlignment::default()
-            && self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer
-        {
-            renderer.dirty_region = expand_dirty_region_for_alignment(
-                &renderer.dirty_region,
-                factor,
-                rotation,
-                alignment,
-            );
+        if self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer {
+            renderer.dirty_region = if alignment == DirtyRegionAlignment::default() {
+                renderer.dirty_region.round_out_to_pixels(factor)
+            } else {
+                expand_dirty_region_for_alignment(
+                    &renderer.dirty_region,
+                    factor,
+                    rotation,
+                    alignment,
+                )
+            };
         }
         physical_region
     }
@@ -809,7 +859,7 @@ impl RendererSealed for SoftwareRenderer {
                 max_lines,
             )
         });
-        (PhysicalSize::from_lengths(longest_line_width, height).cast() / scale_factor).cast()
+        (TextSize::from_lengths(longest_line_width, height).cast() / scale_factor).cast()
     }
 
     // Mirrors the font selection in text_size(), so both widths always come from the
@@ -926,7 +976,7 @@ impl RendererSealed for SoftwareRenderer {
                 fonts::text_layout_for_font(font, &font_request, line_height_factor, scale_factor);
             layout.text_size(ch.encode_utf8(&mut buf), None, TextWrap::NoWrap, None)
         });
-        (PhysicalSize::from_lengths(longest_line_width, height).cast() / scale_factor).cast()
+        (TextSize::from_lengths(longest_line_width, height).cast() / scale_factor).cast()
     }
 
     fn font_metrics(
@@ -1006,11 +1056,11 @@ impl RendererSealed for SoftwareRenderer {
 
         let visual_representation = text_input.visual_representation();
 
-        let pos = (pos.cast() * scale_factor)
-            .clamp(euclid::point2(0., 0.), euclid::point2(i16::MAX, i16::MAX).cast())
-            .cast();
+        // `as` saturates where `cast` would panic.
+        let pos = (pos.cast() * scale_factor).max(euclid::point2(0., 0.));
+        let pos = TextPoint::new(pos.x as i32, pos.y as i32);
 
-        let byte_offset = with_font!(&font, |font| {
+        let (byte_offset, affinity) = with_font!(&font, |font| {
             let layout = fonts::text_layout_for_font(
                 font,
                 &font_request,
@@ -1028,7 +1078,7 @@ impl RendererSealed for SoftwareRenderer {
 
         (
             visual_representation.map_byte_offset_from_visual_text_to_actual_text(byte_offset),
-            i_slint_core::items::TextCursorAffinity::NextCharacter,
+            affinity,
         )
     }
 
@@ -1114,9 +1164,9 @@ impl RendererSealed for SoftwareRenderer {
             (cursor_position, band_offset, cursor_height)
         });
 
-        (PhysicalRect::new(
-            PhysicalPoint::from_lengths(cursor_position.0, cursor_position.1 + band_offset),
-            PhysicalSize::from_lengths(
+        (TextRect::new(
+            TextPoint::from_lengths(cursor_position.0, cursor_position.1 + band_offset),
+            TextSize::from_lengths(
                 (text_input.text_cursor_width().cast() * scale_factor).cast(),
                 cursor_height,
             ),
@@ -1130,11 +1180,12 @@ impl RendererSealed for SoftwareRenderer {
         &self,
         component: i_slint_core::item_tree::ItemTreeRef,
         items: &mut dyn Iterator<Item = Pin<i_slint_core::items::ItemRef<'_>>>,
-    ) -> Result<(), i_slint_core::platform::PlatformError> {
+    ) {
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.component_destroyed(component);
+        #[cfg(feature = "std")]
+        self.item_image_cache.component_destroyed(component);
         self.partial_rendering_state.free_graphics_resources(component, items);
-        Ok(())
     }
 
     fn mark_dirty_region(&self, region: DirtyRegion) {
@@ -1148,7 +1199,9 @@ impl RendererSealed for SoftwareRenderer {
     #[cfg(feature = "owned-pre-rendered-resources")]
     fn register_shared_bitmap_font(
         &self,
-        font: &Rc<i_slint_core::graphics::BitmapFont<i_slint_core::graphics::OwnedStorage>>,
+        font: &i_slint_core::shared_pointer::SharedPtr<
+            i_slint_core::graphics::BitmapFont<i_slint_core::graphics::OwnedStorage>,
+        >,
     ) {
         fonts::register_shared_bitmap_font(font);
     }
@@ -1160,6 +1213,7 @@ impl RendererSealed for SoftwareRenderer {
     ) -> Result<(), std::boxed::Box<dyn std::error::Error>> {
         let ctx = self.slint_context().ok_or("slint platform not initialized")?;
         ctx.font_context().borrow_mut().register_static_font(data);
+        ctx.mark_fonts_dirty();
         Ok(())
     }
 
@@ -1172,13 +1226,17 @@ impl RendererSealed for SoftwareRenderer {
         self::fonts::systemfonts::register_font_from_path(
             &mut ctx.font_context().borrow_mut(),
             path,
-        )
+        )?;
+        ctx.mark_fonts_dirty();
+        Ok(())
     }
 
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
         *self.maybe_window_adapter.borrow_mut() = Some(Rc::downgrade(window_adapter));
         #[cfg(feature = "systemfonts")]
         self.text_layout_cache.clear_all();
+        #[cfg(feature = "std")]
+        self.item_image_cache.clear_all();
         self.partial_rendering_state.clear_cache();
     }
 
@@ -1299,7 +1357,7 @@ fn text_input_query_paragraph<'a, Font>(
     scale_factor: ScaleFactor,
 ) -> TextParagraphLayout<'a, Font>
 where
-    Font: AbstractFont + i_slint_core::textlayout::TextShaper<Length = PhysicalLength>,
+    Font: AbstractFont + i_slint_core::textlayout::TextShaper<Length = TextLength>,
 {
     TextParagraphLayout {
         string,
@@ -1323,7 +1381,7 @@ fn render_window_frame_by_line(
     mut line_buffer: impl LineBufferProvider,
 ) -> PhysicalRegion {
     let gradient_background = gradient_background(&background);
-    let mut scene = prepare_scene(window, size, gradient_background, renderer);
+    let mut scene = record_scanline_scene(window, size, gradient_background, renderer);
 
     let to_draw_tr = scene.dirty_region.bounding_rect();
 
@@ -1375,7 +1433,7 @@ fn render_window_frame_by_line(
                         let range_buffer =
                             &mut line_buffer[(begin - offset) as usize..(end - offset) as usize];
 
-                        if let SceneCommand::Rectangle { color } = span.command
+                        if let ScanlineCommand::Rectangle { color } = span.command
                             && span.clip_len == 0
                         {
                             TargetPixel::blend_slice(range_buffer, color);
@@ -1398,33 +1456,33 @@ fn render_window_frame_by_line(
                             };
                         }
                         match span.command {
-                            SceneCommand::Rectangle { color } => {
+                            ScanlineCommand::Rectangle { color } => {
                                 draw!(&draw_functions::SolidColor(color))
                             }
-                            SceneCommand::Texture { texture_index } => {
+                            ScanlineCommand::Texture { texture_index } => {
                                 draw!(&scene.vectors.textures[texture_index as usize])
                             }
-                            SceneCommand::SharedBuffer { shared_buffer_index } => draw!(
+                            ScanlineCommand::SharedBuffer { shared_buffer_index } => draw!(
                                 &scene.vectors.shared_buffers[shared_buffer_index as usize]
                                     .as_texture()
                             ),
-                            SceneCommand::RoundedRectangle { rectangle_index } => {
+                            ScanlineCommand::RoundedRectangle { rectangle_index } => {
                                 draw!(&scene.vectors.rounded_rectangles[rectangle_index as usize])
                             }
-                            SceneCommand::LinearGradient { linear_gradient_index } => {
+                            ScanlineCommand::LinearGradient { linear_gradient_index } => {
                                 draw!(
                                     &scene.vectors.linear_gradients[linear_gradient_index as usize]
                                 )
                             }
-                            SceneCommand::RadialGradient { radial_gradient_index } => {
+                            ScanlineCommand::RadialGradient { radial_gradient_index } => {
                                 draw!(
                                     &scene.vectors.radial_gradients[radial_gradient_index as usize]
                                 )
                             }
-                            SceneCommand::ConicGradient { conic_gradient_index } => {
+                            ScanlineCommand::ConicGradient { conic_gradient_index } => {
                                 draw!(&scene.vectors.conic_gradients[conic_gradient_index as usize])
                             }
-                            SceneCommand::BoxShadow { box_shadow_index } => {
+                            ScanlineCommand::BoxShadow { box_shadow_index } => {
                                 draw!(&scene.vectors.box_shadows[box_shadow_index as usize])
                             }
                         }
@@ -1444,24 +1502,25 @@ fn gradient_background(background: &Brush) -> Option<&Brush> {
     (!matches!(background, Brush::SolidColor(_))).then_some(background)
 }
 
-fn prepare_scene(
+fn record_scanline_scene(
     window: &WindowInner,
     size: PhysicalSize,
     gradient_background: Option<&Brush>,
     software_renderer: &SoftwareRenderer,
-) -> Scene {
+) -> ScanlineScene {
     let factor = ScaleFactor::new(window.scale_factor());
-    let prepare_scene = SceneBuilder::new(
+    let recorder = SoftwareItemRenderer::new(
         size,
         factor,
         window,
-        PrepareScene { scale_factor: factor, ..Default::default() },
+        ScanlineRasterCommands { scale_factor: factor, ..Default::default() },
         software_renderer.rotation.get(),
         #[cfg(feature = "systemfonts")]
         &software_renderer.text_layout_cache,
+        #[cfg(feature = "std")]
+        &software_renderer.item_image_cache,
     );
-    let mut renderer =
-        software_renderer.partial_rendering_state.create_partial_renderer(prepare_scene);
+    let mut renderer = software_renderer.partial_rendering_state.create_partial_renderer(recorder);
     let window_adapter = renderer.window_adapter.clone();
 
     let mut dirty_region = PhysicalRegion::default();
@@ -1477,7 +1536,7 @@ fn prepare_scene(
         );
 
         if let Some(gradient) = gradient_background {
-            renderer.actual_renderer.draw_window_background_gradient(gradient);
+            renderer.actual_renderer.push_background(gradient, &dirty_region);
         }
 
         let partial = software_renderer.repaint_buffer_type.get() != RepaintBufferType::NewBuffer;
@@ -1498,117 +1557,110 @@ fn prepare_scene(
             post_render(&mut renderer.actual_renderer);
         }
     });
+    #[cfg(feature = "std")]
+    software_renderer.trim_image_cache(&renderer.actual_renderer.image_cache, size);
 
     software_renderer.measure_frame_rendered(&mut renderer);
 
-    let prepare_scene = renderer.into_inner();
+    let recorder = renderer.into_inner();
 
     /* // visualize dirty regions
-    let mut prepare_scene = prepare_scene;
+    let mut recorder = recorder;
     for rect in dirty_region.iter() {
-        prepare_scene.processor.process_rounded_rectangle(
-            euclid::rect(rect.0.x as _, rect.0.y as _, rect.1.width as _, rect.1.height as _),
-            RoundedRectangle {
-                shape: RoundedShape::default(),
-                width: Length::new(1),
-                border_color: Color::from_argb_u8(128, 255, 0, 0).into(),
-                inner_color: PremultipliedRgbaColor::default(),
+        recorder.raster_commands.push(
+            RasterCommand::RoundedRectangle {
+                geometry: euclid::rect(rect.0.x as _, rect.0.y as _, rect.1.width as _, rect.1.height as _),
+                rectangle: RoundedRectangle {
+                    shape: RoundedShape::default(),
+                    width: Length::new(1),
+                    border: Paint::Solid(Color::from_argb_u8(128, 255, 0, 0).into()),
+                    inner_color: PremultipliedRgbaColor::default(),
+                },
             },
             &[],
         )
     } // */
 
-    Scene::new(prepare_scene.processor.items, prepare_scene.processor.vectors, dirty_region)
+    ScanlineScene::new(
+        recorder.raster_commands.items,
+        recorder.raster_commands.vectors,
+        dirty_region,
+    )
 }
 
-/// Receives the commands of a frame.
-/// Each command is clipped to the rounded clips it's given, and its rect lies inside theirs.
-trait ProcessScene {
-    fn process_scene_texture(
-        &mut self,
-        geometry: PhysicalRect,
-        texture: SceneTexture<'static>,
-        rounded_clips: &[RoundedClip],
-    );
-    fn process_shared_buffer(
-        &mut self,
-        geometry: PhysicalRect,
-        command: SharedBufferCommand,
-        rounded_clips: &[RoundedClip],
-    );
-    fn process_target_texture(
-        &mut self,
-        texture: &target_pixel_buffer::DrawTextureArgs,
+/// A drawing command of a frame, which a [`RasterCommandSink`] receives.
+enum RasterCommand {
+    /// The window background, which a [`target_pixel_buffer::TargetPixelBuffer`] may fill itself.
+    /// It's the first command of a frame, and `region` is the frame's dirty region.
+    /// Unlike a [`RasterCommand::Rectangle`], which blends over the previous frame's pixels,
+    /// it replaces them, so a semi-transparent background doesn't show the previous frame.
+    Background {
+        args: target_pixel_buffer::DrawRectangleArgs,
         clip: PhysicalRect,
-        rounded_clips: &[RoundedClip],
-    );
-    fn process_rectangle(
-        &mut self,
-        _: &target_pixel_buffer::DrawRectangleArgs,
+        region: PhysicalRegion,
+    },
+    /// Pixels that live as long as the program, such as embedded images and glyphs.
+    Texture {
+        geometry: PhysicalRect,
+        texture: Texture<'static>,
+    },
+    /// Pixels shared with the window, such as images and glyphs loaded at run time.
+    SharedBuffer {
+        geometry: PhysicalRect,
+        buffer: SharedBufferCommand,
+    },
+    /// An image, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
+    TargetTexture {
+        texture: target_pixel_buffer::DrawTextureArgs,
         clip: PhysicalRect,
-        rounded_clips: &[RoundedClip],
-    );
-
-    fn process_simple_rectangle(
-        &mut self,
+    },
+    /// A rectangle, which a [`target_pixel_buffer::TargetPixelBuffer`] may draw itself.
+    Rectangle {
+        args: target_pixel_buffer::DrawRectangleArgs,
+        clip: PhysicalRect,
+    },
+    SolidRectangle {
         geometry: PhysicalRect,
         color: PremultipliedRgbaColor,
-        rounded_clips: &[RoundedClip],
-    );
-    fn process_rounded_rectangle(
-        &mut self,
+    },
+    RoundedRectangle {
         geometry: PhysicalRect,
-        data: RoundedRectangle,
-        rounded_clips: &[RoundedClip],
-    );
-    /// `clip` is the gradient's own shape, which applies after `rounded_clips`.
-    fn process_linear_gradient(
-        &mut self,
+        rectangle: RoundedRectangle,
+    },
+    /// `clip` is the gradient's own shape, which applies after the rounded clips.
+    Gradient {
         geometry: PhysicalRect,
-        gradient: LinearGradientCommand,
-        rounded_clips: &[RoundedClip],
+        gradient: AnyGradientCommand,
         clip: Option<ShapeClip>,
-    );
-    fn process_radial_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        gradient: RadialGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    );
-    fn process_conic_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        gradient: ConicGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    );
-    fn process_box_shadow(
-        &mut self,
+    },
+    /// `clip` is the shadow's own shape, which applies after the rounded clips.
+    BoxShadow {
         geometry: PhysicalRect,
         shadow: BoxShadowCommand,
-        rounded_clips: &[RoundedClip],
-    );
+        clip: Option<ShapeClip>,
+    },
     #[cfg(feature = "path")]
-    fn process_filled_path(
-        &mut self,
+    FilledPath {
         path_geometry: PhysicalRect,
         clip_geometry: PhysicalRect,
-        commands: alloc::vec::Vec<path::Command>,
-        paint: path::Paint,
+        commands: Vec<path::Command>,
+        paint: Paint,
         fill_rule: FillRule,
-        rounded_clips: &[RoundedClip],
-    );
+    },
     #[cfg(feature = "path")]
-    fn process_stroked_path(
-        &mut self,
+    StrokedPath {
         path_geometry: PhysicalRect,
         clip_geometry: PhysicalRect,
-        commands: alloc::vec::Vec<path::Command>,
-        paint: path::Paint,
-        stroke_style: path::StrokeStyle<'_>,
-        rounded_clips: &[RoundedClip],
-    );
+        commands: Vec<path::Command>,
+        paint: Paint,
+        style: path::StrokeStyle,
+    },
+}
+
+/// Receives the commands of a frame, to rasterize them now or later.
+trait RasterCommandSink {
+    /// Each command is clipped to `rounded_clips`, and its rect lies inside theirs.
+    fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]);
 }
 
 /// A rounded clip in physical screen coordinates, after [`RenderingRotation`].
@@ -1654,8 +1706,31 @@ fn hook_can_draw(rounded_clips: &[RoundedClip], geometry: impl FnOnce() -> Physi
     rounded_clips.is_empty() || shape_clips(rounded_clips, &geometry()).next().is_none()
 }
 
+/// The shape of the rounded rectangle `geom`, drawn in `clipped`.
+fn rounded_shape(
+    geom: &euclid::Rect<f32, PhysicalPx>,
+    radius: BorderRadius<f32, PhysicalPx>,
+    clipped: &euclid::Rect<f32, PhysicalPx>,
+) -> RoundedShape {
+    // Add a small value to make sure that the clip is always positive despite floating point
+    // issues. A clip past `i16::MAX` saturates, which is still larger than any radius or border.
+    const E: f32 = 0.00001;
+    RoundedShape {
+        radius: PhysicalBorderRadius::new(
+            radius.top_left as _,
+            radius.top_right as _,
+            radius.bottom_right as _,
+            radius.bottom_left as _,
+        ),
+        top_clip: PhysicalLength::new((clipped.min_y() - geom.min_y() + E) as _),
+        bottom_clip: PhysicalLength::new((geom.max_y() - clipped.max_y() + E) as _),
+        left_clip: PhysicalLength::new((clipped.min_x() - geom.min_x() + E) as _),
+        right_clip: PhysicalLength::new((geom.max_x() - clipped.max_x() + E) as _),
+    }
+}
+
 fn process_rectangle_impl(
-    processor: &mut dyn ProcessScene,
+    raster_commands: &mut dyn RasterCommandSink,
     args: &target_pixel_buffer::DrawRectangleArgs,
     clip: &PhysicalRect,
     scale_factor: ScaleFactor,
@@ -1663,36 +1738,30 @@ fn process_rectangle_impl(
 ) {
     let geom = args.geometry();
     let Some(clipped) = geom.intersection(&clip.cast()) else { return };
-    let radius = PhysicalBorderRadius {
-        top_left: args.top_left_radius as _,
-        top_right: args.top_right_radius as _,
-        bottom_right: args.bottom_right_radius as _,
-        bottom_left: args.bottom_left_radius as _,
-        _unit: Default::default(),
-    };
-    // Add a small value to make sure that the clip is always positive despite floating point
-    // issues. A clip past `i16::MAX` saturates, which is still larger than any radius or border.
-    const E: f32 = 0.00001;
-    let rounded_shape = RoundedShape {
-        radius,
-        top_clip: PhysicalLength::new((clipped.min_y() - geom.min_y() + E) as _),
-        bottom_clip: PhysicalLength::new((geom.max_y() - clipped.max_y() + E) as _),
-        left_clip: PhysicalLength::new((clipped.min_x() - geom.min_x() + E) as _),
-        right_clip: PhysicalLength::new((geom.max_x() - clipped.max_x() + E) as _),
-    };
+    let radius = BorderRadius::new(
+        args.top_left_radius,
+        args.top_right_radius,
+        args.bottom_right_radius,
+        args.bottom_left_radius,
+    );
+    let rounded_shape = rounded_shape(&geom, radius, &clipped);
+    let radius = rounded_shape.radius;
 
     let mut border_color =
         PremultipliedRgbaColor::from(alpha_color(args.border.color(), args.alpha));
-    let border =
-        PhysicalLength::new(if border_color.alpha == 0 { 0 } else { args.border_width as _ });
+    let border_width = PhysicalLength::new(args.border_width as _);
+    let gradient_border = border_width.get() > 0 && draws_gradient(&args.border);
+    let (border, opaque_border) = if gradient_border {
+        (border_width, args.alpha == u8::MAX && args.border.is_opaque())
+    } else if border_color.alpha == 0 {
+        (PhysicalLength::new(0), false)
+    } else {
+        (border_width, border_color.alpha == u8::MAX)
+    };
     let gradient_clip = |rect: &PhysicalRect| {
         Some(ShapeClip {
             shape: rounded_shape,
-            opaque_border: if border_color.alpha == u8::MAX {
-                border
-            } else {
-                PhysicalLength::new(0)
-            },
+            opaque_border: if opaque_border { border } else { PhysicalLength::new(0) },
         })
         .filter(|clip| clip.touches_corner(rect.size))
     };
@@ -1703,16 +1772,10 @@ fn process_rectangle_impl(
         geom,
         clipped,
         scale_factor,
-        &mut |rect, gradient| match gradient {
-            AnyGradientCommand::Linear(g) => {
-                processor.process_linear_gradient(rect, g, rounded_clips, gradient_clip(&rect))
-            }
-            AnyGradientCommand::Radial(g) => {
-                processor.process_radial_gradient(rect, g, rounded_clips, gradient_clip(&rect))
-            }
-            AnyGradientCommand::Conic(g) => {
-                processor.process_conic_gradient(rect, g, rounded_clips, gradient_clip(&rect))
-            }
+        &mut |geometry, gradient| {
+            let clip = gradient_clip(&geometry);
+            raster_commands
+                .push(RasterCommand::Gradient { geometry, gradient, clip }, rounded_clips)
         },
     );
 
@@ -1720,34 +1783,41 @@ fn process_rectangle_impl(
         BrushFill::Solid(color) => PremultipliedRgbaColor::from(color),
         BrushFill::Gradient => PremultipliedRgbaColor::default(),
     };
+    if gradient_border {
+        let rr = RoundedRectangle {
+            shape: rounded_shape,
+            width: border,
+            border: Paint::Solid(PremultipliedRgbaColor::default()),
+            inner_color: color,
+        };
+        process_gradient_border(
+            raster_commands,
+            args,
+            geom,
+            clipped,
+            scale_factor,
+            rr,
+            rounded_clips,
+        );
+        return;
+    }
     if border_color.alpha > 0 && border_color.alpha < 255 {
-        // Find a color for the border which is an equivalent to blend the background and then the border.
-        // In the end, the resulting of blending the background and the color is
-        // (A + B) + C, where A is the buffer color, B is the background, and C is the border.
-        // which expands to (A*(1-Bα) + B*Bα)*(1-Cα) + C*Cα = A*(1-(Bα+Cα-Bα*Cα)) + B*Bα*(1-Cα) + C*Cα
-        // so let the new alpha be: Nα = Bα+Cα-Bα*Cα, then this is A*(1-Nα) + N*Nα
-        // with N = (B*Bα*(1-Cα) + C*Cα)/Nα
-        // N being the equivalent color of the border that mixes the background and the border
-        // In pre-multiplied space, the formula simplifies further N' = B'*(1-Cα) + C'
-        let b = border_color;
-        let b_alpha_16 = b.alpha as u16;
-        border_color = PremultipliedRgbaColor {
-            red: ((color.red as u16 * (255 - b_alpha_16)) / 255) as u8 + b.red,
-            green: ((color.green as u16 * (255 - b_alpha_16)) / 255) as u8 + b.green,
-            blue: ((color.blue as u16 * (255 - b_alpha_16)) / 255) as u8 + b.blue,
-            alpha: (color.alpha as u16 + b_alpha_16 - (color.alpha as u16 * b_alpha_16) / 255)
-                as u8,
-        }
+        // The background isn't drawn under the border, so the border is blended over it here.
+        let mut premixed = color;
+        premixed.blend(border_color);
+        border_color = premixed;
     }
 
     if !radius.is_zero() {
-        processor.process_rounded_rectangle(
-            clipped.round().cast(),
-            RoundedRectangle {
-                shape: rounded_shape,
-                width: border,
-                border_color,
-                inner_color: color,
+        raster_commands.push(
+            RasterCommand::RoundedRectangle {
+                geometry: clipped.round().cast(),
+                rectangle: RoundedRectangle {
+                    shape: rounded_shape,
+                    width: border,
+                    border: Paint::Solid(border_color),
+                    inner_color: color,
+                },
             },
             rounded_clips,
         );
@@ -1768,7 +1838,10 @@ fn process_rectangle_impl(
     let clip = clip.to_box2d();
     let mut fill = |r: euclid::Box2D<i16, PhysicalPx>, color| {
         if let Some(r) = r.intersection(&clip) {
-            processor.process_simple_rectangle(r.to_rect(), color, rounded_clips);
+            raster_commands.push(
+                RasterCommand::SolidRectangle { geometry: r.to_rect(), color },
+                rounded_clips,
+            );
         }
     };
     if color.alpha > 0 {
@@ -1792,6 +1865,47 @@ fn process_rectangle_impl(
             border_color,
         );
     }
+}
+
+/// Whether [`gradient_commands`] fills with `brush` as a gradient.
+fn draws_gradient(brush: &Brush) -> bool {
+    match brush {
+        Brush::LinearGradient(g) => g.stops().nth(1).is_some(),
+        Brush::RadialGradient(g) => g.stops().nth(1).is_some(),
+        Brush::ConicGradient(g) => g.stops().nth(1).is_some(),
+        Brush::SolidColor(_) => false,
+        _ => false,
+    }
+}
+
+/// Kept out of [`process_rectangle_impl`], which is hot for solid borders.
+#[cold]
+#[inline(never)]
+fn process_gradient_border(
+    raster_commands: &mut dyn RasterCommandSink,
+    args: &target_pixel_buffer::DrawRectangleArgs,
+    geom: euclid::Rect<f32, PhysicalPx>,
+    clipped: euclid::Rect<f32, PhysicalPx>,
+    scale_factor: ScaleFactor,
+    mut rr: RoundedRectangle,
+    rounded_clips: &[RoundedClip],
+) {
+    let mut gradients = Vec::new();
+    let fill = gradient_commands(
+        &args.border,
+        args.alpha,
+        args.rotation,
+        geom,
+        clipped,
+        scale_factor,
+        &mut |rect, gradient| gradients.push((rect, gradient)),
+    );
+    debug_assert!(matches!(fill, BrushFill::Gradient));
+    rr.border = Paint::Gradient(gradients.into_boxed_slice());
+    raster_commands.push(
+        RasterCommand::RoundedRectangle { geometry: clipped.round().cast(), rectangle: rr },
+        rounded_clips,
+    );
 }
 
 /// What [`gradient_commands`] fills a shape with.
@@ -1892,7 +2006,7 @@ fn gradient_commands(
     }
 }
 
-struct RenderToBuffer<'a, TargetPixelBuffer> {
+struct BufferRasterizer<'a, TargetPixelBuffer> {
     buffer: &'a mut TargetPixelBuffer,
     dirty_range_cache: Vec<core::ops::Range<i16>>,
     dirty_region: PhysicalRegion,
@@ -1901,7 +2015,7 @@ struct RenderToBuffer<'a, TargetPixelBuffer> {
     clips: Vec<ShapeClip>,
 }
 
-impl<B: target_pixel_buffer::TargetPixelBuffer> RenderToBuffer<'_, B> {
+impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     fn foreach_ranges(
         &mut self,
         geometry: &PhysicalRect,
@@ -1983,26 +2097,74 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> RenderToBuffer<'_, B> {
     }
 }
 
-impl<B: target_pixel_buffer::TargetPixelBuffer> ProcessScene for RenderToBuffer<'_, B> {
-    fn process_scene_texture(
-        &mut self,
-        geometry: PhysicalRect,
-        texture: SceneTexture<'static>,
-        rounded_clips: &[RoundedClip],
-    ) {
-        self.draw_clipped(geometry, rounded_clips, None, &texture);
+impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
+    fn rasterize(&mut self, command: &RasterCommand, rounded_clips: &[RoundedClip]) {
+        use RasterCommand::*;
+        match command {
+            Background { args, clip, region } => self.rasterize_background(args, *clip, region),
+            Texture { geometry, texture } => {
+                self.draw_clipped(*geometry, rounded_clips, None, texture)
+            }
+            SharedBuffer { geometry, buffer } => {
+                self.draw_clipped(*geometry, rounded_clips, None, &buffer.as_texture())
+            }
+            TargetTexture { texture, clip } => {
+                self.rasterize_target_texture(texture, *clip, rounded_clips)
+            }
+            Rectangle { args, clip } => self.rasterize_rectangle(args, *clip, rounded_clips),
+            SolidRectangle { geometry, color } => self.draw_clipped(
+                *geometry,
+                rounded_clips,
+                None,
+                &draw_functions::SolidColor(*color),
+            ),
+            RoundedRectangle { geometry, rectangle } => {
+                self.draw_clipped(*geometry, rounded_clips, None, rectangle)
+            }
+            Gradient { geometry, gradient, clip } => match gradient {
+                AnyGradientCommand::Linear(g) => {
+                    self.draw_clipped(*geometry, rounded_clips, *clip, g)
+                }
+                AnyGradientCommand::Radial(g) => {
+                    self.draw_clipped(*geometry, rounded_clips, *clip, g)
+                }
+                AnyGradientCommand::Conic(g) => {
+                    self.draw_clipped(*geometry, rounded_clips, *clip, g)
+                }
+            },
+            BoxShadow { geometry, shadow, clip } => {
+                self.draw_clipped(*geometry, rounded_clips, *clip, shadow)
+            }
+            #[cfg(feature = "path")]
+            FilledPath { path_geometry, clip_geometry, commands, paint, fill_rule } => {
+                path::render_filled_path(
+                    commands,
+                    path_geometry,
+                    &self.dirty_region.intersection(clip_geometry),
+                    rounded_clips,
+                    &mut self.clips,
+                    paint,
+                    *fill_rule,
+                    self.buffer,
+                );
+            }
+            #[cfg(feature = "path")]
+            StrokedPath { path_geometry, clip_geometry, commands, paint, style } => {
+                path::render_stroked_path(
+                    commands,
+                    path_geometry,
+                    &self.dirty_region.intersection(clip_geometry),
+                    rounded_clips,
+                    &mut self.clips,
+                    paint,
+                    style,
+                    self.buffer,
+                );
+            }
+        }
     }
 
-    fn process_shared_buffer(
-        &mut self,
-        geometry: PhysicalRect,
-        command: SharedBufferCommand,
-        rounded_clips: &[RoundedClip],
-    ) {
-        self.draw_clipped(geometry, rounded_clips, None, &command.as_texture());
-    }
-
-    fn process_target_texture(
+    fn rasterize_target_texture(
         &mut self,
         texture: &target_pixel_buffer::DrawTextureArgs,
         clip: PhysicalRect,
@@ -2021,21 +2183,56 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> ProcessScene for RenderToBuffer<
             return;
         }
 
-        let Some((texture, geometry)) = SceneTexture::from_target_texture(texture, &clip) else {
+        let Some((texture, geometry)) = Texture::from_target_texture(texture, &clip) else {
             return;
         };
 
         self.draw_clipped(geometry, rounded_clips, None, &texture);
     }
 
-    fn process_rectangle(
+    fn rasterize_background(
+        &mut self,
+        args: &target_pixel_buffer::DrawRectangleArgs,
+        clip: PhysicalRect,
+        region: &PhysicalRegion,
+    ) {
+        self.dirty_region = region.clone();
+        // The user's hook, such as a 2D accelerator.
+        if self.buffer.fill_background(&args.background, region) {
+            return;
+        }
+        // The software fallback.
+        match gradient_background(&args.background) {
+            None => {
+                let mut color = TargetPixel::background();
+                TargetPixel::blend(&mut color, args.background.color().into());
+                self.fallback_fill_dirty_region(color);
+            }
+            Some(gradient) => {
+                if !gradient.is_opaque() {
+                    self.fallback_fill_dirty_region(TargetPixel::background());
+                }
+                self.rasterize_rectangle(args, clip, &[]);
+            }
+        }
+    }
+
+    fn fallback_fill_dirty_region(&mut self, pixel: B::TargetPixel) {
+        let bounds = self.dirty_region.bounding_rect();
+        self.foreach_ranges(&bounds, |_, buffer, _, _| buffer.fill(pixel));
+    }
+
+    fn rasterize_rectangle(
         &mut self,
         args: &target_pixel_buffer::DrawRectangleArgs,
         clip: PhysicalRect,
         rounded_clips: &[RoundedClip],
     ) {
         if hook_can_draw(rounded_clips, || {
-            args.geometry().round_out().cast().intersection(&clip).unwrap_or_default()
+            args.geometry()
+                .round_out()
+                .intersection(&clip.cast())
+                .map_or_else(Default::default, |r| r.cast())
         }) && self.buffer.draw_rectangle(args, &self.dirty_region.intersection(&clip))
         {
             return;
@@ -2044,125 +2241,113 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> ProcessScene for RenderToBuffer<
         let scale_factor = self.scale_factor;
         process_rectangle_impl(self, args, &clip, scale_factor, rounded_clips);
     }
+}
 
-    fn process_rounded_rectangle(
-        &mut self,
-        geometry: PhysicalRect,
-        rr: RoundedRectangle,
-        rounded_clips: &[RoundedClip],
-    ) {
-        self.draw_clipped(geometry, rounded_clips, None, &rr);
+impl<B: target_pixel_buffer::TargetPixelBuffer> RasterCommandSink for BufferRasterizer<'_, B> {
+    fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]) {
+        self.rasterize(&command, rounded_clips);
     }
+}
 
-    fn process_simple_rectangle(
-        &mut self,
-        geometry: PhysicalRect,
-        color: PremultipliedRgbaColor,
-        rounded_clips: &[RoundedClip],
-    ) {
-        self.draw_clipped(geometry, rounded_clips, None, &draw_functions::SolidColor(color));
-    }
+/// The raster commands of a frame that [`SoftwareRenderer::record_frame`] recorded.
+///
+/// It keeps the images and glyphs that the frame uses alive.
+/// It is `Send` and `Sync`, so any thread may call [`Self::rasterize`] or drop it.
+/// It only exists on targets with atomic pointers, so not on `thumbv6m`.
+#[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+#[derive(Default)]
+pub struct RecordedRasterCommands {
+    commands: Vec<(RasterCommand, core::ops::Range<usize>)>,
+    rounded_clips: Vec<RoundedClip>,
+    scale_factor: ScaleFactor,
+    pixels_per_line: usize,
+    num_lines: usize,
+}
 
-    fn process_linear_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        g: LinearGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    ) {
-        self.draw_clipped(geometry, rounded_clips, clip, &g);
-    }
-    fn process_radial_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        g: RadialGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    ) {
-        self.draw_clipped(geometry, rounded_clips, clip, &g);
-    }
-    fn process_conic_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        g: ConicGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    ) {
-        self.draw_clipped(geometry, rounded_clips, clip, &g);
-    }
-    fn process_box_shadow(
-        &mut self,
-        geometry: PhysicalRect,
-        shadow: BoxShadowCommand,
-        rounded_clips: &[RoundedClip],
-    ) {
-        self.draw_clipped(geometry, rounded_clips, None, &shadow);
-    }
+#[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+const _: () = {
+    fn assert_send_sync<T: Send + Sync>() {}
+    let _ = assert_send_sync::<RecordedRasterCommands>;
+};
 
-    #[cfg(feature = "path")]
-    fn process_filled_path(
-        &mut self,
-        path_geometry: PhysicalRect,
-        clip_geometry: PhysicalRect,
-        commands: alloc::vec::Vec<path::Command>,
-        paint: path::Paint,
-        fill_rule: FillRule,
-        rounded_clips: &[RoundedClip],
-    ) {
-        path::render_filled_path(
-            &commands,
-            &path_geometry,
-            &self.dirty_region.intersection(&clip_geometry),
-            rounded_clips,
-            &mut self.clips,
-            &paint,
-            fill_rule,
-            self.buffer,
+#[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+impl RecordedRasterCommands {
+    /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render`] renders it.
+    ///
+    /// The buffer has the `pixels_per_line` and `num_lines` that
+    /// [`SoftwareRenderer::record_frame`] recorded the frame for,
+    /// so it must hold at least `pixels_per_line * num_lines` pixels.
+    pub fn rasterize(&self, buffer: &mut [impl TargetPixel]) -> PhysicalRegion {
+        assert!(
+            buffer.len() >= self.pixels_per_line * self.num_lines,
+            "buffer of {} pixels is too small for the {} lines of {} pixels that the frame was recorded for",
+            buffer.len(),
+            self.num_lines,
+            self.pixels_per_line,
         );
+        self.rasterize_into_buffer(&mut TargetPixelSlice {
+            data: buffer,
+            pixel_stride: self.pixels_per_line,
+        })
     }
 
-    #[cfg(feature = "path")]
-    fn process_stroked_path(
-        &mut self,
-        path_geometry: PhysicalRect,
-        clip_geometry: PhysicalRect,
-        commands: alloc::vec::Vec<path::Command>,
-        paint: path::Paint,
-        stroke_style: path::StrokeStyle<'_>,
-        rounded_clips: &[RoundedClip],
-    ) {
-        path::render_stroked_path(
-            &commands,
-            &path_geometry,
-            &self.dirty_region.intersection(&clip_geometry),
-            rounded_clips,
-            &mut self.clips,
-            &paint,
-            stroke_style,
-            self.buffer,
+    /// Rasterizes the frame into `buffer`, like [`SoftwareRenderer::render_into_buffer`] renders it.
+    ///
+    /// The buffer has the `pixels_per_line` and `num_lines` that
+    /// [`SoftwareRenderer::record_frame`] recorded the frame for.
+    pub fn rasterize_into_buffer(
+        &self,
+        buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+    ) -> PhysicalRegion {
+        assert!(
+            buffer.num_lines() >= self.num_lines
+                && (self.num_lines == 0 || buffer.line_slice(0).len() >= self.pixels_per_line),
+            "buffer is too small for the {} lines of {} pixels that the frame was recorded for",
+            self.num_lines,
+            self.pixels_per_line,
         );
+        let mut rasterizer = BufferRasterizer {
+            buffer,
+            dirty_range_cache: Vec::new(),
+            dirty_region: Default::default(),
+            scale_factor: self.scale_factor,
+            clips: Vec::new(),
+        };
+        for (command, rounded_clips) in &self.commands {
+            rasterizer.rasterize(command, &self.rounded_clips[rounded_clips.clone()]);
+        }
+        rasterizer.dirty_region
+    }
+}
+
+#[cfg(all(feature = "experimental", target_has_atomic = "ptr"))]
+impl RasterCommandSink for RecordedRasterCommands {
+    fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]) {
+        let start = self.rounded_clips.len();
+        self.rounded_clips.extend_from_slice(rounded_clips);
+        self.commands.push((command, start..self.rounded_clips.len()));
     }
 }
 
 #[derive(Default)]
-struct PrepareScene {
-    items: Vec<SceneItem>,
-    vectors: SceneVectors,
+struct ScanlineRasterCommands {
+    items: Vec<ScanlineItem>,
+    vectors: ScanlineVectors,
     scale_factor: ScaleFactor,
 }
 
-impl PrepareScene {
+impl ScanlineRasterCommands {
     fn push_item(
         &mut self,
         geometry: PhysicalRect,
-        command: SceneCommand,
+        command: ScanlineCommand,
         rounded_clips: &[RoundedClip],
         own_clip: Option<ShapeClip>,
     ) {
         let clip_start = self.vectors.clips.len();
         self.vectors.clips.extend(shape_clips(rounded_clips, &geometry).chain(own_clip));
         debug_assert!(self.vectors.clips.len() <= u16::MAX as usize, "too many clips in the scene");
-        self.items.push(SceneItem {
+        self.items.push(ScanlineItem {
             pos: geometry.origin,
             size: geometry.size,
             z: self.items.len() as u16,
@@ -2171,215 +2356,196 @@ impl PrepareScene {
             clip_len: (self.vectors.clips.len() - clip_start) as u16,
         });
     }
+
+    /// Rasterizes a path into an alpha map and pushes it as a texture, like a glyph.
+    /// A path with a gradient paint isn't drawn.
+    #[cfg(feature = "path")]
+    fn push_path_mask(
+        &mut self,
+        path_geometry: PhysicalRect,
+        clip_geometry: PhysicalRect,
+        commands: &[path::Command],
+        paint: &Paint,
+        style: zeno::Style<'_>,
+        rounded_clips: &[RoundedClip],
+    ) {
+        let Paint::Solid(color) = *paint else { return };
+        let (width, height) = (path_geometry.width() as usize, path_geometry.height() as usize);
+        if width == 0 || height == 0 || color.alpha == 0 {
+            return;
+        }
+        if path_geometry.intersection(&clip_geometry).is_none() {
+            return;
+        }
+        let mask = path::mask(commands, width, height, style);
+        // The alpha map is colorized with a color that isn't premultiplied.
+        let alpha = color.alpha as u16;
+        let unpremultiply = |c: u8| ((c as u16 * 255 + alpha / 2) / alpha).min(255) as u8;
+        let colorize = Color::from_argb_u8(
+            color.alpha,
+            unpremultiply(color.red),
+            unpremultiply(color.green),
+            unpremultiply(color.blue),
+        );
+        let texture = target_pixel_buffer::DrawTextureArgs {
+            data: target_pixel_buffer::TextureDataContainer::Shared {
+                buffer: SharedBufferData::AlphaMap {
+                    data: fonts::GlyphAlphaMap::Rendered(mask),
+                    width: width as u16,
+                    sdf: false,
+                },
+                source_rect: euclid::rect(0, 0, width as i16, height as i16),
+            },
+            colorize: Some(colorize),
+            alpha: color.alpha,
+            dst_x: path_geometry.origin.x as _,
+            dst_y: path_geometry.origin.y as _,
+            dst_width: width,
+            dst_height: height,
+            // The path commands are already in rotated, physical coordinates.
+            rotation: RenderingRotation::NoRotation,
+            tiling: None,
+        };
+        self.push(RasterCommand::TargetTexture { texture, clip: clip_geometry }, rounded_clips);
+    }
 }
 
-impl ProcessScene for PrepareScene {
-    fn process_scene_texture(
-        &mut self,
-        geometry: PhysicalRect,
-        texture: SceneTexture<'static>,
-        rounded_clips: &[RoundedClip],
-    ) {
-        let texture_index = self.vectors.textures.len() as u16;
-        self.vectors.textures.push(texture);
-        self.push_item(geometry, SceneCommand::Texture { texture_index }, rounded_clips, None);
-    }
-
-    fn process_shared_buffer(
-        &mut self,
-        geometry: PhysicalRect,
-        command: SharedBufferCommand,
-        rounded_clips: &[RoundedClip],
-    ) {
-        let shared_buffer_index = self.vectors.shared_buffers.len() as u16;
-        self.vectors.shared_buffers.push(command);
-        self.push_item(
-            geometry,
-            SceneCommand::SharedBuffer { shared_buffer_index },
-            rounded_clips,
-            None,
-        );
-    }
-
-    fn process_target_texture(
-        &mut self,
-        texture: &target_pixel_buffer::DrawTextureArgs,
-        clip: PhysicalRect,
-        rounded_clips: &[RoundedClip],
-    ) {
-        let Some((extra, geometry)) = SceneTextureExtra::from_target_texture(texture, &clip) else {
-            return;
-        };
-        match &texture.data {
-            target_pixel_buffer::TextureDataContainer::Static(texture_data) => {
-                let pixel_stride =
-                    (texture_data.byte_stride / texture_data.pixel_format.bpp()) as u16;
-                self.process_scene_texture(
+impl RasterCommandSink for ScanlineRasterCommands {
+    fn push(&mut self, command: RasterCommand, rounded_clips: &[RoundedClip]) {
+        use RasterCommand::*;
+        let (geometry, scanline_command, own_clip) = match command {
+            Texture { geometry, texture } => {
+                let texture_index = self.vectors.textures.len() as u16;
+                self.vectors.textures.push(texture);
+                self.push_item(
                     geometry,
-                    SceneTexture {
-                        data: texture_data.data,
-                        format: texture_data.pixel_format,
-                        pixel_stride,
-                        extra,
-                    },
+                    ScanlineCommand::Texture { texture_index },
+                    rounded_clips,
+                    None,
+                );
+                return;
+            }
+            SharedBuffer { geometry, buffer } => {
+                let shared_buffer_index = self.vectors.shared_buffers.len() as u16;
+                self.vectors.shared_buffers.push(buffer);
+                self.push_item(
+                    geometry,
+                    ScanlineCommand::SharedBuffer { shared_buffer_index },
+                    rounded_clips,
+                    None,
+                );
+                return;
+            }
+            TargetTexture { texture, clip } => {
+                let Some((extra, geometry)) = TextureExtra::from_target_texture(&texture, &clip)
+                else {
+                    return;
+                };
+                let command = match texture.data {
+                    target_pixel_buffer::TextureDataContainer::Static(texture_data) => {
+                        let pixel_stride =
+                            (texture_data.byte_stride / texture_data.pixel_format.bpp()) as u16;
+                        Texture {
+                            geometry,
+                            texture: scene::Texture {
+                                data: texture_data.data,
+                                format: texture_data.pixel_format,
+                                pixel_stride,
+                                extra,
+                            },
+                        }
+                    }
+                    target_pixel_buffer::TextureDataContainer::Shared { buffer, source_rect } => {
+                        SharedBuffer {
+                            geometry,
+                            buffer: SharedBufferCommand { buffer, source_rect, extra },
+                        }
+                    }
+                };
+                self.push(command, rounded_clips);
+                return;
+            }
+            // Only a gradient background gets here, over lines that the line loop already cleared.
+            Rectangle { args, clip } | Background { args, clip, .. } => {
+                let scale_factor = self.scale_factor;
+                process_rectangle_impl(self, &args, &clip, scale_factor, rounded_clips);
+                return;
+            }
+            SolidRectangle { geometry, color } => {
+                (geometry, ScanlineCommand::Rectangle { color }, None)
+            }
+            RoundedRectangle { geometry, rectangle } => {
+                if geometry.is_empty() {
+                    return;
+                }
+                let rectangle_index = self.vectors.rounded_rectangles.len() as u16;
+                self.vectors.rounded_rectangles.push(rectangle);
+                (geometry, ScanlineCommand::RoundedRectangle { rectangle_index }, None)
+            }
+            Gradient { geometry, gradient, clip } => {
+                if geometry.is_empty() {
+                    return;
+                }
+                let command = match gradient {
+                    AnyGradientCommand::Linear(g) => {
+                        let linear_gradient_index = self.vectors.linear_gradients.len() as u16;
+                        self.vectors.linear_gradients.push(g);
+                        ScanlineCommand::LinearGradient { linear_gradient_index }
+                    }
+                    AnyGradientCommand::Radial(g) => {
+                        let radial_gradient_index = self.vectors.radial_gradients.len() as u16;
+                        self.vectors.radial_gradients.push(g);
+                        ScanlineCommand::RadialGradient { radial_gradient_index }
+                    }
+                    AnyGradientCommand::Conic(g) => {
+                        let conic_gradient_index = self.vectors.conic_gradients.len() as u16;
+                        self.vectors.conic_gradients.push(g);
+                        ScanlineCommand::ConicGradient { conic_gradient_index }
+                    }
+                };
+                (geometry, command, clip)
+            }
+            BoxShadow { geometry, shadow, clip } => {
+                if geometry.is_empty() {
+                    return;
+                }
+                let box_shadow_index = self.vectors.box_shadows.len() as u16;
+                self.vectors.box_shadows.push(shadow);
+                (geometry, ScanlineCommand::BoxShadow { box_shadow_index }, clip)
+            }
+            #[cfg(feature = "path")]
+            FilledPath { path_geometry, clip_geometry, commands, paint, fill_rule } => {
+                self.push_path_mask(
+                    path_geometry,
+                    clip_geometry,
+                    &commands,
+                    &paint,
+                    path::fill_style(fill_rule),
                     rounded_clips,
                 );
+                return;
             }
-            target_pixel_buffer::TextureDataContainer::Shared { buffer, source_rect } => self
-                .process_shared_buffer(
-                    geometry,
-                    SharedBufferCommand {
-                        buffer: buffer.clone(),
-                        source_rect: *source_rect,
-                        extra,
-                    },
+            #[cfg(feature = "path")]
+            StrokedPath { path_geometry, clip_geometry, commands, paint, style } => {
+                self.push_path_mask(
+                    path_geometry,
+                    clip_geometry,
+                    &commands,
+                    &paint,
+                    style.to_style(),
                     rounded_clips,
-                ),
-        }
-    }
-
-    fn process_rectangle(
-        &mut self,
-        args: &target_pixel_buffer::DrawRectangleArgs,
-        clip: PhysicalRect,
-        rounded_clips: &[RoundedClip],
-    ) {
-        let scale_factor = self.scale_factor;
-        process_rectangle_impl(self, args, &clip, scale_factor, rounded_clips);
-    }
-
-    fn process_simple_rectangle(
-        &mut self,
-        geometry: PhysicalRect,
-        color: PremultipliedRgbaColor,
-        rounded_clips: &[RoundedClip],
-    ) {
+                );
+                return;
+            }
+        };
         if !geometry.is_empty() {
-            self.push_item(geometry, SceneCommand::Rectangle { color }, rounded_clips, None);
+            self.push_item(geometry, scanline_command, rounded_clips, own_clip);
         }
-    }
-
-    fn process_rounded_rectangle(
-        &mut self,
-        geometry: PhysicalRect,
-        data: RoundedRectangle,
-        rounded_clips: &[RoundedClip],
-    ) {
-        if !geometry.is_empty() {
-            let rectangle_index = self.vectors.rounded_rectangles.len() as u16;
-            self.vectors.rounded_rectangles.push(data);
-            self.push_item(
-                geometry,
-                SceneCommand::RoundedRectangle { rectangle_index },
-                rounded_clips,
-                None,
-            );
-        }
-    }
-
-    fn process_linear_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        gradient: LinearGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    ) {
-        if !geometry.is_empty() {
-            let linear_gradient_index = self.vectors.linear_gradients.len() as u16;
-            self.vectors.linear_gradients.push(gradient);
-            self.push_item(
-                geometry,
-                SceneCommand::LinearGradient { linear_gradient_index },
-                rounded_clips,
-                clip,
-            );
-        }
-    }
-    fn process_radial_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        gradient: RadialGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    ) {
-        if !geometry.is_empty() {
-            let radial_gradient_index = self.vectors.radial_gradients.len() as u16;
-            self.vectors.radial_gradients.push(gradient);
-            self.push_item(
-                geometry,
-                SceneCommand::RadialGradient { radial_gradient_index },
-                rounded_clips,
-                clip,
-            );
-        }
-    }
-    fn process_conic_gradient(
-        &mut self,
-        geometry: PhysicalRect,
-        gradient: ConicGradientCommand,
-        rounded_clips: &[RoundedClip],
-        clip: Option<ShapeClip>,
-    ) {
-        if !geometry.is_empty() {
-            let conic_gradient_index = self.vectors.conic_gradients.len() as u16;
-            self.vectors.conic_gradients.push(gradient);
-            self.push_item(
-                geometry,
-                SceneCommand::ConicGradient { conic_gradient_index },
-                rounded_clips,
-                clip,
-            );
-        }
-    }
-    fn process_box_shadow(
-        &mut self,
-        geometry: PhysicalRect,
-        shadow: BoxShadowCommand,
-        rounded_clips: &[RoundedClip],
-    ) {
-        if !geometry.is_empty() {
-            let box_shadow_index = self.vectors.box_shadows.len() as u16;
-            self.vectors.box_shadows.push(shadow);
-            self.push_item(
-                geometry,
-                SceneCommand::BoxShadow { box_shadow_index },
-                rounded_clips,
-                None,
-            );
-        }
-    }
-
-    #[cfg(feature = "path")]
-    fn process_filled_path(
-        &mut self,
-        _path_geometry: PhysicalRect,
-        _clip_geometry: PhysicalRect,
-        _commands: alloc::vec::Vec<path::Command>,
-        _paint: path::Paint,
-        _fill_rule: FillRule,
-        _rounded_clips: &[RoundedClip],
-    ) {
-        // Path rendering is not supported in line-by-line mode (PrepareScene/render_by_line)
-        // Only works with buffer-based rendering (RenderToBuffer)
-    }
-
-    #[cfg(feature = "path")]
-    fn process_stroked_path(
-        &mut self,
-        _path_geometry: PhysicalRect,
-        _clip_geometry: PhysicalRect,
-        _commands: alloc::vec::Vec<path::Command>,
-        _paint: path::Paint,
-        _stroke_style: path::StrokeStyle<'_>,
-        _rounded_clips: &[RoundedClip],
-    ) {
-        // Path rendering is not supported in line-by-line mode (PrepareScene/render_by_line)
-        // Only works with buffer-based rendering (RenderToBuffer)
     }
 }
 
-struct SceneBuilder<'a, T> {
-    processor: T,
+struct SoftwareItemRenderer<'a, T> {
+    raster_commands: T,
     state_stack: Vec<RenderState>,
     current_state: RenderState,
     rounded_clips: Vec<RoundedClip>,
@@ -2388,19 +2554,24 @@ struct SceneBuilder<'a, T> {
     rotation: RotationInfo,
     #[cfg(feature = "systemfonts")]
     text_layout_cache: &'a sharedparley::TextLayoutCache,
+    #[cfg(feature = "std")]
+    item_image_cache: &'a ItemImageCache,
+    #[cfg(feature = "std")]
+    image_cache: ImageCache,
 }
 
-impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
+impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
     fn new(
         screen_size: PhysicalSize,
         scale_factor: ScaleFactor,
         window: &'a WindowInner,
-        processor: T,
+        raster_commands: T,
         orientation: RenderingRotation,
         #[cfg(feature = "systemfonts")] text_layout_cache: &'a sharedparley::TextLayoutCache,
+        #[cfg(feature = "std")] item_image_cache: &'a ItemImageCache,
     ) -> Self {
         Self {
-            processor,
+            raster_commands,
             state_stack: Vec::new(),
             current_state: RenderState {
                 alpha: 1.,
@@ -2417,15 +2588,36 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
             rotation: RotationInfo { orientation, screen_size },
             #[cfg(feature = "systemfonts")]
             text_layout_cache,
+            #[cfg(feature = "std")]
+            item_image_cache,
+            #[cfg(feature = "std")]
+            image_cache: ImageCache::new(i_slint_core::graphics::cache::ImageCaches::of_window(
+                window,
+            )),
         }
     }
 
-    fn draw_window_background_gradient(&mut self, gradient: &Brush) {
-        let screen = PhysicalRect::from_size(self.rotation.screen_size).transformed(self.rotation);
+    /// Renders `image` into a buffer, an SVG at `target_size`.
+    fn render_to_buffer(
+        &self,
+        image: &ImageInner,
+        target_size: euclid::Size2D<u32, PhysicalPx>,
+    ) -> Option<SharedImageBuffer> {
+        cfg_select! {
+            feature = "std" => {
+                self.image_cache.svg_cache().render_to_buffer(image, Some(target_size))
+            }
+            _ => image.render_to_buffer(Some(target_size)),
+        }
+    }
+
+    fn push_background(&mut self, background: &Brush, dirty_region: &PhysicalRegion) {
+        let clip = PhysicalRect::from_size(self.rotation.screen_size).transformed(self.rotation);
         let mut args =
-            target_pixel_buffer::DrawRectangleArgs::from_rect(screen.cast(), gradient.clone());
+            target_pixel_buffer::DrawRectangleArgs::from_rect(clip.cast(), background.clone());
         args.rotation = self.rotation.orientation;
-        self.processor.process_rectangle(&args, screen, &[]);
+        let region = dirty_region.clone();
+        self.raster_commands.push(RasterCommand::Background { args, clip, region }, &[]);
     }
 
     fn should_draw(&self, rect: &LogicalRect) -> bool {
@@ -2454,13 +2646,13 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
     /// `rect`, relative to `offset`, clipped to `physical_clip` and in physical screen coordinates.
     fn clip_text_rect(
         &self,
-        rect: PhysicalRect,
+        rect: TextRect,
         physical_clip: euclid::Rect<f32, PhysicalPx>,
         offset: euclid::Vector2D<f32, PhysicalPx>,
     ) -> Option<PhysicalRect> {
-        let clipped = rect.intersection(&physical_clip.cast())?;
+        let clipped = rect.intersection(&physical_clip.cast())?.translate(offset.cast()).cast();
         // Truncating the float clip can reach past a rounded clip's rect.
-        self.clip_to_rounded_clips(clipped.translate(offset.cast()).transformed(self.rotation))
+        self.clip_to_rounded_clips(clipped.transformed(self.rotation))
     }
 
     fn physical_clip(&self) -> Option<PhysicalRect> {
@@ -2489,6 +2681,33 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
         (geom, radius)
     }
 
+    fn draw_inner_shadow(
+        &mut self,
+        box_shadow: Pin<&i_slint_core::items::BoxShadow>,
+        self_rc: &ItemRc,
+        size: LogicalSize,
+    ) {
+        if !self.should_draw(&LogicalRect::from(size)) {
+            return;
+        }
+        let Some(options) = BoxShadowOptions::new(self_rc, box_shadow, self.scale_factor) else {
+            return;
+        };
+        let Some(clip) = self.physical_clip() else { return };
+        let color = self.alpha_color(options.color);
+        let mask = self.physical_rounded_rect(size, box_shadow.logical_border_radius());
+        process_inner_shadow(
+            &mut self.raster_commands,
+            &options,
+            self.current_state.offset.cast() * self.scale_factor,
+            mask,
+            color,
+            &clip,
+            &self.rounded_clips,
+            self.rotation,
+        );
+    }
+
     /// `None` if the border leaves no rounded corner.
     fn rounded_clip(
         &self,
@@ -2507,8 +2726,19 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
             inset(radius.bottom_right),
             inset(radius.bottom_left),
         );
-        (!radius.is_zero())
-            .then(|| RoundedClip { rect: geom.round().cast().inflate(-border, -border), radius })
+        if radius.is_zero() {
+            return None;
+        }
+        // The rect can't change what's drawn past a corner's reach of the clip,
+        // and cutting it there keeps it within `i16`.
+        let largest =
+            radius.top_left.max(radius.top_right).max(radius.bottom_right).max(radius.bottom_left);
+        let reach = largest as f32 + border as f32 + 1.;
+        let rect = self
+            .physical_clip()
+            .and_then(|clip| geom.round().intersection(&clip.cast().inflate(reach, reach)))
+            .map_or_else(PhysicalRect::zero, |rect| rect.cast().inflate(-border, -border));
+        Some(RoundedClip { rect, radius })
     }
 
     fn draw_image_impl(
@@ -2534,7 +2764,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
         enum Pixels {
             Static(&'static [u8]),
             #[cfg(feature = "owned-pre-rendered-resources")]
-            Owned(Rc<StaticTextures<OwnedStorage>>),
+            Owned(alloc::sync::Arc<StaticTextures<OwnedStorage>>),
         }
         let mut draw_textures = |pixels: Pixels,
                                  textures: &[StaticTexture],
@@ -2646,9 +2876,8 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                     tiling,
                 };
 
-                self.processor.process_target_texture(
-                    &t,
-                    clipped_target.cast(),
+                self.raster_commands.push(
+                    RasterCommand::TargetTexture { texture: t, clip: clipped_target.cast() },
                     &self.rounded_clips,
                 );
             }
@@ -2674,14 +2903,13 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                 };
 
                 let orig = image_inner.size().cast::<f32>();
-                let svg_target_size = if tiled.is_some() {
-                    euclid::size2(orig.width * source_to_target_x, orig.height * source_to_target_y)
-                        .round()
-                        .cast()
-                } else {
-                    target_rect.size.cast()
-                };
-                if let Some(buffer) = image_inner.render_to_buffer(Some(svg_target_size)) {
+                let svg_target_size = euclid::size2(
+                    orig.width * source_to_target_x,
+                    orig.height * source_to_target_y,
+                )
+                .round()
+                .cast();
+                if let Some(buffer) = self.render_to_buffer(image_inner, svg_target_size) {
                     let buf_size = buffer.size().cast::<f32>();
 
                     let alpha = if colorize.alpha() > 0 {
@@ -2723,13 +2951,10 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                         tiling,
                     };
 
-                    self.processor.process_target_texture(
-                        &t,
-                        clipped_target.cast(),
+                    self.raster_commands.push(
+                        RasterCommand::TargetTexture { texture: t, clip: clipped_target.cast() },
                         &self.rounded_clips,
                     );
-                } else {
-                    unimplemented!("The image cannot be rendered")
                 }
             }
         };
@@ -2744,7 +2969,7 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
         selection: Option<SelectionInfo>,
     ) where
         Font: AbstractFont
-            + i_slint_core::textlayout::TextShaper<Length = PhysicalLength>
+            + i_slint_core::textlayout::TextShaper<Length = TextLength>
             + GlyphRenderer,
     {
         let slint_context = self.window.context();
@@ -2765,7 +2990,10 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                             geometry.cast(),
                             selection.selection_background.into(),
                         );
-                        self.processor.process_rectangle(&args, geometry, &self.rounded_clips);
+                        self.raster_commands.push(
+                            RasterCommand::Rectangle { args, clip: geometry },
+                            &self.rounded_clips,
+                        );
                     }
                 }
                 let scale_delta = paragraph.layout.font.scale_delta();
@@ -2778,14 +3006,14 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                         continue;
                     };
 
-                    let gl_x = PhysicalLength::new((-glyph.x).truncate() as i16);
-                    let gl_y = PhysicalLength::new(glyph.y.truncate() as i16);
-                    let target_rect = PhysicalRect::new(
-                        PhysicalPoint::from_lengths(
+                    let gl_x = TextLength::new((-glyph.x).truncate());
+                    let gl_y = TextLength::new(glyph.y.truncate());
+                    let target_rect = TextRect::new(
+                        TextPoint::from_lengths(
                             line_x + positioned_glyph.x - gl_x,
-                            baseline_y - gl_y - glyph.height,
+                            baseline_y - gl_y - glyph.height.cast(),
                         ),
-                        glyph.size(),
+                        glyph.size().cast(),
                     )
                     .cast();
 
@@ -2802,9 +3030,9 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
 
                     if glyph.sdf {
                         let geometry = clipped_target.translate(offset).round();
-                        let origin = (geometry.origin - offset.round()).round().cast::<i16>();
-                        let off_x = origin.x - target_rect.origin.x as i16;
-                        let off_y = origin.y - target_rect.origin.y as i16;
+                        let origin = (geometry.origin - offset.round()).round().cast::<i32>();
+                        let off_x = (origin.x - target_rect.origin.x as i32) as i16;
+                        let off_y = (origin.y - target_rect.origin.y as i32) as i16;
                         let pixel_stride = glyph.pixel_stride;
                         let mut geometry = geometry.cast();
                         if geometry.size.width > glyph.width.get() - off_x {
@@ -2822,11 +3050,11 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                         let normalize = |x: Fixed<i32, 8>| {
                             if x < Fixed::from_integer(0) { x + Fixed::from_integer(1) } else { x }
                         };
-                        let fract_x = normalize((-glyph.x) - Fixed::from_integer(gl_x.get() as _));
+                        let fract_x = normalize((-glyph.x) - Fixed::from_integer(gl_x.get()));
                         let off_x = delta32 * off_x as i32 + fract_x;
-                        let fract_y = normalize(glyph.y - Fixed::from_integer(gl_y.get() as _));
+                        let fract_y = normalize(glyph.y - Fixed::from_integer(gl_y.get()));
                         let off_y = delta32 * off_y as i32 + fract_y;
-                        let extra = SceneTextureExtra {
+                        let extra = TextureExtra {
                             colorize: color,
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
@@ -2838,18 +3066,18 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                         };
                         let geometry = geometry.transformed(self.rotation);
                         match &glyph.alpha_map {
-                            fonts::GlyphAlphaMap::Static(data) => {
-                                self.processor.process_scene_texture(
+                            fonts::GlyphAlphaMap::Static(data) => self.raster_commands.push(
+                                RasterCommand::Texture {
                                     geometry,
-                                    SceneTexture {
+                                    texture: Texture {
                                         data,
                                         pixel_stride,
                                         format: TexturePixelFormat::SignedDistanceField,
                                         extra,
                                     },
-                                    &self.rounded_clips,
-                                )
-                            }
+                                },
+                                &self.rounded_clips,
+                            ),
                             _ => {
                                 let buffer = SharedBufferData::AlphaMap {
                                     data: glyph.alpha_map.clone(),
@@ -2862,9 +3090,11 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                                     buffer.width() as i16,
                                     buffer.height() as i16,
                                 );
-                                self.processor.process_shared_buffer(
-                                    geometry,
-                                    SharedBufferCommand { buffer, source_rect, extra },
+                                self.raster_commands.push(
+                                    RasterCommand::SharedBuffer {
+                                        geometry,
+                                        buffer: SharedBufferCommand { buffer, source_rect, extra },
+                                    },
                                     &self.rounded_clips,
                                 )
                             }
@@ -2911,9 +3141,8 @@ impl<'a, T: ProcessScene> SceneBuilder<'a, T> {
                         tiling: None,
                     };
 
-                    self.processor.process_target_texture(
-                        &t,
-                        clipped_target.cast(),
+                    self.raster_commands.push(
+                        RasterCommand::TargetTexture { texture: t, clip: clipped_target.cast() },
                         &self.rounded_clips,
                     );
                 }
@@ -2989,7 +3218,9 @@ struct RenderState {
     rounded_clip_count: u16,
 }
 
-impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilder<'_, T> {
+impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRenderer
+    for SoftwareItemRenderer<'_, T>
+{
     fn global_alpha_transparent(&self) -> bool {
         self.current_state.alpha == 0.0
     }
@@ -3013,7 +3244,8 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                 target_pixel_buffer::DrawRectangleArgs::from_rect(geom, rect.background());
             args.alpha = (self.current_state.alpha * 255.) as u8;
             args.rotation = self.rotation.orientation;
-            self.processor.process_rectangle(&args, clipped, &self.rounded_clips);
+            self.raster_commands
+                .push(RasterCommand::Rectangle { args, clip: clipped }, &self.rounded_clips);
         }
     }
 
@@ -3053,7 +3285,8 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                 rotation: self.rotation.orientation,
             };
 
-            self.processor.process_rectangle(&args, clipped, &self.rounded_clips);
+            self.raster_commands
+                .push(RasterCommand::Rectangle { args, clip: clipped }, &self.rounded_clips);
         }
     }
 
@@ -3071,7 +3304,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
     fn draw_image(
         &mut self,
         image: Pin<&dyn RenderImage>,
-        _: &ItemRc,
+        _self_rc: &ItemRc,
         size: LogicalSize,
         _: &CachedRenderingData,
     ) {
@@ -3080,6 +3313,21 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
             let source = image.source();
 
             let image_inner: &ImageInner = (&source).into();
+            let decoded = cfg_select! {
+                feature = "std" => {{
+                    let decoded = self
+                        .item_image_cache
+                        .get_or_update_cache_entry(_self_rc, || {
+                            decoded_pixels(&self.image_cache, (&image.source()).into())
+                        })
+                        .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
+                    if decoded.is_none() && decoded_when_drawn(image_inner).is_some() {
+                        return;
+                    }
+                    decoded
+                }}
+                _ => None::<ImageInner>,
+            };
             if let ImageInner::NineSlice(nine) = image_inner {
                 let colorize = image.colorize().color();
                 let source_size = source.size();
@@ -3091,7 +3339,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                     image.alignment(),
                     image.tiling(),
                 ) {
-                    self.draw_image_impl(&nine.0, fit, colorize);
+                    self.draw_image_impl(decoded.as_ref().unwrap_or(&nine.0), fit, colorize);
                 }
                 return;
             }
@@ -3105,15 +3353,20 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
             );
 
             let phys_size = geom.size_length().cast() * self.scale_factor;
-            let fit = i_slint_core::graphics::fit(
+            if let Some(fit) = i_slint_core::graphics::fit(
                 image.image_fit(),
                 phys_size,
                 source_clip,
                 self.scale_factor,
                 image.alignment(),
                 image.tiling(),
-            );
-            self.draw_image_impl(image_inner, fit, image.colorize().color());
+            ) {
+                self.draw_image_impl(
+                    decoded.as_ref().unwrap_or(image_inner),
+                    fit,
+                    image.colorize().color(),
+                );
+            }
         }
     }
 
@@ -3294,9 +3547,9 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
 
         // Nothing below depends on the concrete font, so keep it out of the monomorphized body.
         if let Some(((cursor_x, cursor_y), cursor_height)) = cursor_pos_and_height {
-            let cursor_rect = PhysicalRect::new(
-                PhysicalPoint::from_lengths(cursor_x, cursor_y),
-                PhysicalSize::from_lengths(
+            let cursor_rect = TextRect::new(
+                TextPoint::from_lengths(cursor_x, cursor_y),
+                TextSize::from_lengths(
                     (text_input.text_cursor_width().cast() * self.scale_factor).cast(),
                     cursor_height,
                 ),
@@ -3307,7 +3560,8 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                     geometry.cast(),
                     self.alpha_color(text_visual_representation.cursor_color).into(),
                 );
-                self.processor.process_rectangle(&args, geometry, &self.rounded_clips);
+                self.raster_commands
+                    .push(RasterCommand::Rectangle { args, clip: geometry }, &self.rounded_clips);
             }
         }
     }
@@ -3385,9 +3639,9 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
             match fill {
                 BrushFill::Solid(color) => {
                     let color = PremultipliedRgbaColor::from(color);
-                    (color.alpha > 0).then_some(path::Paint::Solid(color))
+                    (color.alpha > 0).then_some(Paint::Solid(color))
                 }
-                BrushFill::Gradient => Some(path::Paint::Gradient(gradients)),
+                BrushFill::Gradient => Some(Paint::Gradient(gradients.into_boxed_slice())),
             }
         };
 
@@ -3396,12 +3650,14 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
         if !fill_brush.is_transparent()
             && let Some(paint) = resolve_paint(fill_brush)
         {
-            self.processor.process_filled_path(
-                physical_geom,
-                clipped_geom,
-                zeno_commands.clone(),
-                paint,
-                path.fill_rule(),
+            self.raster_commands.push(
+                RasterCommand::FilledPath {
+                    path_geometry: physical_geom,
+                    clip_geometry: clipped_geom,
+                    commands: zeno_commands.clone(),
+                    paint,
+                    fill_rule: path.fill_rule(),
+                },
                 &self.rounded_clips,
             );
         }
@@ -3423,20 +3679,22 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                 .map(|&x| (LogicalLength::new(x).cast() * self.scale_factor).get())
                 .collect();
             let stroke_dash_offset = (path.stroke_dash_offset().cast() * self.scale_factor).get();
-            let stroke_style = path::StrokeStyle {
+            let style = path::StrokeStyle {
                 width: physical_stroke_width,
                 line_cap: stroke_line_cap,
                 line_join: stroke_line_join,
                 miter_limit: stroke_miter_limit,
-                dash_array: &stroke_dash_array,
+                dash_array: stroke_dash_array,
                 dash_offset: stroke_dash_offset,
             };
-            self.processor.process_stroked_path(
-                physical_geom,
-                clipped_geom,
-                zeno_commands,
-                paint,
-                stroke_style,
+            self.raster_commands.push(
+                RasterCommand::StrokedPath {
+                    path_geometry: physical_geom,
+                    clip_geometry: clipped_geom,
+                    commands: zeno_commands,
+                    paint,
+                    style,
+                },
                 &self.rounded_clips,
             );
         }
@@ -3449,6 +3707,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
         size: LogicalSize,
     ) {
         if box_shadow.inset() {
+            self.draw_inner_shadow(box_shadow, self_rc, size);
             return;
         }
         let offset = LogicalVector::from_lengths(box_shadow.offset_x(), box_shadow.offset_y());
@@ -3466,7 +3725,7 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
         let Some(clip) = self.physical_clip() else { return };
         let color = self.alpha_color(options.color);
         process_drop_shadow(
-            &mut self.processor,
+            &mut self.raster_commands,
             &options,
             (self.current_state.offset + offset).cast() * self.scale_factor,
             color,
@@ -3603,7 +3862,10 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
                 if let Some(clip) =
                     self.clip_to_rounded_clips(geometry.cast().transformed(self.rotation))
                 {
-                    self.processor.process_target_texture(&t, clip, &self.rounded_clips);
+                    self.raster_commands.push(
+                        RasterCommand::TargetTexture { texture: t, clip },
+                        &self.rounded_clips,
+                    );
                 }
             }
         });
@@ -3662,20 +3924,28 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
     fn draw_image_direct(&mut self, image: i_slint_core::graphics::Image) {
         let image_inner: &ImageInner = (&image).into();
         let source_size = image.size();
-        if source_size.is_empty() {
-            return;
-        }
         let target_size = euclid::Size2D::<f32, i_slint_core::lengths::LogicalPx>::from_untyped(
             source_size.cast(),
         ) * self.scale_factor;
-        let fit = i_slint_core::graphics::fit(
+        let Some(fit) = i_slint_core::graphics::fit(
             i_slint_core::items::ImageFit::Fill,
             target_size,
             i_slint_core::graphics::IntRect::from_size(source_size.cast()),
             self.scale_factor,
             Default::default(),
             Default::default(),
-        );
+        ) else {
+            return;
+        };
+        #[cfg(feature = "std")]
+        let decoded = decoded_pixels(&self.image_cache, image_inner)
+            .map(|pixels| ImageInner::EmbeddedImage(SharedImageBuffer::clone(&pixels)));
+        #[cfg(feature = "std")]
+        let image_inner = match &decoded {
+            Some(decoded) => decoded,
+            None if decoded_when_drawn(image_inner).is_some() => return,
+            None => image_inner,
+        };
         self.draw_image_impl(image_inner, fit, i_slint_core::Color::default());
     }
 
@@ -3688,7 +3958,9 @@ impl<T: ProcessScene> i_slint_core::item_rendering::ItemRenderer for SceneBuilde
     }
 }
 
-impl<T: ProcessScene> i_slint_core::item_rendering::ItemRendererFeatures for SceneBuilder<'_, T> {
+impl<T: RasterCommandSink> i_slint_core::item_rendering::ItemRendererFeatures
+    for SoftwareItemRenderer<'_, T>
+{
     const SUPPORTS_TRANSFORMATIONS: bool = false;
 }
 
@@ -3704,7 +3976,7 @@ struct GlyphBrush {
 }
 
 #[cfg(feature = "systemfonts")]
-impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
+impl<T: RasterCommandSink> sharedparley::GlyphRenderer for SoftwareItemRenderer<'_, T> {
     type PlatformBrush = GlyphBrush;
 
     fn snap_y(&self, y: f32) -> f32 {
@@ -3759,8 +4031,8 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
         // selection highlight edge a whole pixel away from the glyph clip meant to line up with it,
         // as soon as the item's own offset lands on a fractional device pixel.
         let geometry = physical_rect.round().transformed(self.rotation);
-        // These fills reach the processor directly rather than through `draw_rectangle`, so they
-        // have to bring the clip along themselves. Without it a text decoration, a selection
+        // These fills reach the raster command sink directly rather than through `draw_rectangle`,
+        // so they have to bring the clip along themselves. Without it a text decoration, a selection
         // highlight or a cursor taller than the item it belongs to paints right over its
         // surroundings, while the glyphs beside it are clipped.
         let Some(clip) = self.physical_clip() else { return };
@@ -3784,7 +4056,7 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
             args.border = Brush::SolidColor(border_brush.color);
         }
 
-        self.processor.process_rectangle(&args, clip, &self.rounded_clips);
+        self.raster_commands.push(RasterCommand::Rectangle { args, clip }, &self.rounded_clips);
     }
 
     fn draw_glyph_run(
@@ -3795,6 +4067,7 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
         synthesis: &fontique::Synthesis,
         brush: Self::PlatformBrush,
         y_offset: sharedparley::PhysicalLength,
+        _baseline: sharedparley::PhysicalLength,
         glyphs_it: &mut dyn Iterator<Item = sharedparley::parley::layout::Glyph>,
     ) {
         let slint_context = self.window.context();
@@ -3821,10 +4094,6 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
         let physical_clip = physical_clip.cast::<i32>();
 
         for positioned_glyph in glyphs_it {
-            let Some(id) = std::num::NonZero::new(positioned_glyph.id as u16) else {
-                continue;
-            };
-
             // Absolute, sub-pixel-accurate device position of the pen for this glyph.
             let abs_x = global_offset.x + positioned_glyph.x;
             let abs_y = global_offset.y + positioned_glyph.y + y_offset.get();
@@ -3840,7 +4109,7 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
             let subpixel_bin = quantized_x.rem_euclid(SUBPIXEL_BINS) as u8;
 
             let Some(glyph) = font.render_vector_glyph(
-                id,
+                positioned_glyph.id as u16,
                 subpixel_bin,
                 brush.stroke,
                 Some(text_rgb),
@@ -3850,8 +4119,7 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
             };
 
             let gl_y = PhysicalLength::new(glyph.y.truncate() as i16);
-            // i32 so a glyph past the i16 range survives until it is clipped below.
-            let target_rect: euclid::Rect<i32, PhysicalPx> = euclid::Rect::<f32, PhysicalPx>::new(
+            let target_rect: TextRect = euclid::Rect::<f32, PhysicalPx>::new(
                 euclid::Point2D::new(
                     dst_int_x as f32 + glyph.glyph_origin_x,
                     abs_y.round() + (-gl_y - glyph.height).get() as f32,
@@ -3897,7 +4165,10 @@ impl<T: ProcessScene> sharedparley::GlyphRenderer for SceneBuilder<'_, T> {
                 tiling: None,
             };
 
-            self.processor.process_target_texture(&t, clipped_target.cast(), &self.rounded_clips);
+            self.raster_commands.push(
+                RasterCommand::TargetTexture { texture: t, clip: clipped_target.cast() },
+                &self.rounded_clips,
+            );
         }
     }
 }
@@ -3908,7 +4179,7 @@ fn render_region(
     screen_size: PhysicalSize,
     region: &[PhysicalRect],
     scale_factor: ScaleFactor,
-    draw: impl FnOnce(&mut dyn ProcessScene),
+    draw: impl FnOnce(&mut dyn RasterCommandSink),
 ) -> Vec<PremultipliedRgbaColor> {
     let pixel_count = screen_size.width as usize * screen_size.height as usize;
     let mut data = alloc::vec![PremultipliedRgbaColor::default(); pixel_count];
@@ -3917,14 +4188,14 @@ fn render_region(
     for (r, dst) in region.iter().zip(rectangles.iter_mut()) {
         *dst = r.to_box2d();
     }
-    let mut processor = RenderToBuffer {
+    let mut raster_commands = BufferRasterizer {
         buffer: &mut buffer,
         dirty_range_cache: Vec::new(),
         dirty_region: PhysicalRegion { rectangles, count: region.len() },
         scale_factor,
         clips: Vec::new(),
     };
-    draw(&mut processor);
+    draw(&mut raster_commands);
     data
 }
 
@@ -3935,14 +4206,16 @@ fn assert_partial_render_is_identical(
     screen_size: PhysicalSize,
     clip: PhysicalRect,
     region: &[PhysicalRect],
-    draw: impl Fn(&mut dyn ProcessScene, &PhysicalRect),
+    draw: impl Fn(&mut dyn RasterCommandSink, &PhysicalRect),
 ) {
     let screen = PhysicalRect::from_size(screen_size);
     let scale_factor = ScaleFactor::new(1.);
-    let full =
-        render_region(screen_size, &[screen], scale_factor, |processor| draw(processor, &screen));
-    let partial =
-        render_region(screen_size, region, scale_factor, |processor| draw(processor, &clip));
+    let full = render_region(screen_size, &[screen], scale_factor, |raster_commands| {
+        draw(raster_commands, &screen)
+    });
+    let partial = render_region(screen_size, region, scale_factor, |raster_commands| {
+        draw(raster_commands, &clip)
+    });
     let mut drawn = false;
     for (i, (a, b)) in full.iter().zip(partial.iter()).enumerate() {
         let p = PhysicalPoint::new(
@@ -3979,8 +4252,8 @@ fn rounded_rectangle_partial_render_is_identical() {
             alpha: 255,
             rotation: RenderingRotation::NoRotation,
         };
-        assert_partial_render_is_identical(screen_size, clip, &region, |processor, clip| {
-            processor.process_rectangle(&args, *clip, &[])
+        assert_partial_render_is_identical(screen_size, clip, &region, |raster_commands, clip| {
+            raster_commands.push(RasterCommand::Rectangle { args: args.clone(), clip: *clip }, &[])
         });
     }
 }
@@ -4001,28 +4274,39 @@ fn path_partial_render_stays_in_dirty_region() {
     // The second rectangle crosses the stroke on the right edge.
     let region = [euclid::rect(30, 20, 25, 15), euclid::rect(85, 50, 14, 20)];
     let paint =
-        || path::Paint::Solid(PremultipliedRgbaColor::from(Color::from_argb_u8(255, 200, 30, 30)));
+        || Paint::Solid(PremultipliedRgbaColor::from(Color::from_argb_u8(255, 200, 30, 30)));
     let stroke = path::StrokeStyle {
         width: 6.,
         line_cap: i_slint_core::items::LineCap::Butt,
         line_join: i_slint_core::items::LineJoin::Miter,
         miter_limit: 4.,
-        dash_array: &[],
+        dash_array: Vec::new(),
         dash_offset: 0.,
     };
-    let draws: [&dyn Fn(&mut dyn ProcessScene, &PhysicalRect); 2] = [
-        &|processor, clip| {
-            processor.process_filled_path(
-                screen,
-                *clip,
-                commands.clone(),
-                paint(),
-                FillRule::default(),
+    let draws: [&dyn Fn(&mut dyn RasterCommandSink, &PhysicalRect); 2] = [
+        &|raster_commands, clip| {
+            raster_commands.push(
+                RasterCommand::FilledPath {
+                    path_geometry: screen,
+                    clip_geometry: *clip,
+                    commands: commands.clone(),
+                    paint: paint(),
+                    fill_rule: FillRule::default(),
+                },
                 &[],
             )
         },
-        &|processor, clip| {
-            processor.process_stroked_path(screen, *clip, commands.clone(), paint(), stroke, &[])
+        &|raster_commands, clip| {
+            raster_commands.push(
+                RasterCommand::StrokedPath {
+                    path_geometry: screen,
+                    clip_geometry: *clip,
+                    commands: commands.clone(),
+                    paint: paint(),
+                    style: stroke.clone(),
+                },
+                &[],
+            )
         },
     ];
     for draw in draws {

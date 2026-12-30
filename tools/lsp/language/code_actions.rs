@@ -1,20 +1,20 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 mod element;
 mod implement;
 mod import;
 mod match_element;
-mod qualify;
 #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
 mod show_preview;
+mod suggestion;
 #[cfg(test)]
 pub mod test;
 mod translate;
 
 use crate::editor_preview::{self, DocumentCache};
 
-use i_slint_compiler::parser::{SyntaxKind, SyntaxNode, SyntaxToken, syntax_nodes};
+use i_slint_compiler::parser::{SyntaxKind, SyntaxNode, SyntaxToken, TextRange, syntax_nodes};
 use lsp_types::{ClientCapabilities, CodeActionKind, CodeActionOrCommand, TextEdit, Url};
 
 struct Context<'a> {
@@ -23,6 +23,8 @@ struct Context<'a> {
     node: SyntaxNode,
     uri: Url,
     snippets: bool,
+    /// The selected range, empty for a cursor.
+    selection: TextRange,
 }
 
 impl<'a> Context<'a> {
@@ -30,11 +32,12 @@ impl<'a> Context<'a> {
         document_cache: &'a DocumentCache,
         token: SyntaxToken,
         client_capabilities: &ClientCapabilities,
+        selection: TextRange,
     ) -> Option<Self> {
         let node = token.parent();
         let uri = token.source_file.path().to_url()?;
         let snippets = has_experimental_client_capability(client_capabilities, "snippetTextEdit");
-        Some(Self { document_cache, token, node, uri, snippets })
+        Some(Self { document_cache, token, node, uri, snippets, selection })
     }
 
     fn push_edit(
@@ -44,7 +47,16 @@ impl<'a> Context<'a> {
         kind: Option<CodeActionKind>,
         edits: Vec<TextEdit>,
     ) {
-        result.push(CodeActionOrCommand::CodeAction(lsp_types::CodeAction {
+        result.push(CodeActionOrCommand::CodeAction(self.edit_action(title, kind, edits)));
+    }
+
+    fn edit_action(
+        &self,
+        title: impl Into<String>,
+        kind: Option<CodeActionKind>,
+        edits: Vec<TextEdit>,
+    ) -> lsp_types::CodeAction {
+        lsp_types::CodeAction {
             title: title.into(),
             kind,
             edit: editor_preview::editing::create_workspace_edit_from_path(
@@ -53,7 +65,7 @@ impl<'a> Context<'a> {
                 edits,
             ),
             ..Default::default()
-        }));
+        }
     }
 }
 
@@ -73,17 +85,19 @@ pub fn get_code_actions(
     document_cache: &DocumentCache,
     token: SyntaxToken,
     client_capabilities: &ClientCapabilities,
+    selection: TextRange,
+    diagnostics: &[lsp_types::Diagnostic],
 ) -> Option<Vec<CodeActionOrCommand>> {
-    let ctx = Context::new(document_cache, token, client_capabilities)?;
+    let ctx = Context::new(document_cache, token, client_capabilities, selection)?;
     let mut result = Vec::new();
 
     #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
     show_preview::add(&ctx, &mut result);
 
+    suggestion::add(&ctx, diagnostics, &mut result);
     translate::add(&ctx, &mut result);
     import::add(&ctx, &mut result);
     element::add(&ctx, &mut result);
-    qualify::add(&ctx, &mut result);
     implement::add(&ctx, &mut result);
     match_element::add(&ctx, &mut result);
 

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 /*!
 This module contains types that are public and re-exported in the slint-rs as well as the slint-interpreter crate as public API.
@@ -12,6 +12,8 @@ use crate::platform::WindowEventDispatchResult;
 use crate::window::{WindowAdapter, WindowInner};
 use alloc::boxed::Box;
 use alloc::string::String;
+#[cfg(not(feature = "std"))]
+use num_traits::Float;
 
 pub use crate::data_transfer::DataTransfer;
 #[cfg(target_has_atomic = "ptr")]
@@ -277,23 +279,6 @@ pub enum GraphicsAPI<'a> {
         /// `getContext` function on the HTML Canvas element.
         context_type: &'a str,
     },
-    /// The rendering is based on WGPU 29.x. Use the provided fields to submit commits to the provided
-    /// WGPU command queue.
-    ///
-    /// *Note*: This function is behind the [`unstable-wgpu-29` feature flag](slint:rust:slint/docs/cargo_features/#backends)
-    ///         and may be removed or changed in future minor releases, as new major WGPU releases become available.
-    ///
-    /// See also the [`slint::wgpu_29`](slint:rust:slint/wgpu_29) module.
-    #[cfg(feature = "unstable-wgpu-29")]
-    #[non_exhaustive]
-    WGPU29 {
-        /// The WGPU instance used for rendering.
-        instance: wgpu_29::Instance,
-        /// The WGPU device used for rendering.
-        device: wgpu_29::Device,
-        /// The WGPU queue for used for command submission.
-        queue: wgpu_29::Queue,
-    },
     /// The rendering is based on WGPU 30.x. Use the provided fields to submit commits to the provided
     /// WGPU command queue.
     ///
@@ -311,6 +296,23 @@ pub enum GraphicsAPI<'a> {
         /// The WGPU queue for used for command submission.
         queue: wgpu_30::Queue,
     },
+    /// The rendering is based on WGPU 31.x. Use the provided fields to submit commits to the provided
+    /// WGPU command queue.
+    ///
+    /// *Note*: This function is behind the [`unstable-wgpu-31` feature flag](slint:rust:slint/docs/cargo_features/#backends)
+    ///         and may be removed or changed in future minor releases, as new major WGPU releases become available.
+    ///
+    /// See also the [`slint::wgpu_31`](slint:rust:slint/wgpu_31) module.
+    #[cfg(feature = "unstable-wgpu-31")]
+    #[non_exhaustive]
+    WGPU31 {
+        /// The WGPU instance used for rendering.
+        instance: wgpu_31::Instance,
+        /// The WGPU device used for rendering.
+        device: wgpu_31::Device,
+        /// The WGPU queue for used for command submission.
+        queue: wgpu_31::Queue,
+    },
 }
 
 impl core::fmt::Debug for GraphicsAPI<'_> {
@@ -320,10 +322,10 @@ impl core::fmt::Debug for GraphicsAPI<'_> {
             GraphicsAPI::WebGL { context_type, .. } => {
                 write!(f, "GraphicsAPI::WebGL(context_type = {context_type})")
             }
-            #[cfg(feature = "unstable-wgpu-29")]
-            GraphicsAPI::WGPU29 { .. } => write!(f, "GraphicsAPI::WGPU29"),
             #[cfg(feature = "unstable-wgpu-30")]
             GraphicsAPI::WGPU30 { .. } => write!(f, "GraphicsAPI::WGPU30"),
+            #[cfg(feature = "unstable-wgpu-31")]
+            GraphicsAPI::WGPU31 { .. } => write!(f, "GraphicsAPI::WGPU31"),
         }
     }
 }
@@ -391,8 +393,7 @@ impl core::fmt::Display for SetRenderingNotifierError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SetRenderingNotifierError {}
+impl core::error::Error for SetRenderingNotifierError {}
 
 #[cfg(feature = "raw-window-handle-06")]
 #[derive(Clone)]
@@ -442,6 +443,41 @@ impl raw_window_handle_06::HasDisplayHandle for WindowHandle {
                 display_handle_provider.display_handle()
             }
         }
+    }
+}
+
+/// Options for [`Window::show_with_options()`].
+///
+/// Start from [`WindowOptions::default()`] and set the options with the `with_` functions.
+#[derive(Clone, Default)]
+pub struct WindowOptions {
+    parent: Option<alloc::rc::Weak<dyn WindowAdapter>>,
+}
+
+impl WindowOptions {
+    /// Sets `parent` as the parent window.
+    ///
+    /// Use it for a window that belongs to another window, such as a tool palette, an inspector, or a non-modal dialog.
+    /// Apple's Human Interface Guidelines call this kind of window a [panel](https://developer.apple.com/design/human-interface-guidelines/panels).
+    ///
+    /// The window always stays above its parent, even while the parent has focus.
+    /// Unlike a window with `always-on-top`, it doesn't stay above other windows.
+    /// Hiding the parent hides the window.
+    /// The window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    ///
+    /// The options don't keep `parent` alive.
+    /// If `parent` no longer exists when the window is shown, Slint shows it as a normal window.
+    #[must_use]
+    pub fn with_parent(mut self, parent: &Window) -> Self {
+        self.parent = Some(alloc::rc::Rc::downgrade(&parent.0.window_adapter()));
+        self
+    }
+
+    /// The window adapter of the window set with [`Self::with_parent()`], if it still exists.
+    #[doc(hidden)]
+    pub fn parent(&self) -> Option<alloc::rc::Rc<dyn WindowAdapter>> {
+        self.parent.as_ref()?.upgrade()
     }
 }
 
@@ -507,6 +543,21 @@ impl Window {
     /// strong reference.
     pub fn show(&self) -> Result<(), PlatformError> {
         self.0.show()
+    }
+
+    /// Shows the window on the screen, like [`Self::show()`], with the given [`WindowOptions`].
+    ///
+    /// ```rust,no_run
+    /// # use i_slint_core::api::{Window, WindowOptions};
+    /// # fn f(window: &Window, main_window: &Window) {
+    /// window.show_with_options(WindowOptions::default().with_parent(main_window)).unwrap();
+    /// # }
+    /// ```
+    ///
+    /// Returns [`PlatformError::Unsupported`] if the window is already shown
+    /// and the options have a parent that still exists.
+    pub fn show_with_options(&self, options: WindowOptions) -> Result<(), PlatformError> {
+        self.0.show_with_options(options)
     }
 
     /// Hides the window, so that it is not visible anymore. The additional strong
@@ -680,6 +731,8 @@ impl Window {
                     click_count: 0,
                     touch_finger_id: 0,
                     event_time: None,
+                    // The public platform API cannot report activation clicks yet.
+                    is_activation_click: false,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerReleased { position, button } => self
@@ -690,10 +743,11 @@ impl Window {
                     click_count: 0,
                     touch_finger_id: 0,
                     event_time: None,
+                    is_activation_click: false,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerMoved { position } => {
-                self.0.software_cursor_position.set(Some(position.to_euclid().cast()));
+                self.0.set_pointer_position(Some(position.to_euclid().cast()));
                 self.0
                     .process_mouse_input(MouseEvent::Moved {
                         position: position.to_euclid().cast(),
@@ -710,13 +764,14 @@ impl Window {
                     delta_x: delta_x as _,
                     delta_y: delta_y as _,
                     phase: TouchPhase::Cancelled,
+                    event_time: None,
                 })
                 .into(),
             crate::platform::WindowEvent::PointerExited => {
                 // Teardown event — the runtime always acts on it (clears hover/grab state
                 // and dispatches Exit to the item stack), so report Accepted unconditionally
                 // rather than asking the hit-test whether anything consumed it.
-                self.0.software_cursor_position.set(None);
+                self.0.set_pointer_position(None);
                 self.0.process_mouse_input(MouseEvent::Exit);
                 WindowEventDispatchResult::Accepted
             }
@@ -751,7 +806,14 @@ impl Window {
             }
             crate::platform::WindowEvent::Resized { size } => {
                 self.0.set_window_item_geometry(size.to_euclid());
-                self.0.window_adapter().renderer().resize(size.to_physical(self.scale_factor()))?;
+                // Round, as truncation leaves a platform's physical size, divided by a fractional
+                // scale factor, one pixel short (#15336).
+                let scale_factor = self.scale_factor();
+                let physical_size = PhysicalSize::new(
+                    (size.width * scale_factor).round() as u32,
+                    (size.height * scale_factor).round() as u32,
+                );
+                self.0.window_adapter().renderer().resize(physical_size)?;
                 if let Some(item_rc) = self.0.focus_item.borrow().upgrade() {
                     item_rc.try_scroll_into_visible(crate::items::ScrollBehavior::Instant);
                 }
@@ -772,13 +834,15 @@ impl Window {
                 WindowEventDispatchResult::Accepted
             }
             crate::platform::WindowEvent::Internal(event) => match event.into_inner() {
-                crate::platform::InternalEvent::Mouse(BackendMouseEvent::Exit) => {
+                crate::platform::InternalEvent::Mouse {
+                    event: BackendMouseEvent::Exit, ..
+                } => {
                     // Teardown event, always accepted like `WindowEvent::PointerExited`.
                     self.0.process_mouse_input(MouseEvent::Exit);
                     WindowEventDispatchResult::Accepted
                 }
-                crate::platform::InternalEvent::Mouse(event) => {
-                    self.0.process_mouse_input(event.into()).into()
+                crate::platform::InternalEvent::Mouse { event, event_time } => {
+                    self.0.process_mouse_input(MouseEvent::from_backend(event, event_time)).into()
                 }
                 crate::platform::InternalEvent::Key(event) => {
                     self.0.process_key_input(event).into()
@@ -1346,8 +1410,7 @@ impl core::fmt::Display for EventLoopError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for EventLoopError {}
+impl core::error::Error for EventLoopError {}
 
 /// The platform encountered a fatal error.
 ///
@@ -1431,16 +1494,14 @@ impl From<&str> for PlatformError {
     }
 }
 
-#[cfg(feature = "std")]
-impl From<Box<dyn std::error::Error + Send + Sync>> for PlatformError {
-    fn from(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+impl From<Box<dyn core::error::Error + Send + Sync>> for PlatformError {
+    fn from(error: Box<dyn core::error::Error + Send + Sync>) -> Self {
         Self::OtherError(error)
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for PlatformError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl core::error::Error for PlatformError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             PlatformError::OtherError(err) => Some(err.as_ref()),
             _ => None,
@@ -1449,9 +1510,8 @@ impl std::error::Error for PlatformError {
 }
 
 #[test]
-#[cfg(feature = "std")]
 fn error_is_send() {
-    let _: Box<dyn std::error::Error + Send + Sync + 'static> = PlatformError::NoPlatform.into();
+    let _: Box<dyn core::error::Error + Send + Sync + 'static> = PlatformError::NoPlatform.into();
 }
 
 /// Sets the application id for use on Wayland or X11 with [xdg](https://specifications.freedesktop.org/desktop-entry-spec/latest/)

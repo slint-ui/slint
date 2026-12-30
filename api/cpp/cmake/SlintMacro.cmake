@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell: ignore AFAICT ARGN endwhile GENEX REALPATH
 # Set up machinery to handle SLINT_EMBED_RESOURCES target property
@@ -76,6 +76,19 @@ function(SLINT_TARGET_SOURCES target)
     get_target_property(enabled_features Slint::Slint SLINT_ENABLED_FEATURES)
     if ("SYSTEM_TESTING" IN_LIST enabled_features)
         list(APPEND SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
+    endif()
+    if (SLINT_BGRA_TEXTURES)
+        list(APPEND SLINT_COMPILER_ENV_VARS SLINT_BGRA_TEXTURES=1)
+    endif()
+    if (DEFINED CMAKE_COLOR_DIAGNOSTICS)
+        if (CMAKE_COLOR_DIAGNOSTICS)
+            list(APPEND SLINT_COMPILER_ENV_VARS --unset=NO_COLOR CLICOLOR_FORCE=1)
+        else()
+            list(APPEND SLINT_COMPILER_ENV_VARS NO_COLOR=1)
+        endif()
+    elseif (CMAKE_GENERATOR MATCHES "Ninja")
+        # Ninja gives commands a pipe as stderr, and strips colors itself when its output isn't a terminal.
+        list(APPEND SLINT_COMPILER_ENV_VARS CLICOLOR_FORCE=1)
     endif()
     if (SLINT_COMPILER_ENV_VARS)
         set(SLINT_COMPILER_ENV ${CMAKE_COMMAND} -E env ${SLINT_COMPILER_ENV_VARS})

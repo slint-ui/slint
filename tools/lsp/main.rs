@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 //
 // cspell:ignore unwatch
 
@@ -55,22 +55,21 @@ use i_slint_live_preview::{
     protocol::PreviewToLspMessage,
 };
 
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_arch = "wasm32",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
-use tikv_jemallocator::Jemalloc;
-
-#[cfg(not(any(
-    target_os = "openbsd",
-    target_os = "windows",
-    target_arch = "wasm32",
-    all(target_arch = "aarch64", target_os = "linux")
-)))]
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(target_env = "gnu", target_env = "musl"),
+        any(
+            target_arch = "x86_64",
+            target_arch = "x86",
+            target_arch = "arm",
+            target_arch = "powerpc64"
+        )
+    )
+))]
 #[global_allocator]
-static GLOBAL: Jemalloc = Jemalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 const RECOMPILE_IDLE_TIMEOUT: Duration = Duration::from_millis(50);
 
@@ -266,7 +265,12 @@ fn main() {
             .unwrap();
         let local_set = tokio::task::LocalSet::new();
         match local_set.block_on(&rt, run_lsp_server(args)) {
-            Ok(threads) => threads.join().unwrap(),
+            Ok(threads) => {
+                if let Err(error) = threads.join() {
+                    // When quitting, the editor may close its pipes while we still write to stdout (broken pipe)
+                    tracing::warn!("LSP I/O error: {error}");
+                }
+            }
             Err(error) => {
                 tracing::error!("Error running LSP server: {error}");
                 std::process::exit(3);
@@ -479,12 +483,7 @@ async fn run_main_loop(
 
     let mut session = crate::editor_preview::EditorSession::new(compiler_config);
     session.attach_preview(to_preview, None, None);
-    session.set_workspace_roots(
-        host_language_search::resolve_workspace_folders(&init_param)
-            .into_iter()
-            .filter_map(|folder| SourcePath::from_url(&folder.uri).into_native_path())
-            .collect(),
-    );
+    session.set_workspace_roots(language::workspace_roots(&init_param));
     session.set_startup_config_overrides(editor_preview::SessionConfigOverrides {
         compiler: i_slint_compiler::project_file::Overrides {
             project: i_slint_compiler::project_file::ProjectFileData {
@@ -623,12 +622,12 @@ fn sync_file_watcher_if_needed(
         return Ok(());
     }
 
-    let watched_paths = ctx
-        .session
-        .document_cache
-        .all_paths_to_watch()
-        .into_iter()
-        .chain(ctx.session.active_project_file_paths().map(Path::to_path_buf));
+    let watched_paths = ctx.session.document_cache.all_paths_to_watch().into_iter().chain(
+        ctx.session
+            .active_project_file_paths()
+            .filter_map(SourcePath::as_native_path)
+            .map(Path::to_path_buf),
+    );
     watcher
         .update_watched_paths(watched_paths)
         .map_err(|err| std::io::Error::other(format!("Failed to update watched paths: {err:?}")))?;
@@ -693,6 +692,7 @@ fn crossbeam_tokio_adapter(
 /// A response that gets lost shows up as a timeout.
 #[tokio::test]
 async fn fast_client_responses_complete() {
+    use std::assert_matches;
     let (connection, client) = Connection::memory();
     let connection = Arc::new(connection);
     let queue = OutgoingRequestQueue::default();
@@ -721,10 +721,7 @@ async fn fast_client_responses_complete() {
             )
             .unwrap();
         let result = tokio::time::timeout(Duration::from_secs(2), response).await;
-        assert!(
-            matches!(&result, Ok(Ok(values)) if values.is_empty()),
-            "round {round}: {result:?}"
-        );
+        assert_matches!(&result, Ok(Ok(values)) if values.is_empty(), "round {round}");
     }
 
     let response = notifier
@@ -737,7 +734,7 @@ async fn fast_client_responses_complete() {
         )
         .unwrap();
     let result = tokio::time::timeout(Duration::from_secs(2), response).await;
-    assert!(matches!(&result, Ok(Err(err)) if err.to_string() == "refused"), "{result:?}");
+    assert_matches!(&result, Ok(Err(err)) if err.to_string() == "refused");
 
     notifier.send_notification::<lsp_types::notification::Exit>(()).unwrap();
     client.join().unwrap();
@@ -886,9 +883,12 @@ async fn handle_preview_to_lsp_message(
         M::UpdateUserSettings { name, contents } => {
             crate::language::store_user_settings(&name, &contents);
         }
-        M::SendWorkspaceEdit { label, edit } => {
+        M::SendWorkspaceEdit { label, edit, fingerprints } if fingerprints.is_empty() => {
             let sn = ctx.server_notifier.clone();
             let _ = send_workspace_edit(sn, label, Ok(edit)).await;
+        }
+        M::SendWorkspaceEdit { .. } | M::RestoreFiles { .. } => {
+            tracing::warn!("Received a standalone Visual Editor write in the language server");
         }
         M::SendShowMessage { message } => {
             ctx.server_notifier
@@ -965,6 +965,14 @@ async fn handle_preview_to_lsp_message(
         | M::PairingAccepted
         | M::PairingRejected { .. } => {
             tracing::debug!("Ignoring a pairing message outside the pairing handshake");
+        }
+        M::Debugger { message, .. } => {
+            debug_assert!(false, "A local preview sent a debugger message: {message:?}");
+            tracing::warn!("Ignoring debugger message {message:?}");
+        }
+        M::DebuggerNotification(notification) => {
+            debug_assert!(false, "A local preview sent a debugger notification: {notification:?}");
+            tracing::warn!("Ignoring debugger notification {notification:?}");
         }
     }
     Ok(())

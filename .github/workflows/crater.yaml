@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # This workflow checks out and build a bunch of crates that uses Slint,
 # with the current branch
@@ -84,7 +84,7 @@ jobs:
                     - "https://github.com/Knowit-Objectnet/infoskjerm-trondheim"
                     - "https://github.com/CaleGlisson/Zelda_pattern_rust"
                     - "https://codeberg.org/dweiss96/rf2_league_mod_tool"
-                    - "https://github.com/Badless/slint-editor"
+                    #- "https://github.com/Badless/slint-editor" # the repository is gone
                     - "https://github.com/IvanB101/hamming-huffman"
                     - "https://github.com/izuku0550/Custom-Note-Builder"
                     - "https://github.com/mrquantumoff/quadrant_lite"
@@ -142,7 +142,7 @@ jobs:
                     - "https://github.com/xcrong/slint_data_processer"
                     - "https://github.com/Newlifer/peditor"
                     - "https://github.com/spineda2019/tRust"
-                    - "https://github.com/franckKyete/tools-desktop"
+                    #- "https://github.com/franckKyete/tools-desktop" # moved to Tauri
                     #- "https://github.com/zys60233/secret-box" # repo no longer available
                     - "https://github.com/xjy12345654/css_parser"
                     - "https://github.com/zuyzz/app_flock"
@@ -209,7 +209,7 @@ jobs:
                     - "https://github.com/HELPMEEADICE/Netodia"
                     - "https://github.com/GlitchAwakened/Favnyr"
                     - "https://github.com/KenanSalar/Melodia"
-                    - "https://github.com/conic-apps/launcher"
+                    #- "https://github.com/conic-apps/launcher" # uses the parley 0.11 API, and Slint needs parley 0.14
                     - "https://github.com/OpenRsG/OpenFadeR"
                     - "https://github.com/zmactep/patinae"
                     - "https://github.com/Moosync/Moosync"
@@ -222,9 +222,9 @@ jobs:
                     - "https://github.com/NobleDoodle/ferricone"
                     - "https://github.com/NigelBreslaw/slint-headerless"
                     - "https://github.com/Freedragonlancer/AudioLib-Explorer"
-                    - "https://github.com/zhugenanbei181/music-frog"
+                    #- "https://github.com/zhugenanbei181/music-frog" # depends on a zhuge-ui-kit git revision that is private or gone
                     - "https://github.com/talgonite/talgonite"
-                    - "https://github.com/GhostEagle68/umbriel-config"
+                    #- "https://github.com/GhostEagle68/umbriel-config" # the repository is gone
                     - "https://github.com/dimitribellini/manifold"
                     - "https://github.com/ovoene/NewShell"
                     - "https://github.com/trondegil/slintplot"
@@ -233,7 +233,7 @@ jobs:
                     - "https://github.com/wilssola/zapive"
                     - "https://github.com/People-11/HMCL-rs"
                     - "https://github.com/Loafer19/vivi"  # compiles with 1.18.1; master reports a binding loop on min-width
-                    - "https://github.com/gnukeith/snowpaw"
+                    #- "https://github.com/gnukeith/snowpaw" # moved to Tauri, no Slint code left
                     - "https://github.com/gradetwo/yeban"
                     - "https://github.com/lionxlover/ltk"
                     - "https://github.com/M-Tre-Consulting/devkit"
@@ -311,14 +311,22 @@ jobs:
                       extra_commands: |
                           cargo update
                           cargo update duckdb --precise 1.10505.0
+                    - git_url: "https://github.com/gregoryraymond/slint-mobile-components"
+                      # Its page crates are also build-dependencies, built without the image decoders a backend brings.
+                      # slint-mapping 0.1.2 changed the API the viewer uses.
+                      extra_commands: |
+                          find . -name Cargo.toml | xargs sed -i -E 's/^(\s*)"compat-1-2",$/\1"compat-1-2", "backend-winit", "renderer-software",/'
+                          grep -rl 'SLINT_ENABLE_EXPERIMENTAL_FEATURES", "1"' crates | xargs -r sed -i 's/"SLINT_ENABLE_EXPERIMENTAL_FEATURES", "1"/"SLINT_ENABLE_EXPERIMENTAL_FEATURES", "component-container"/'
+                          cargo update
+                          cargo update slint-mapping --precise 0.1.0
                     - git_url: "https://github.com/mpwsh/baucord"
-                      extra_packages: libpipewire-0.3-dev
+                      extra_packages: libpipewire-0.3-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     - git_url: "https://github.com/dliangx/chatx"
                       extra_packages: libpipewire-0.3-dev
                     - git_url: "https://github.com/u2dm/u2dm-client"
                       extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     - git_url: "https://github.com/2018wzh/AstraEngine"
-                      extra_packages: libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+                      extra_packages: libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libass-dev
                     - git_url: "https://github.com/AbdurahmanAlmehdi/jidr"
                       extra_packages: protobuf-compiler libprotobuf-dev
                     - git_url: "https://github.com/NobleDoodle/ferricone"
@@ -334,9 +342,14 @@ jobs:
                           cp "$GITHUB_WORKSPACE/demos/home-automation/ui/fonts/Inter-VariableFont.ttf" crates/limedl-native/assets/fonts/MiSansVF.ttf
                           cargo update
                     - git_url: "https://github.com/Moosync/Moosync"
+                      extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                       # slint-lsp from crates.io pins the released Slint crates
                       extra_commands: |
                           sed -i "s|^slint-lsp = { version = \"[^\"]*\"|slint-lsp = { path = \"$GITHUB_WORKSPACE/tools/lsp\"|" Cargo.toml
+                          # it only uses the windows crate on Windows, but depends on it everywhere,
+                          # and windows-future 0.3 doesn't build on Linux
+                          sed -i '/^windows = /d' Cargo.toml
+                          export FFMPEG_PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig FFMPEG_LINK_MODE=dynamic
                           cargo update
                     - git_url: "https://github.com/People-11/HMCL-rs"
                       # rfd needs a backend on Linux, and the project only enables the Windows one
@@ -349,22 +362,14 @@ jobs:
                           find . -name Cargo.toml | xargs sed -i -E 's/^(rfd = \{ version = "[^"]*", default-features = false)( \})/\1, features = ["gtk3"]\2/'
                           cargo update
                     - git_url: "https://github.com/wilssola/zapive"
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
+                      # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
                       extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
-                          cargo update
-                    - git_url: "https://github.com/conic-apps/launcher"
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
-                      extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
+                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
                           cargo update
                     - git_url: "https://github.com/dimitribellini/manifold"
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
+                      # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
                       extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
+                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
                           cargo update
 
         runs-on: "ubuntu-latest"
@@ -430,6 +435,12 @@ jobs:
                       s/^(\s*(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mg;
                       s/^(\s*(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\s*=\s*\{[^}]*?version\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;
                       s/^(\[[^\]\n]*dependencies\.(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\][^\[]*?\bversion\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;'
+                  # The unstable features carry the version of the crate they expose. Cargo rejects this
+                  # checkout if it lacks the version a project asks for, so rename them to the current one.
+                  grep -rlE 'winit[_-]030|(wgpu[_-]|WGPU)29|fontique[_-]01[0-2]' --include=Cargo.toml --include='*.rs' . | xargs -r sed -i -E '
+                      s/winit([_-])030/winit\1031/g
+                      s/(wgpu[_-]|WGPU)29/\131/g
+                      s/fontique([_-])01[0-2]/fontique\1013/g'
                   cd ./${{ matrix.sub_path }}
                   sed -i "s/{{project-name}}/the-project/" Cargo.toml
                   ${{ matrix.extra_commands || 'cargo update' }}
@@ -474,9 +485,10 @@ jobs:
                       sub_path: "theremotion-ui"
                     - git_url: "https://github.com/matthiasbeyer/deskodon"
                       sub_path: "frontend"
-                    - git_url: "https://github.com/malwaredb/malwaredb-rs"
-                      extra_args: "--features=admin,admin-gui"
-                      sub_path: "."
+                    # moved to egui
+                    #- git_url: "https://github.com/malwaredb/malwaredb-rs"
+                    #  extra_args: "--features=admin,admin-gui"
+                    #  sub_path: "."
                     #- git_url: "https://github.com/Martoni/QRNote"  # Pins slint version
                     #  sub_path: "qr-note"
                     #- git_url: "https://github.com/planet0104/satellite_wallpaper"
@@ -573,8 +585,6 @@ jobs:
                       extra_packages: libasound2-dev libfontconfig-dev libfreetype-dev
                       sub_path: "n_music_desktop"
                       extra_commands: |
-                          # the android crate asks for the fontique 0.10 feature, so the patched slint is rejected
-                          sed -E -i 's/unstable-fontique-01[01]/unstable-fontique-012/' ../n_music_android/Cargo.toml
                           cargo update
                           # zune-imageprocs 0.5.1 doesn't handle the enum variants added in 0.5.3
                           cargo update zune-core --precise 0.5.1
@@ -582,7 +592,6 @@ jobs:
                       git_rev: "4a26c2da537f68d1c39995809b5ec2908aa008ba"
                       sub_path: "n_music_android"
                       extra_commands: |
-                          sed -E -i 's/unstable-fontique-01[01]/unstable-fontique-012/' Cargo.toml
                           cargo update
                           cargo update zune-core --precise 0.5.1
                     - git_url: "https://github.com/TsaoLun/always-blue"
@@ -695,6 +704,10 @@ jobs:
                           cargo update ort --precise 2.0.0-rc.12
                           # webpx 0.4.1 doesn't build without its std feature
                           cargo update webpx --precise 0.4.0
+                          # pliron asks for any hashbrown 0.x, and the update gives it 0.12, which lacks `Equivalent`
+                          sed -i '/^name = "pliron"$/,/^$/ s/"hashbrown 0.12.3"/"hashbrown 0.17.1"/' Cargo.lock
+                          # ort-sys links its libraries into directories that cargo no longer creates
+                          mkdir -p target/debug/build/examples target/debug/build/deps
                     - git_url: https://github.com/heng30/tasklog
                       sub_path: tasklog
                       extra_args: "--features=desktop"
@@ -737,7 +750,9 @@ jobs:
                       sub_path: "apps/snx-rs-gui"
                       extra_commands: |
                           cargo update
-                          # tokio-util 0.7.20 adds an Encoder impl that makes a call in snxcore ambiguous
+                          # tokio-util 0.7.20 adds an Encoder impl that makes a call in snxcore ambiguous,
+                          # and tun 0.8.15 requires it
+                          cargo update tun --precise 0.8.14
                           cargo update tokio-util --precise 0.7.19
                     - git_url: "https://github.com/snolab/CapsLockX"
                       sub_path: "rs/tools/clx-prefs-slint"
@@ -949,11 +964,12 @@ jobs:
                     #  extra_commands: |
                     #      printf '\n[workspace]\n' >> Cargo.toml
                     #      cargo update
-                    - git_url: "https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel"
-                      sub_path: "crates/installer/app"
-                      extra_commands: |
-                          printf '\n[workspace]\n' >> Cargo.toml
-                          cargo update
+                    # no .slint files left
+                    #- git_url: "https://github.com/Obsidian-Minecraft-Server-Portal/obsidian-server-panel"
+                    #  sub_path: "crates/installer/app"
+                    #  extra_commands: |
+                    #      printf '\n[workspace]\n' >> Cargo.toml
+                    #      cargo update
                     # from ecosystem survey (added 2026-10)
                     # the repository is gone
                     #- git_url: "https://github.com/MohsenDastaran/uni-kit"
@@ -962,21 +978,27 @@ jobs:
                       sub_path: "crates/app"
                     - git_url: "https://github.com/zhangxichang/pupu"
                       sub_path: "app"
+                      # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
+                      extra_commands: |
+                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
+                          cargo update
                     - git_url: "https://github.com/Amne-Dev/NLC"
                       sub_path: "src/frontend"
                     - git_url: "https://github.com/worflor/neuron"
                       sub_path: "crates/neuron-app"
-                      # its optional wgpu-renderer feature names a wgpu version Slint no longer has
                       extra_commands: |
-                          sed -i 's/unstable-wgpu-28/unstable-wgpu-29/' Cargo.toml
+                          # its build script denies warnings, and it uses the viewport-* properties deprecated in 1.18
+                          sed -i '/SLINT_COMPILER_DENY_WARNINGS/d' build.rs
                           cargo update
                     - git_url: "https://github.com/sebastian-beca/opendj"
                       sub_path: "crates/app"
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
+                      extra_packages: libpipewire-0.3-dev
+                      # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
                       extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
+                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
                           cargo update
+                          # rbox 0.3.1 renamed the waveform fields the project uses
+                          for p in rbox-onelib rbox-masterdb rbox-devlib rbox-db rbox-core rbox-anlz; do cargo update $p --precise 0.3.0; done
                     # only builds on macOS: on Linux, a `None` in its own code has no inferable type
                     #- git_url: "https://github.com/siggifly/ipod-emulator"
                     #  sub_path: "tools/ipod-gui"
@@ -989,10 +1011,9 @@ jobs:
                       sub_path: "rust/frontend"
                       # its .cargo/config.toml links with mold
                       extra_packages: mold
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
+                      # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
                       extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
+                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
                           cargo update
                     - git_url: "https://github.com/palaashatri/rust-loom"
                       sub_path: "loom-core/crates/loom-ui"
@@ -1015,15 +1036,21 @@ jobs:
                       sub_path: "crates/d4lc-app"
                     - git_url: "https://github.com/evoggy/swarmkeeper"
                       sub_path: "client"
-                    - git_url: "https://github.com/SeitiFurumori/morune"
-                      sub_path: "crates/morune-app"
-                      # The next commit removes the Slint app
-                      git_rev: f03a1944c9d7376e6fd55e2d66286f62b148dc39
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
-                      extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
-                          cargo update
+                    # moved to Tauri, and the last revision with Slint only builds on Windows
+                    #- git_url: "https://github.com/SeitiFurumori/morune"
+                    #  sub_path: "crates/morune-app"
+                    #  # The next commit removes the Slint app
+                    #  git_rev: f03a1944c9d7376e6fd55e2d66286f62b148dc39
+                    #  # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
+                    #  extra_commands: |
+                    #      find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
+                    #      cargo update
+                    #      # vergen 9.1 breaks the build script of librespot-core
+                    #      cargo update vergen --precise 9.0.6
+                    - git_url: "https://github.com/vodolazny/burmalda57"
+                      sub_path: "crates/ui"
+                      # the library enables no backend, so its generated code lacks the image decoders
+                      extra_args: "--features slint/backend-winit,slint/renderer-software"
                     - git_url: "https://github.com/dimms0/maestro"
                       sub_path: "crates/maestro-gui"
                       extra_packages: libpipewire-0.3-dev
@@ -1044,20 +1071,25 @@ jobs:
                     - git_url: "https://github.com/fathialamre/vento"
                       sub_path: "crates/vento"
                       extra_packages: libheif-dev libpoppler-glib-dev
+                      extra_commands: |
+                          cargo update
+                          # gio 0.22.11 makes AppInfo::executable() return an Option
+                          cargo update gio@0.22 --precise 0.22.10
                     - git_url: "https://github.com/flipperdevices/flipctl-slint"
                       sub_path: "crates/flipper-ui"
-                    - git_url: "https://github.com/nyl/Penumbra-Shell"
-                      sub_path: "crates/penumbra-shell"
+                    # the repository is gone
+                    #- git_url: "https://github.com/nyl/Penumbra-Shell"
+                    #  sub_path: "crates/penumbra-shell"
                     - git_url: "https://github.com/ivall/viralflow"
                       sub_path: "app"
                       extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
-                    - git_url: "https://github.com/KimP0ssible-no/OpenCRT"
-                      sub_path: "crates/opencrt"
-                      # Slint 1.19 moved its unstable fontique API to fontique and parley 0.12
-                      extra_commands: |
-                          grep -rlE 'fontique[_-]0[0-9]+' --include=Cargo.toml --include='*.rs' "$HOME/the_repo/" | xargs -r sed -i -E 's/unstable-fontique-0[0-9]+/unstable-fontique-012/g; s/fontique_0[0-9]+/fontique_012/g'
-                          find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[01][.0-9]*"/\1"0.12"/'
-                          cargo update
+                    # the repository is gone
+                    #- git_url: "https://github.com/KimP0ssible-no/OpenCRT"
+                    #  sub_path: "crates/opencrt"
+                    #  # Slint 1.20 moved its unstable fontique API to fontique and parley 0.14
+                    #  extra_commands: |
+                    #      find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
+                    #      cargo update
                     - git_url: "https://github.com/pierregouedar/canape"
                       sub_path: "crates/canape-shell"
                     - git_url: "https://github.com/Fab2bprog/Rust-Vendetta-Chess-GUI"
@@ -1070,8 +1102,9 @@ jobs:
                       sub_path: "quickstt-rust/quickstt-slint"
                     - git_url: "https://github.com/MahmoudAhmed100/zero-download"
                       sub_path: "crates/app"
-                    - git_url: "https://github.com/sebastienrousseau/nalufx"
-                      sub_path: "nalufx-ui"
+                    # no .slint files left
+                    #- git_url: "https://github.com/sebastienrousseau/nalufx"
+                    #  sub_path: "nalufx-ui"
                     - git_url: "https://github.com/0xrariux/template-atlas"
                       sub_path: "slint/forge"
                       # depends on the Atlas-UI repository as a sibling checkout
@@ -1150,6 +1183,12 @@ jobs:
                       s/^(\s*(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mg;
                       s/^(\s*(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\s*=\s*\{[^}]*?version\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;
                       s/^(\[[^\]\n]*dependencies\.(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\][^\[]*?\bversion\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;'
+                  # The unstable features carry the version of the crate they expose. Cargo rejects this
+                  # checkout if it lacks the version a project asks for, so rename them to the current one.
+                  grep -rlE 'winit[_-]030|(wgpu[_-]|WGPU)29|fontique[_-]01[0-2]' --include=Cargo.toml --include='*.rs' . | xargs -r sed -i -E '
+                      s/winit([_-])030/winit\1031/g
+                      s/(wgpu[_-]|WGPU)29/\131/g
+                      s/fontique([_-])01[0-2]/fontique\1013/g'
                   cd ./${{ matrix.sub_path }}
                   sed -i "s/{{project-name}}/the-project/" Cargo.toml
                   ${{ matrix.extra_commands || 'cargo update' }}
@@ -1274,6 +1313,12 @@ jobs:
                       s/^(\s*(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mg;
                       s/^(\s*(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\s*=\s*\{[^}]*?version\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;
                       s/^(\[[^\]\n]*dependencies\.(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\][^\[]*?\bversion\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;'
+                  # The unstable features carry the version of the crate they expose. Cargo rejects this
+                  # checkout if it lacks the version a project asks for, so rename them to the current one.
+                  grep -rlE 'winit[_-]030|(wgpu[_-]|WGPU)29|fontique[_-]01[0-2]' --include=Cargo.toml --include='*.rs' . | xargs -r sed -i -E '
+                      s/winit([_-])030/winit\1031/g
+                      s/(wgpu[_-]|WGPU)29/\131/g
+                      s/fontique([_-])01[0-2]/fontique\1013/g'
                   cd "./${{ matrix.sub_path || '.' }}"
                   ${{ matrix.extra_commands || 'cargo update' }}
                   # A project that pins or vendors a released Slint resolves it from crates.io despite the
@@ -1384,8 +1429,9 @@ jobs:
                       files: "src/core/layouting/examples/slint/ui/appwindow.slint"
                     - git_url: "https://github.com/KDABLabs/mecaps"
                       files: "demo/ui/app_window.slint"
-                    - git_url: "https://github.com/KaosSpectrum/Lorekeep"
-                      files: "ui/app-window.slint"
+                    # the repository is gone
+                    #- git_url: "https://github.com/KaosSpectrum/Lorekeep"
+                    #  files: "ui/app-window.slint"
                     - git_url: "https://github.com/KeibiSoft/KeibiDrop"
                       files: "rust/src/ui.slint"
                     - git_url: "https://github.com/LibrePCB/LibrePCB"
@@ -1556,9 +1602,9 @@ jobs:
                     # the project's own code fails to compile
                     - git_url: "https://github.com/Vaider7/GigaCenter"
                       files: "src/ui/ui.slint"
-                    # depends on Slint via git, so the crates.io patch does not apply
-                    - git_url: "https://github.com/WeaveITMeta/EustressEngine"
-                      files: "eustress/crates/engine/ui/slint/main.slint"
+                    # the repository is gone
+                    #- git_url: "https://github.com/WeaveITMeta/EustressEngine"
+                    #  files: "eustress/crates/engine/ui/slint/main.slint"
                     # depends on Slint via git, so the crates.io patch does not apply
                     - git_url: "https://github.com/ananyatimalsina/pbanki"
                       files: "ui/main.slint"
@@ -1588,6 +1634,7 @@ jobs:
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/suitable-name/pleochroma"
                       files: "apps/pleochroma-cut/ui/app.slint apps/pleochroma-mobile-android/ui/app.slint apps/pleochroma-trainer/ui/app.slint"
+                      extra_args: "-L pleochroma-kit=crates/pleochroma-ui-kit/ui"
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/jub0t/Concat"
                       files: "src/crates/concat/ui/app.slint"
@@ -1600,9 +1647,9 @@ jobs:
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/R44VC0RP/isocast"
                       files: "crates/isocast-ui/ui/app.slint"
-                    # vendors patched copies of Slint crates, so the patch does not apply
-                    - git_url: "https://github.com/yapfast/yapfast"
-                      files: "ui/yapfast.slint"
+                    # moved to iced, no .slint files left
+                    #- git_url: "https://github.com/yapfast/yapfast"
+                    #  files: "ui/yapfast.slint"
                     # depends on a Slint fork via git, so the patch does not apply
                     - git_url: "https://github.com/jessolmstead/greycard"
                       files: "crates/greycard-slint/ui/app.slint"
@@ -1627,18 +1674,18 @@ jobs:
                     # not a Rust project
                     - git_url: "https://github.com/richardltc/boxwallet"
                       files: "gui/app.slint"
-                    # vendors patched copies of Slint crates, so the patch does not apply
-                    - git_url: "https://github.com/BearKouber/TiLex"
-                      files: "ui/app.slint"
+                    # the repository is gone
+                    #- git_url: "https://github.com/BearKouber/TiLex"
+                    #  files: "ui/app.slint"
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/koorinonaka/liveback"
                       files: "ui/app.slint"
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/JuewenPeng/meatshell-custom"
                       files: "ui/app.slint"
-                    # not a Rust project
-                    - git_url: "https://github.com/spice-projects/xyce-studio"
-                      files: "src/ui/widgets/main_window.slint"
+                    # no .slint files left
+                    #- git_url: "https://github.com/spice-projects/xyce-studio"
+                    #  files: "src/ui/widgets/main_window.slint"
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/JustRin/aurora-vpn"
                       files: "spike-slint/ui/app.slint"
@@ -1713,9 +1760,10 @@ jobs:
                     # not a Rust project
                     - git_url: "https://github.com/MiyukiVigil/Hub_Moon"
                       files: "gui/ui/app.slint"
-                    # vendors patched copies of Slint crates, so the patch does not apply
+                    # crater_subpath builds crates/ui; the web app targets wasm
                     - git_url: "https://github.com/vodolazny/burmalda57"
-                      files: "apps/web/ui/app.slint crates/ui/ui/app.slint"
+                      files: "apps/web/ui/app.slint"
+                      extra_args: "-L simulator-easter-egg=crates/ui/ui/views/simulator_easter_egg.slint"
         runs-on: "ubuntu-latest"
         steps:
             - uses: actions/download-artifact@v8

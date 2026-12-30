@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use rayon::prelude::*;
 use std::path::Path;
@@ -76,4 +76,23 @@ fn pot_fixtures() {
         CASES.par_iter().filter_map(|input| run_case(&fixtures, input).err()).collect();
 
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+#[test]
+fn piped_errors_have_no_colors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("main.slint");
+    std::fs::write(&input, "export component Main { width: ; }").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_slint-tr-extractor"))
+        .arg("-o")
+        .arg(tmp.path().join("main.pot"))
+        .arg(&input)
+        .env_remove("NO_COLOR")
+        .env_remove("CLICOLOR_FORCE")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("invalid expression"), "{stderr}");
+    assert!(!stderr.contains('\x1b'), "{stderr}");
 }

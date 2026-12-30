@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Code nested as deep as the parser allows compiles within a 900 KB stack
 //! in an unoptimized build, for the interpreter and with the code generators.
@@ -44,8 +44,11 @@ fn compile_on_small_stack(source: String) {
                 let mut diagnostics = BuildDiagnostics::default();
                 let syntax_node = parse(source, None, None, &mut diagnostics);
                 let config = CompilerConfiguration::new(format.clone());
-                let (doc, diagnostics, loader) =
-                    spin_on::spin_on(compile_syntax_node(syntax_node, diagnostics, config));
+                let (doc, diagnostics, loader) = i_slint_compiler::poll_ready(compile_syntax_node(
+                    syntax_node,
+                    diagnostics,
+                    config,
+                ));
                 assert!(!diagnostics.has_errors(), "{:?}", diagnostics.to_string_vec());
                 if format == OutputFormat::Interpreter {
                     return;

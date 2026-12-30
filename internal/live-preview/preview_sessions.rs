@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_compiler::source_path::SourcePath;
 use std::{
@@ -17,7 +17,8 @@ use tokio::sync::{mpsc, oneshot};
 use crate::REBUILD_DEBOUNCE;
 use crate::debug_agent::{DebugAgent, PreviewUpdate};
 use crate::protocol::{
-    LspToPreviewMessage, PreviewComponent, PreviewConfig, PreviewToLsp, PreviewToLspMessage,
+    DebuggerToPreviewMessage, DebuggerToPreviewNotification, LspToPreviewMessage, PreviewComponent,
+    PreviewConfig, PreviewToDebuggerNotification, PreviewToLsp, PreviewToLspMessage,
     SourceFileVersion,
 };
 
@@ -45,12 +46,15 @@ enum CacheEntry {
     Ready(VersionedFileContent),
 }
 
+#[derive(Debug)]
 pub enum PreviewSessionEvent {
     SetUserSettings { name: String, contents: String },
     ShowPreview { component: PreviewComponent },
     ContentsChanged,
     HighlightFromEditor { url: Option<Url>, offset: u32 },
     RegisterFont { url: Url, contents: Arc<[u8]> },
+    Debugger { id: u64, message: DebuggerToPreviewMessage },
+    DebuggerNotification(DebuggerToPreviewNotification),
 }
 
 pub enum PreviewCompilation {
@@ -208,14 +212,16 @@ impl PreviewSession {
                 }
                 let removed = self.file_cache.borrow_mut().remove(&url);
                 if let Some(CacheEntry::Loading(senders)) = removed {
+                    // The waiting build already sees the missing file through this reply.
                     for sender in senders {
                         let _ = sender.send(Err(std::io::Error::new(
                             std::io::ErrorKind::NotFound,
                             "File not found",
                         )));
                     }
+                } else {
+                    self.schedule_rebuild(&url, debounce_deadline);
                 }
-                self.schedule_rebuild(&url, debounce_deadline);
             }
             LspToPreviewMessage::SetContents { url, contents } => {
                 if !is_supported(url.url()) {
@@ -282,6 +288,12 @@ impl PreviewSession {
             | LspToPreviewMessage::PairingResponse { .. } => {
                 tracing::warn!("Ignoring pairing message on an established session");
             }
+            LspToPreviewMessage::Debugger { id, message } => {
+                event_handler(PreviewSessionEvent::Debugger { id, message });
+            }
+            LspToPreviewMessage::DebuggerNotification(notification) => {
+                event_handler(PreviewSessionEvent::DebuggerNotification(notification));
+            }
         }
         true
     }
@@ -341,6 +353,7 @@ impl PreviewSession {
 
     fn create_compiler(self: &Rc<Self>) -> slint_interpreter::Compiler {
         let mut compiler = slint_interpreter::Compiler::new();
+        apply_configuration(&mut compiler, &PreviewConfig::default());
         let manifest_session = Rc::downgrade(self);
         compiler.set_project_file_loader(
             Rc::new(move |path| {
@@ -443,7 +456,7 @@ impl PreviewSession {
             .collect();
 
         if compilation_result.has_errors() {
-            self.send_diagnostics(&compilation_result);
+            self.send_diagnostics(&compilation_result, false);
             let message = compilation_result
                 .diagnostics()
                 .inspect(|diagnostic| tracing::warn!("Compiler diagnostic: {diagnostic}"))
@@ -466,7 +479,7 @@ impl PreviewSession {
             return PreviewCompilation::ComponentNotFound;
         };
 
-        self.send_diagnostics(&compilation_result);
+        self.send_diagnostics(&compilation_result, true);
         PreviewCompilation::Ready(CompiledPreview {
             compilation: Box::new(compilation_result.into_send()),
             component_name,
@@ -484,7 +497,11 @@ impl PreviewSession {
         self.to_editor.send(message)
     }
 
-    fn send_diagnostics(&self, compilation_result: &slint_interpreter::CompilationResult) {
+    fn send_diagnostics(
+        &self,
+        compilation_result: &slint_interpreter::CompilationResult,
+        success: bool,
+    ) {
         use i_slint_compiler::diagnostics::ByteFormat;
         let format = if self.configuration.borrow().as_ref().is_none_or(|config| config.format_utf8)
         {
@@ -501,12 +518,19 @@ impl PreviewSession {
             }),
             format,
         );
+        self.to_editor
+            .send(&PreviewToLspMessage::DebuggerNotification(
+                PreviewToDebuggerNotification::Reloaded { success },
+            ))
+            .ok();
         self.to_editor.notify_diagnostics(diagnostics).ok();
     }
 }
 
 fn apply_configuration(compiler: &mut slint_interpreter::Compiler, configuration: &PreviewConfig) {
-    compiler.set_overrides(configuration.overrides.clone(), InternalToken);
+    let mut overrides = configuration.overrides.clone();
+    overrides.debug_info = Some(true);
+    compiler.set_overrides(overrides, InternalToken);
 }
 
 impl PreviewSessionHandle {
@@ -624,6 +648,7 @@ async fn show_component(
 mod tests {
     use super::*;
     use crate::protocol::VersionedUrl;
+    use std::collections::BTreeMap;
     use std::path::PathBuf;
 
     #[derive(Default)]
@@ -636,9 +661,101 @@ mod tests {
         }
     }
 
+    impl PreviewToLsp for mpsc::UnboundedSender<PreviewToLspMessage> {
+        fn send(&self, message: &PreviewToLspMessage) -> crate::protocol::Result<()> {
+            self.send(message.clone())?;
+            Ok(())
+        }
+    }
+
+    async fn wait_for_successful_reload(
+        from_preview: &mut mpsc::UnboundedReceiver<PreviewToLspMessage>,
+    ) {
+        tokio::time::timeout(REBUILD_DEBOUNCE * 5, async {
+            loop {
+                if let PreviewToLspMessage::DebuggerNotification(
+                    PreviewToDebuggerNotification::Reloaded { success },
+                ) = from_preview.recv().await.unwrap()
+                {
+                    assert!(success);
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn count_missing_file_replies(
+        to_preview: &mpsc::UnboundedSender<LspToPreviewMessage>,
+        from_preview: &mut mpsc::UnboundedReceiver<PreviewToLspMessage>,
+        imported: &Url,
+    ) -> usize {
+        let deadline = tokio::time::Instant::now() + REBUILD_DEBOUNCE * 5;
+        let mut replies = 0;
+        while let Ok(message) = tokio::time::timeout_at(deadline, from_preview.recv()).await {
+            if let PreviewToLspMessage::RequestState { files, .. } = message.unwrap()
+                && files.contains(imported)
+            {
+                to_preview.send(LspToPreviewMessage::ForgetFile { url: imported.clone() }).unwrap();
+                replies += 1;
+            }
+        }
+        replies
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn missing_import_does_not_keep_requesting_contents() {
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let root = Url::from_directory_path(directory.path()).unwrap();
+        let component = PreviewComponent { url: root.join("main.slint").unwrap(), component: None };
+        let imported = root.join("imported.slint").unwrap();
+        let (to_preview, from_editor) = mpsc::unbounded_channel();
+        let (to_editor, mut from_preview) = mpsc::unbounded_channel();
+
+        let editor = async move {
+            let set_contents = |url, contents: &str| {
+                to_preview
+                    .send(LspToPreviewMessage::SetContents {
+                        url: VersionedUrl::new(url, None),
+                        contents: contents.into(),
+                    })
+                    .unwrap();
+            };
+            let imported_contents = "export component Imported {}";
+            set_contents(imported.clone(), imported_contents);
+            set_contents(
+                component.url.clone(),
+                r#"import { Imported } from "imported.slint";
+                export component Main inherits Window { Imported {} }"#,
+            );
+            to_preview.send(LspToPreviewMessage::ShowPreview(component)).unwrap();
+            wait_for_successful_reload(&mut from_preview).await;
+
+            to_preview.send(LspToPreviewMessage::ForgetFile { url: imported.clone() }).unwrap();
+            assert_eq!(
+                count_missing_file_replies(&to_preview, &mut from_preview, &imported).await,
+                1
+            );
+
+            set_contents(imported, imported_contents);
+            wait_for_successful_reload(&mut from_preview).await;
+        };
+        let (preview_result, ()) = tokio::task::LocalSet::new()
+            .run_until(async {
+                tokio::join!(
+                    run_with_channels(from_editor, Rc::new(to_editor), async |_| {}),
+                    editor
+                )
+            })
+            .await;
+        preview_result.unwrap();
+    }
+
     fn take_diagnostics(
         editor: &CaptureToEditor,
-    ) -> HashMap<Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)> {
+    ) -> BTreeMap<Url, (SourceFileVersion, Vec<lsp_types::Diagnostic>)> {
         editor
             .0
             .take()
@@ -758,6 +875,68 @@ mod tests {
                     PreviewCompilation::Ready(_)
                 ));
                 assert_eq!(take_diagnostics(&editor)[&imported], (Some(7), Vec::new()));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn each_compilation_with_diagnostics_is_marked_as_reloaded() {
+        i_slint_backend_testing::init_no_event_loop();
+        tokio::task::LocalSet::new()
+            .run_until(async {
+                let editor = Rc::new(CaptureToEditor::default());
+                let (session, _handle) = PreviewSession::start(editor.clone(), |_| {});
+                let main = Url::from_file_path(std::env::temp_dir().join("main.slint")).unwrap();
+                let set_contents = |contents: &str| {
+                    session.process_message(
+                        LspToPreviewMessage::SetContents {
+                            url: VersionedUrl::new(main.clone(), Some(1)),
+                            contents: contents.into(),
+                        },
+                        &|_| {},
+                        &mut None,
+                    );
+                };
+                let assert_reloaded_then_diagnostics = |success: bool| {
+                    let sent = editor.0.take();
+                    let Some((PreviewToLspMessage::DebuggerNotification(reloaded), diagnostics)) =
+                        sent.split_first()
+                    else {
+                        panic!("{sent:?}")
+                    };
+                    assert_eq!(*reloaded, PreviewToDebuggerNotification::Reloaded { success });
+                    assert!(!diagnostics.is_empty());
+                    assert!(
+                        diagnostics.iter().all(|message| matches!(
+                            message,
+                            PreviewToLspMessage::Diagnostics { .. }
+                        )),
+                        "{sent:?}"
+                    );
+                };
+                let component = PreviewComponent { url: main.clone(), component: None };
+
+                set_contents("export component App inherits Window { foo: 1; }");
+                assert!(matches!(
+                    session.compile_component(&component).await,
+                    PreviewCompilation::CompilationError { .. }
+                ));
+                assert_reloaded_then_diagnostics(false);
+
+                set_contents("export component App inherits Window {}");
+                assert!(matches!(
+                    session.compile_component(&component).await,
+                    PreviewCompilation::Ready(_)
+                ));
+                assert_reloaded_then_diagnostics(true);
+
+                let missing =
+                    PreviewComponent { url: main.clone(), component: Some("Missing".into()) };
+                assert!(matches!(
+                    session.compile_component(&missing).await,
+                    PreviewCompilation::ComponentNotFound
+                ));
+                assert!(editor.0.borrow().is_empty(), "{:?}", editor.0.borrow());
             })
             .await;
     }

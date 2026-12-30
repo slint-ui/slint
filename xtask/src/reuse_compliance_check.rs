@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use anyhow::{Context, Result};
 
@@ -87,8 +87,16 @@ fn find_licenses_directories(dir: &Path) -> Result<Vec<PathBuf>> {
         .filter(|d| d.as_ref().is_ok_and(|e| e.file_type().is_ok_and(|f| f.is_dir())))
     {
         let path = d?.path();
+
+        // Claude places worktrees in `.claude/worktrees` by default, which shouldn't be scanned.
+        const BLACKLIST: &[&str] = &[".claude"];
+        let dir_name = path.file_name();
+        if BLACKLIST.contains(&&*dir_name.unwrap_or_default().to_string_lossy()) {
+            continue;
+        }
+
         let parent_path = path.parent().expect("This is a subdirectory, so it must have a parent!");
-        if path.file_name() == licenses_name && parent_path != dot_name {
+        if dir_name == licenses_name && parent_path != dot_name {
             let parent_path = parent_path.to_owned();
             result.push(parent_path);
         } else {

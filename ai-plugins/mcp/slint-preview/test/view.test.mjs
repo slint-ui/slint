@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -26,8 +26,10 @@ function startView({
     captureError,
     compile,
     toolCallError,
-    missingImage,
+    failFirstCallTo,
     callTool = () => ({}),
+    requestAnimationFrame = (callback) => setTimeout(callback, 0),
+    setTimeout = globalThis.setTimeout,
 } = {}) {
     const captures = [];
     let requestedPreviewId;
@@ -36,16 +38,14 @@ function startView({
         const { previewId } = params.arguments;
         if (requestedPreviewId === previewId) return {};
         requestedPreviewId = previewId;
-        return { structuredContent: { active: true, captureId: "test-capture" } };
+        return {
+            structuredContent: { active: true, captureId: "test-capture" },
+        };
     };
     let onMessage;
     let resolveCapture;
     const captured = new Promise((resolve) => {
         resolveCapture = resolve;
-    });
-    let resolveReport;
-    const reported = new Promise((resolve) => {
-        resolveReport = resolve;
     });
     const element = () => ({
         style: { setProperty() {} },
@@ -63,6 +63,11 @@ function startView({
         offsetWidth: 320,
         offsetHeight: 160,
         clientWidth: 320,
+        getBoundingClientRect() {
+            return this.hidden
+                ? { left: 0, right: 0, top: 0, height: 0 }
+                : { left: 0, right: this.width, top: 0, height: this.height };
+        },
         cloneNode() {
             return element();
         },
@@ -76,7 +81,7 @@ function startView({
         },
     });
     const elements = new Map(
-        ["status", "preview", "diagnostics", "stage", "crash", "crash-details", "retry", "preview-frame", "annotate",
+        ["root", "preview-content", "status", "preview", "diagnostics", "stage", "crash", "crash-details", "retry", "preview-frame", "annotate",
             "annotation-layer", "annotation-snapshot", "annotation-pin",
             "annotation-editor", "annotation-comment", "annotation-send", "annotation-error",
             "preview-tools", "preview-light", "preview-dark"].map((id) => [
@@ -87,9 +92,11 @@ function startView({
     elements.get("preview").hidden = true;
     elements.get("crash").hidden = true;
     const window = {
+        innerWidth: 320,
+        innerHeight: 600,
         matchMedia: () => ({ matches: false, dispatchEvent() {} }),
-        addEventListener(_type, listener) {
-            onMessage = listener;
+        addEventListener(type, listener) {
+            if (type === "message") onMessage = listener;
         },
         parent: {
             postMessage(message) {
@@ -100,8 +107,13 @@ function startView({
                         resolveCapture(args);
                     }
                 }
-                if (message.method === "ui/update-model-context") {
-                    resolveReport(message.params.content[0].text);
+                let error = toolCallError;
+                if (
+                    failFirstCallTo &&
+                    message.params?.name === failFirstCallTo
+                ) {
+                    failFirstCallTo = undefined;
+                    error = { code: -32000, message: "Request timed out" };
                 }
                 if (message.id !== undefined)
                     queueMicrotask(() =>
@@ -110,13 +122,15 @@ function startView({
                             data: {
                                 jsonrpc: "2.0",
                                 id: message.id,
-                                ...(toolCallError &&
+                                ...(error &&
                                 message.method === "tools/call"
-                                    ? { error: toolCallError }
+                                    ? { error }
                                     : {
                                           result:
                                               message.method === "tools/call"
-                                                  ? handleToolCall(message.params)
+                                                  ? handleToolCall(
+                                                        message.params,
+                                                    )
                                                   : {},
                                       }),
                             },
@@ -146,11 +160,7 @@ function startView({
         configurable: true,
     });
     const instance = {
-        show: async () => {
-            if (missingImage) {
-                new HTMLImageElement().src = "slint-file:///missing.png";
-            }
-        },
+        show: async () => {},
     };
     const interpreter = {
         default: async () => {},
@@ -168,12 +178,12 @@ function startView({
             addEventListener() {},
             getElementById: (id) => elements.get(id),
             documentElement: { style: {} },
-            body: element(),
             createElement: element,
         },
         MouseEvent,
         HTMLCanvasElement,
         HTMLImageElement,
+        getComputedStyle: () => ({ bottom: "10px" }),
         ResizeObserver: class {
             observe() {}
         },
@@ -184,7 +194,7 @@ function startView({
         setTimeout,
         clearTimeout,
         queueMicrotask,
-        requestAnimationFrame: (callback) => setTimeout(callback, 0),
+        requestAnimationFrame,
         fetch:
             fetch ??
             (async () => ({ json: async () => ({ version: "1.19.0" }) })),
@@ -195,7 +205,6 @@ function startView({
     return {
         captured,
         captures,
-        reported,
         status: elements.get("status"),
         diagnostics: elements.get("diagnostics"),
         element: (id) => elements.get(id),
@@ -205,7 +214,8 @@ function startView({
                 "panicked at test.rs:1:1:\ntest panic\nhttps://example.com/interpreter.js#instance-1:1:1",
             );
         },
-        async preview() {
+        async preview({ result = "structuredContent" } = {}) {
+            const preview = { source: "export component Preview {}" };
             await ready;
             onMessage({
                 source: window.parent,
@@ -222,7 +232,14 @@ function startView({
                 data: {
                     jsonrpc: "2.0",
                     method: "ui/notifications/tool-result",
-                    params: { _meta: { "slint/previewId": "test-preview" } },
+                    params: {
+                        structuredContent: { structuredContent: { previewId: "test-preview", preview } },
+                        content: {
+                            content: [{ type: "text", text: JSON.stringify({ previewId: "test-preview", preview }) }],
+                            isError: false,
+                        },
+                        _meta: { _meta: { "slint/previewId": "test-preview", "slint/preview": preview } },
+                    }[result],
                 },
             });
         },
@@ -250,22 +267,39 @@ test("renders when version metadata fails", { timeout: 3000 }, async () => {
     assert.equal((await view.captured).png, "cGl4ZWxz");
 });
 
-test("hides compiler warnings and notes while reporting warnings to the model", {
+for (const result of ["content", "_meta"]) {
+    test(`renders a preview restored from the tool result's ${result}`, { timeout: 3000 }, async () => {
+        const view = startView({ fetch: () => new Promise(() => {}) });
+        await view.preview({ result });
+        assert.equal((await view.captured).png, "cGl4ZWxz");
+    });
+}
+
+test("hides compiler warnings and notes", {
     timeout: 3000,
 }, async () => {
     const view = startView({
         compile: async () => ({
             component: { create: async () => ({ show: async () => {} }) },
             diagnostics: [
-                { level: 1, message: "test warning", lineNumber: 1, columnNumber: 2 },
-                { level: 2, message: "test note", lineNumber: 3, columnNumber: 4 },
+                {
+                    level: 1,
+                    message: "test warning",
+                    lineNumber: 1,
+                    columnNumber: 2,
+                },
+                {
+                    level: 2,
+                    message: "test note",
+                    lineNumber: 3,
+                    columnNumber: 4,
+                },
             ],
         }),
     });
     await view.preview();
     assert.equal((await view.captured).png, "cGl4ZWxz");
     assert.equal(view.diagnostics.children.length, 0);
-    assert.ok((await view.reported).includes("main.slint:1:2: warning: test warning"));
 });
 
 test("shows compiler errors without warnings and notes", {
@@ -275,9 +309,24 @@ test("shows compiler errors without warnings and notes", {
         compile: async () => ({
             component: null,
             diagnostics: [
-                { level: 0, message: "test error", lineNumber: 1, columnNumber: 2 },
-                { level: 1, message: "test warning", lineNumber: 3, columnNumber: 4 },
-                { level: 2, message: "test note", lineNumber: 5, columnNumber: 6 },
+                {
+                    level: 0,
+                    message: "test error",
+                    lineNumber: 1,
+                    columnNumber: 2,
+                },
+                {
+                    level: 1,
+                    message: "test warning",
+                    lineNumber: 3,
+                    columnNumber: 4,
+                },
+                {
+                    level: 2,
+                    message: "test note",
+                    lineNumber: 5,
+                    columnNumber: 6,
+                },
             ],
         }),
     });
@@ -287,20 +336,6 @@ test("shows compiler errors without warnings and notes", {
     assert.equal(view.diagnostics.children.length, 1);
     assert.equal(view.diagnostics.children[0].className, "error");
     assert.equal(view.diagnostics.children[0].textContent, capture.error);
-    assert.ok((await view.reported).includes("main.slint:3:4: warning: test warning"));
-});
-
-test("reports missing images to the model without displaying warnings", {
-    timeout: 3000,
-}, async () => {
-    const view = startView({ missingImage: true });
-    await view.preview();
-    assert.equal((await view.captured).png, "cGl4ZWxz");
-    assert.equal(view.diagnostics.children.length, 0);
-    assert.equal(
-        await view.reported,
-        "The Slint preview couldn't load image /missing.png: no file data",
-    );
 });
 
 test("retry replaces a late crash with a new preview and clears the panel", {
@@ -309,10 +344,17 @@ test("retry replaces a late crash with a new preview and clears the panel", {
     const calls = [];
     const view = startView({
         callTool({ name, arguments: args }) {
-            if (name === "preview_slint") {
+            if (name === "check_slint") {
                 calls.push(args.source);
-                return { _meta: { "slint/previewId": "retry-preview" } };
+                return { structuredContent: { previewId: "retry-preview" } };
             }
+            if (name === "publish_preview")
+                return {
+                    structuredContent: {
+                        previewId: "retry-preview",
+                        preview: { source: "export component Preview {}" },
+                    },
+                };
             return {};
         },
     });
@@ -341,7 +383,7 @@ test("a failed retry leaves the crash panel available", {
 }, async () => {
     const view = startView({
         callTool: ({ name }) =>
-            name === "preview_slint"
+            name === "check_slint"
                 ? {
                       isError: true,
                       content: [{ type: "text", text: "connection lost" }],
@@ -392,36 +434,30 @@ test("shows the message of a refused tool call", {
     );
 });
 
-test("diagnostics use version metadata that arrives during compilation", {
-    timeout: 3000,
-}, async () => {
-    let finishMetadata;
-    const metadata = new Promise((resolve) => {
-        finishMetadata = resolve;
-    });
+// Browsers run no animation frames in a hidden page or an off-screen iframe, so Slint can't draw there.
+// The view's timers fire at once, so the preview would be ready early if it waited for one instead of a frame.
+test("isn't ready before the browser draws the preview", { timeout: 3000 }, async () => {
+    const frames = [];
+    let hidden = true;
     const view = startView({
-        fetch: async () => ({ json: () => metadata }),
-        compile: async () => {
-            finishMetadata({ version: "1.19.0" });
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            return {
-                component: null,
-                diagnostics: [
-                    {
-                        level: 0,
-                        message: "test diagnostic",
-                        lineNumber: 1,
-                        columnNumber: 1,
-                    },
-                ],
-            };
-        },
+        requestAnimationFrame: (callback) => hidden ? frames.push(callback) : setTimeout(callback, 0),
+        setTimeout: (callback) => setTimeout(callback, 0),
     });
     await view.preview();
-    assert.ok(
-        (await view.reported).includes(
-            "with Slint 1.19.0 (snapshot), reported:",
-        ),
-    );
-    assert.equal((await view.captured).runtime, "Slint 1.19.0 (snapshot)");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(view.captures.length, 0);
+
+    hidden = false;
+    for (const callback of frames) callback();
+    assert.equal((await view.captured).png, "cGl4ZWxz");
+});
+
+test("keeps answering capture requests after a poll fails", {
+    timeout: 3000,
+}, async () => {
+    const view = startView({ failFirstCallTo: "poll_preview_capture" });
+    await view.preview();
+    const capture = await view.captured;
+    assert.equal(capture.captureId, "test-capture");
+    assert.equal(capture.png, "cGl4ZWxz");
 });

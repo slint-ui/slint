@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Rejects references into the default content of a slot from outside that content,
 //! since a caller can replace the content.
@@ -45,11 +45,6 @@ pub fn check_slot_defaults(doc: &Document, diag: &mut BuildDiagnostics) {
             let foreign_owner = |target: &ElementRc| {
                 owners.get(&ByAddress(target.clone())).filter(|target| Some(*target) != owner)
             };
-            let message = |name: &SmolStr| {
-                format!(
-                    "Move references to the default content of slot '{name}' inside that content"
-                )
-            };
             let location = element.borrow().to_source_location();
             let mut references = element_references(element, &location);
             let referenced: HashSet<_> =
@@ -66,7 +61,10 @@ pub fn check_slot_defaults(doc: &Document, diag: &mut BuildDiagnostics) {
                 if let Some(name) = foreign_owner(target)
                     && reported.insert((name.clone(), location.span.offset, location.span.length))
                 {
-                    diag.push_error(message(name), location);
+                    diag.push_error(
+                        format!("Move references to the default content of slot '{name}' inside that content"),
+                        location,
+                    );
                     defaults_kept_for_inlining.insert(name.clone());
                 }
             }

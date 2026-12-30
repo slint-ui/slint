@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore ename sname
 // Generate mdx documentation files for builtin elements using data from
@@ -11,6 +11,7 @@ use i_slint_compiler::langtype::Type;
 use i_slint_compiler::native_class::{
     BuiltinPropertyDefault, BuiltinPropertyInfo, PropertyVisibility,
 };
+use i_slint_compiler::project_file::SlintEdition;
 
 use std::collections::HashSet;
 use std::fmt::Write as FmtWrite;
@@ -369,6 +370,11 @@ fn visibility_to_direction(v: PropertyVisibility) -> &'static str {
 
 // -- Writing helpers --
 
+/// The release that added `info` to `element`, unless the element came with it.
+fn member_since(element: &BuiltinElement, info: &BuiltinPropertyInfo) -> Option<SlintEdition> {
+    info.since.filter(|since| Some(*since) > element.since)
+}
+
 /// Whether a builtin element has any documentation worth showing.
 fn has_documentation(builtin: &BuiltinElement) -> bool {
     match builtin.docs.first() {
@@ -458,6 +464,7 @@ fn write_slint_property(
     file: &mut impl Write,
     name: &str,
     info: &BuiltinPropertyInfo,
+    since: Option<SlintEdition>,
     heading: &str,
     types: &TypeContext,
     sc: &mut ScreenshotCounter,
@@ -505,6 +512,9 @@ fn write_slint_property(
     if !default_value.is_empty() {
         write!(file, " defaultValue=\"{}\"", default_value.replace('"', "&quot;"))?;
     }
+    if let Some(since) = since {
+        write!(file, " since=\"{since}\"")?;
+    }
     if description.is_empty() {
         writeln!(file, "/>")?;
     } else {
@@ -516,34 +526,61 @@ fn write_slint_property(
     Ok(())
 }
 
-/// Write a documented member (property, callback, or function) with auto-generated
-/// section headings when entering a new kind for the first time.
+/// The member sections of an element page, in the order they must appear.
+#[derive(Clone, Copy, PartialEq, PartialOrd)]
+enum Section {
+    Properties,
+    Callbacks,
+    Functions,
+}
+
+impl Section {
+    const ALL: [Section; 3] = [Section::Properties, Section::Callbacks, Section::Functions];
+
+    fn heading(self) -> &'static str {
+        match self {
+            Section::Properties => "## Properties",
+            Section::Callbacks => "## Callbacks",
+            Section::Functions => "## Functions",
+        }
+    }
+}
+
+/// Write a documented member (property, callback, or function), preceded by its section
+/// heading when it's the first member of that section.
+/// Fails when the member belongs to a section before `section`, the last one written.
 fn write_member(
     file: &mut impl Write,
     name: &str,
     info: &BuiltinPropertyInfo,
-    in_properties: &mut bool,
-    in_callbacks: &mut bool,
-    in_functions: &mut bool,
+    since: Option<SlintEdition>,
+    section: &mut Option<Section>,
     types: &TypeContext,
     sc: &mut ScreenshotCounter,
 ) -> std::io::Result<()> {
+    let member_section = match &info.ty {
+        ty if ty.is_property_type() => Section::Properties,
+        Type::Callback(_) => Section::Callbacks,
+        Type::Function(_) => Section::Functions,
+        _ => return Ok(()),
+    };
+    if Some(member_section) < *section {
+        return Err(std::io::Error::other(format!(
+            "`{name}` is declared after a member of a later section. Declare the properties first, then the callbacks, then the functions"
+        )));
+    }
+    if Some(member_section) > *section {
+        writeln!(file, "{}", member_section.heading())?;
+        writeln!(file)?;
+        *section = Some(member_section);
+    }
     match &info.ty {
         ty if ty.is_property_type() => {
-            if !*in_properties && !*in_callbacks && !*in_functions {
-                writeln!(file, "## Properties")?;
-                writeln!(file)?;
-                *in_properties = true;
-            }
-            write_slint_property(file, name, info, "###", types, sc)?;
+            write_slint_property(file, name, info, since, "###", types, sc)?;
         }
         Type::Callback(func) => {
-            if !*in_callbacks {
-                writeln!(file, "## Callbacks")?;
-                writeln!(file)?;
-                *in_callbacks = true;
-            }
             write_mdx_signature_heading(file, "###", name, func, types.links)?;
+            mdx::write_since(file, since)?;
             if let Some(doc) = &info.docs
                 && !doc.is_empty()
             {
@@ -552,12 +589,8 @@ fn write_member(
             writeln!(file)?;
         }
         Type::Function(func) => {
-            if !*in_functions {
-                writeln!(file, "## Functions")?;
-                writeln!(file)?;
-                *in_functions = true;
-            }
             write_mdx_signature_heading(file, "###", name, func, types.links)?;
+            mdx::write_since(file, since)?;
             if let Some(doc) = &info.docs {
                 writeln!(file, "{}", transform_code_fences(doc, sc).trim_end())?;
             }
@@ -620,9 +653,7 @@ fn write_members(
     // If the first body entry is a text section, don't auto-generate "## Properties".
     let has_leading_section =
         builtin.docs.get(start).is_some_and(|e| matches!(e, ElementDocEntry::Text(_)));
-    let mut in_properties = has_leading_section;
-    let mut in_callbacks = false;
-    let mut in_functions = false;
+    let mut section = if has_leading_section { Some(Section::Properties) } else { None };
     for entry in &builtin.docs[start..] {
         match entry {
             ElementDocEntry::Text(text) => {
@@ -635,14 +666,12 @@ fn write_members(
                 }
                 let trimmed = text.trim_matches('\n');
                 for line in trimmed.lines() {
-                    if line.starts_with("## Properties") {
-                        in_properties = true;
-                    }
-                    if line.starts_with("## Callbacks") {
-                        in_callbacks = true;
-                    }
-                    if line.starts_with("## Functions") {
-                        in_functions = true;
+                    for heading_section in Section::ALL {
+                        if line.starts_with(heading_section.heading())
+                            && Some(heading_section) > section
+                        {
+                            section = Some(heading_section);
+                        }
                     }
                 }
                 // Ensure blank lines before markdown headings so the
@@ -660,9 +689,8 @@ fn write_members(
                     file,
                     name,
                     info,
-                    &mut in_properties,
-                    &mut in_callbacks,
-                    &mut in_functions,
+                    member_since(builtin, info),
+                    &mut section,
                     types,
                     sc,
                 )?;
@@ -698,6 +726,7 @@ fn write_sub_element(
 
     writeln!(file, "## `{child_name}`")?;
     writeln!(file)?;
+    mdx::write_since(file, child.since)?;
     if !description.is_empty() {
         writeln!(file, "{}", transform_code_fences(&description, sc).trim_end())?;
         writeln!(file)?;
@@ -737,7 +766,7 @@ fn write_sub_element(
             writeln!(file)?;
         }
         for (name, info) in &props {
-            write_slint_property(file, name, info, h, types, sc)?;
+            write_slint_property(file, name, info, member_since(child, info), h, types, sc)?;
         }
     }
     if !cbs.is_empty() {
@@ -746,6 +775,7 @@ fn write_sub_element(
         for (name, info) in &cbs {
             let Type::Callback(func) = &info.ty else { continue };
             write_mdx_signature_heading(file, h, name, func, types.links)?;
+            mdx::write_since(file, member_since(child, info))?;
             if let Some(doc) = &info.docs
                 && !doc.is_empty()
             {
@@ -760,6 +790,7 @@ fn write_sub_element(
         for (name, info) in &fns {
             let Type::Function(func) = &info.ty else { continue };
             write_mdx_signature_heading(file, h, name, func, types.links)?;
+            mdx::write_since(file, member_since(child, info))?;
             if let Some(doc) = &info.docs {
                 writeln!(file, "{}", transform_code_fences(doc, sc).trim_end())?;
             }
@@ -922,6 +953,8 @@ pub fn generate(cfg: &Config, links: &mdx::TypeLinks) -> Result<(), Box<dyn std:
 
         let mut sc = ScreenshotCounter::new(name, cfg.skip_screenshots, cfg.sc_only);
 
+        mdx::write_since(&mut file, builtin.since)?;
+
         // Description.
         if !description.is_empty() {
             writeln!(file, "{}", transform_code_fences(&description, &mut sc).trim_end())?;
@@ -929,7 +962,8 @@ pub fn generate(cfg: &Config, links: &mdx::TypeLinks) -> Result<(), Box<dyn std:
         }
 
         // Members.
-        write_members(&mut file, builtin, &types, &mut sc, cfg)?;
+        write_members(&mut file, builtin, &types, &mut sc, cfg)
+            .map_err(|e| format!("{name}: {e}"))?;
 
         // Sub-elements (recursive, with cycle protection).
         if !skip_children {

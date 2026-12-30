@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import math
 import re
@@ -50,11 +50,13 @@ def rectangle(
 
 @pytest.fixture
 def snapping_scene(
-    editor_binary: Path, editor_environment: dict[str, str], tmp_path: Path
+    editor_binary: Path,
+    editor_environment: dict[str, str],
+    canvas_scene_directory: Path,
 ):
     @contextmanager
     def open_scene(targets: str, moving: str | None = None, selected: bool = True):
-        source = tmp_path / "Snapping.slint"
+        source = canvas_scene_directory / "Snapping.slint"
         source.write_text(
             "export component Snapping inherits Window {\n"
             "    width: 900px; height: 700px; background: white;\n"
@@ -290,6 +292,18 @@ def test_move_axes_snap_independently_inside_square_tolerance(
         assert guide_axes(window) == list(axes)
         actual = finish_drag(window, end, source, baseline)
         assert tuple(actual.values()) == expected
+
+
+def test_snapped_move_saves_coordinates_to_quarter_pixels(snapping_scene) -> None:
+    targets = rectangle("horizontal", 205.27, 200, 20, 30) + rectangle(
+        "vertical", 400, 185.72, 20, 20
+    )
+    with snapping_scene(targets) as (window, source):
+        baseline = source.read_bytes()
+        end = move_pointer(window, press_handle(window), 20, 20)
+        assert guide_axes(window) == ["X", "Y"]
+        actual = finish_drag(window, end, source, baseline)
+        assert (actual["x"], actual["y"]) == (125.25, 125.75)
 
 
 @pytest.mark.parametrize("operation", ["move", "resize"])
@@ -687,23 +701,19 @@ def test_snapped_edit_can_be_undone_and_redone(snapping_scene) -> None:
         assert not active_guides(window)
 
 
-def test_square_resize_skips_closer_target_below_minimum(snapping_scene) -> None:
-    targets = rectangle("invalid", 176, 200, 50, 20) + rectangle(
-        "valid", 185, 200, 50, 20
-    )
-    with snapping_scene(targets, rectangle("moving", 100, 100, 100, 100)) as (
-        window,
-        source,
-    ):
+def test_proportional_resize_snaps_along_the_aspect_ratio(snapping_scene) -> None:
+    with snapping_scene(
+        rectangle("target", 244, 160, 20, 20), rectangle("moving", 100, 100, 100, 50)
+    ) as (window, source):
         baseline = source.read_bytes()
         start = press_handle(window, "resize bottom-right")
         window.dispatch_event(slint_testing.KeyPressedEvent(text=keys.Shift))
-        end = move_pointer(window, start, -20, -20)
-        assert document_frame(window) == pytest.approx((100, 100, 85, 85), abs=0.02)
+        end = move_pointer(window, start, 20, 20)
+        assert document_frame(window) == pytest.approx((100, 100, 144, 72), abs=0.02)
         assert guide_axes(window) == ["X"]
         actual = finish_drag(window, end, source, baseline)
         window.dispatch_event(slint_testing.KeyReleasedEvent(text=keys.Shift))
-        assert (actual["width"], actual["height"]) == (85, 85)
+        assert (actual["width"], actual["height"]) == (144, 72)
 
 
 def test_square_conflict_uses_finite_extent_proximity_instead_of_axis_gap(

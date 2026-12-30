@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell:ignore poedit nctx nplurals xgettext
+// cSpell:ignore mondeja nctx nplurals poedit tcomment wrapwidth xgettext
 
 use clap::Parser;
 use i_slint_compiler::diagnostics::{BuildDiagnostics, Spanned};
@@ -101,13 +101,13 @@ fn main() -> std::io::Result<()> {
             process_file(path, &mut messages, &args)
         };
         has_errors |= diag.has_errors();
-        diag.print();
+        diag.print_styled_if_terminal();
     }
     if has_errors {
         std::process::exit(-1);
     }
 
-    messages.save(&output.to_string_lossy());
+    messages.save(&*output)?;
     Ok(())
 }
 
@@ -128,7 +128,7 @@ fn process_project(
     args: &Cli,
 ) -> BuildDiagnostics {
     let mut diag = BuildDiagnostics::default();
-    let (input, _) = poll_ready(project_file::load_input(
+    let (input, _) = i_slint_compiler::poll_ready(project_file::load_input(
         &SourcePath::File(path.into()),
         None,
         None,
@@ -141,7 +141,12 @@ fn process_project(
         .expect("load_input returns the project file of a project directory")
         .into_compiler_configuration(OutputFormat::Llr);
     let mut loader = TypeLoader::new(config, &mut diag);
-    poll_ready(loader.load_file(&input.source, input.source_code, false, &mut diag));
+    i_slint_compiler::poll_ready(loader.load_file(
+        &input.source,
+        input.source_code,
+        false,
+        &mut diag,
+    ));
 
     let mut documents =
         loader.all_file_documents().filter(|(path, _)| !path.is_builtin()).collect::<Vec<_>>();
@@ -154,15 +159,6 @@ fn process_project(
         visit_node(document.clone().into(), messages, None, &file, args);
     }
     diag
-}
-
-/// Runs a compiler future that has no file loader, so it completes on the first poll.
-fn poll_ready<F: std::future::Future>(future: F) -> F::Output {
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    let std::task::Poll::Ready(result) = std::pin::pin!(future).poll(&mut context) else {
-        unreachable!("the compiler returned Pending without a file loader")
-    };
-    result
 }
 
 fn visit_node(
@@ -287,6 +283,19 @@ fn get_comments_before_line(token: i_slint_compiler::parser::SyntaxToken) -> Opt
         }
         token = token.prev_token()?;
     }
+}
+
+#[test]
+fn long_comments_keep_their_prefix() {
+    let long = format!("{}https://example.com/{}", "word ".repeat(30), "x".repeat(100));
+    let mut messages = Messages::new(Default::default());
+    messages.entries.push(rspolib::POEntry {
+        comment: Some(long.clone()),
+        tcomment: Some(long),
+        ..Default::default()
+    });
+    let output = messages.to_string();
+    assert!(output.lines().all(|l| l.is_empty() || l.starts_with(['#', 'm'])), "{output}");
 }
 
 #[test]

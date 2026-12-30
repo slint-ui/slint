@@ -1,5 +1,5 @@
 // Copyright © Klarälvdalens Datakonsult AB, a KDAB Group company, info@kdab.com, author David Faure <david.faure@kdab.com>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! A binding loop running through a widget the user only instantiates is reported on the
 //! binding they wrote, and the widget's own bindings become notes.
@@ -48,7 +48,8 @@ fn compile(source: &str) -> Vec<String> {
     );
     let mut config = CompilerConfiguration::new(OutputFormat::Llr);
     config.style = Some("fluent".into());
-    let (_doc, diag, _loader) = spin_on::spin_on(compile_syntax_node(syntax_node, diag, config));
+    let (_doc, diag, _loader) =
+        i_slint_compiler::poll_ready(compile_syntax_node(syntax_node, diag, config));
     diag.to_string_vec()
 }
 

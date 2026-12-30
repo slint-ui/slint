@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore JTAG
 
@@ -278,7 +278,7 @@ impl Design {
             None => path.read_to_string().map_err(|err| format!("Cannot read {path}: {err}"))?,
         };
         let mut diagnostics = BuildDiagnostics::default();
-        let (input, _) = spin_on::spin_on(project_file::load_input(
+        let (input, _) = i_slint_compiler::poll_ready(project_file::load_input(
             &path,
             Some(source),
             self.project_root.as_ref().map(SourcePath::from_url),
@@ -291,8 +291,11 @@ impl Design {
             config.open_import_callback = Some(open_file);
             crate::document_cache::configure_preview(&mut config, component.component.clone());
             let compiled;
-            (diagnostics, compiled) =
-                spin_on::spin_on(serialize::compile(&input.source, input.source_code, config));
+            (diagnostics, compiled) = i_slint_compiler::poll_ready(serialize::compile(
+                &input.source,
+                input.source_code,
+                config,
+            ));
             compiled
         });
         let Some((unit, resources)) = compiled else {
@@ -716,6 +719,7 @@ mod tests {
     use i_slint_live_preview::protocol::VersionedUrl;
     use i_slint_live_preview::serial::{DeviceEvent, DeviceSession};
     use slint_interpreter::LoadedResource;
+    use std::assert_matches;
 
     #[test]
     fn identifies_a_device_by_its_serial_number_on_any_port() {
@@ -966,9 +970,10 @@ mod tests {
         assert_eq!(ended, Ok(()));
         assert!(shown.is_empty(), "{shown:?}");
         assert!(logs.iter().any(|line| line.starts_with("The design has errors")), "{logs:?}");
-        assert!(
-            matches!(problems.last(), Some(Some(p)) if p.starts_with("The design has errors")),
-            "{problems:?}"
+        assert_matches!(
+            problems.last(),
+            Some(Some(p)) if p.starts_with("The design has errors"),
+            "{problems:?}",
         );
     }
 
@@ -1014,10 +1019,7 @@ mod tests {
         assert!(seen.last().unwrap().ends_with(": Panic at main.rs:1: out of memory"), "{seen:?}");
         // Reported in the preview, after the connection itself and the design it showed
         let problems: Vec<_> = fake.problems.try_iter().collect();
-        assert!(
-            matches!(problems.as_slice(), [None, None, Some(p)] if p.contains("Panic")),
-            "{problems:?}"
-        );
+        assert_matches!(problems.as_slice(), [None, None, Some(p)] if p.contains("Panic"));
         std::thread::sleep(REBUILD_DEBOUNCE * 3);
         let (ended, _, shown) = fake.stop();
         assert_eq!(ended, Ok(()));

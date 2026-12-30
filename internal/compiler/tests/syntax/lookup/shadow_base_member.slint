@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // A declaration may shadow a member inherited from a base component when that member is private
 // (and therefore invisible here) or marked `@shadowable`. The shadowing declaration is registered
@@ -121,7 +121,9 @@ component NoLeak inherits Base {
     in-out property <string> name: "Hey";
 //                           >  <warning{'name' shadows the inherited property of the same name}
     out property <string> leak: root.name-1;
-//                                   >    <error{Element 'Base' does not have a property 'name-1'. Use space before the '-' if you meant a subtraction}
+//                                   >    <error{Element 'Base' does not have a property 'name-1'}
+//                                   help{Use space before the '-' if you meant a subtraction}
+//                                   >    <suggestion{name - 1}
 }
 
 export component Test inherits Window {

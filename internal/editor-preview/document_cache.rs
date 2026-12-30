@@ -1,8 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
-use i_slint_compiler::object_tree::Document;
+use i_slint_compiler::object_tree::{Component, Document, ElementLocation, ElementProperty};
 use i_slint_compiler::parser::{TextSize, syntax_nodes};
 use i_slint_compiler::source_path::SourcePath;
 use i_slint_compiler::typeloader::TypeLoader;
@@ -200,6 +200,17 @@ impl DocumentCache {
         self.type_loader.get_document(&SourcePath::from_url(url))
     }
 
+    /// The font files that the document at `url` registers: the configured fonts,
+    /// then the fonts it imports.
+    pub fn font_files(&self, url: &Url) -> Vec<SourcePath> {
+        let Some(document) = self.get_document(url) else { return Vec::new() };
+        self.type_loader
+            .font_files(std::iter::once(document), &mut BuildDiagnostics::discarded())
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
+    }
+
     /// Iterator over every fully-loaded `object_tree::Document` in the cache.
     pub fn all_documents(&self) -> impl Iterator<Item = &Document> + '_ {
         self.type_loader.all_documents()
@@ -232,6 +243,10 @@ impl DocumentCache {
     /// Returns true if doc_url uses (possibly indirectly) widgets from "std-widgets.slint"
     pub fn uses_widgets(&self, doc_url: &Url) -> bool {
         self.uses_widgets_impl(SourcePath::from_url(doc_url), &mut HashSet::new())
+    }
+
+    pub fn color_scheme_hook_id(&self) -> Option<ElementProperty> {
+        self.type_loader.style_color_scheme_binding().map(|(_, id)| id)
     }
 
     pub fn get_document_by_path<'a>(&'a self, path: &'_ SourcePath) -> Option<&'a Document> {
@@ -468,6 +483,23 @@ impl DocumentCache {
         None
     }
 
+    /// Returns the element that starts at `location`.
+    pub fn element_node_at(&self, location: &ElementLocation) -> Option<ElementRcNode> {
+        let doc = self.get_document_by_path(&location.path)?;
+        self.element_at_document_and_offset(doc, location.offset)
+            .filter(|node| node.with_element_node(|n| n.text_range().start() == location.offset))
+    }
+
+    /// Returns the component `name` of the document at `url`, or its last exported component.
+    pub fn component(&self, url: &Url, name: Option<&str>) -> Option<Rc<Component>> {
+        let doc = self.get_document(url)?;
+        let Some(name) = name else { return doc.last_exported_component() };
+        doc.exports
+            .find(name)
+            .and_then(|exported| exported.left())
+            .or_else(|| doc.inner_components.iter().find(|c| c.id == name).cloned())
+    }
+
     pub fn element_at_offset(
         &self,
         text_document_uri: &Url,
@@ -527,6 +559,38 @@ mod tests {
         assert_eq!(id_at_position(&dc, &url, 1, 0), None);
         assert_eq!(id_at_position(&dc, &url, 55, 1), None);
         assert_eq!(id_at_position(&dc, &url, 56, 5), None);
+    }
+
+    /// The previews select an element by its start, so only the offsets marked with `🔺` resolve.
+    #[test]
+    fn element_node_at_resolves_element_starts() {
+        let marked_code = r#"
+component Bar1 🔺{}
+
+component Foo1 🔺{
+}
+
+export component Foo2 inherits 🔺Window  {
+    🔺Bar1 {}
+    foo := 🔺Foo1   {}
+    if true: 🔺Bar1 {}
+}"#;
+        let starts: Vec<u32> = marked_code
+            .match_indices('🔺')
+            .enumerate()
+            .map(|(i, (offset, marker))| (offset - i * marker.len()) as u32)
+            .collect();
+        let code = marked_code.replace('🔺', "");
+        let (dc, url, _) = crate::test::loaded_document_cache(code.clone());
+        let path = SourcePath::from_url(&url);
+        for offset in 0..code.len() as u32 {
+            let location = ElementLocation { path: path.clone(), offset: offset.into() };
+            let node = dc.element_node_at(&location);
+            assert_eq!(node.is_some(), starts.contains(&offset), "offset {offset}");
+            if let Some(node) = node {
+                assert_eq!(node.location(), location);
+            }
+        }
     }
 
     #[test]
@@ -589,18 +653,18 @@ mod tests {
             assert!(config.open_import_callback.is_some());
             assert!(config.compiler_config.open_import_callback.is_none());
             assert!(cache.compiler_configuration().open_import_callback.is_none());
-            spin_on::spin_on(cache.reconfigure(
+            i_slint_compiler::poll_ready(cache.reconfigure(
                 config,
                 &HashSet::new(),
                 &mut BuildDiagnostics::default(),
             ));
             let import_callback =
                 cache.type_loader.compiler_config.open_import_callback.as_ref().unwrap();
-            assert!(spin_on::spin_on(import_callback(path.clone())).unwrap().is_ok());
+            assert!(i_slint_compiler::poll_ready(import_callback(path.clone())).unwrap().is_ok());
             assert_eq!(cache.document_version_by_path(&path), Some(42));
 
             fail_import.set(true);
-            assert!(spin_on::spin_on(import_callback(path.clone())).unwrap().is_err());
+            assert!(i_slint_compiler::poll_ready(import_callback(path.clone())).unwrap().is_err());
             assert_eq!(cache.document_version_by_path(&path), None);
         }
     }
@@ -612,17 +676,57 @@ mod tests {
         let mut cache = DocumentCache::new(config.clone());
         let url = crate::test::test_file_name("edition.slint").to_url().unwrap();
         let mut diag = BuildDiagnostics::default();
-        spin_on::spin_on(cache.load_url(&url, None, "export component Main {}".into(), &mut diag))
-            .unwrap();
+        i_slint_compiler::poll_ready(cache.load_url(
+            &url,
+            None,
+            "export component Main {}".into(),
+            &mut diag,
+        ))
+        .unwrap();
         let edition = |cache: &DocumentCache| {
             cache.get_document(&url).unwrap().node.as_ref().unwrap().source_file.edition()
         };
         assert_eq!(edition(&cache), Some((1, 18).into()));
 
         config.compiler_config.edition = Some((1, 19).into());
-        spin_on::spin_on(cache.reconfigure(config, &HashSet::from([url.clone()]), &mut diag));
+        i_slint_compiler::poll_ready(cache.reconfigure(
+            config,
+            &HashSet::from([url.clone()]),
+            &mut diag,
+        ));
         assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
         assert_eq!(edition(&cache), Some((1, 19).into()));
+    }
+
+    #[test]
+    fn font_files_include_the_configured_fonts() {
+        let fonts_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../common/sharedfontique");
+        let directory = tempfile::tempdir().unwrap();
+        let project_file = directory.path().join(i_slint_compiler::project_file::FILE_NAME);
+        let fonts = [fonts_dir.join("Inter-VariableFont.ttf"), fonts_dir.join("Missing.ttf")];
+        std::fs::write(
+            &project_file,
+            serde_json::json!({ "edition": "1.20", "fonts": fonts }).to_string(),
+        )
+        .unwrap();
+        let mut config = CompilerConfiguration::default();
+        config.compiler_config.project_files = vec![SourcePath::new(&project_file)];
+        let mut cache = DocumentCache::new(config);
+        let url = crate::test::test_file_name("fonts.slint").to_url().unwrap();
+        let mut diag = BuildDiagnostics::default();
+        i_slint_compiler::poll_ready(cache.load_url(
+            &url,
+            None,
+            "export component Main {}".into(),
+            &mut diag,
+        ))
+        .unwrap();
+
+        assert_eq!(
+            cache.font_files(&url),
+            [SourcePath::new(fonts_dir.join("Inter-VariableFont.ttf"))]
+        );
     }
 
     #[test]

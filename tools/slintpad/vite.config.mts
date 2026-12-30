@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore lumino
 
@@ -26,6 +26,7 @@ export default defineConfig(() => {
             },
         },
         resolve: {
+            dedupe: ["vscode", "monaco-editor"],
             alias: {
                 "@lsp": resolve(__dirname, "../lsp/pkg"),
                 "@interpreter": resolve(
@@ -33,7 +34,6 @@ export default defineConfig(() => {
                     "../../api/wasm-interpreter/pkg",
                 ),
                 "~@lumino": "node_modules/@lumino/", // work around strange defaults in @lumino
-                path: "path-browserify", // To make path.sep available to monaco
             },
         },
     };

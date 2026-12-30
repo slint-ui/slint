@@ -106,8 +106,6 @@ component Checkbox inherits Rectangle {
     }
 }
 
-import "./plaster-font/Plaster-Regular.ttf";
-
 export component MainWindow inherits Window {
     in property <[Piece]> pieces: [
         { pos-x: 0, pos-y: 0 },
@@ -356,6 +354,7 @@ export component MainWindow inherits Window {
 
             shadow := Rectangle {
                 circle := Rectangle {
+                    width: 0px;
                     height: self.width;
                     border-radius: self.width/2;
                     background: #0002;

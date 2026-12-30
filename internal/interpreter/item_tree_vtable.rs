@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! `ItemTreeVTable` implementation for [`Instance`].
 //!
@@ -61,6 +61,9 @@ impl i_slint_core::item_tree::ItemTree for Instance {
         visitor: VRefMut<'_, ItemVisitorVTable>,
     ) -> VisitChildrenResult {
         let this = self.get_ref();
+        if i_slint_core::item_tree::is_leaf_item(&this.tree_nodes, index) {
+            return VisitChildrenResult::CONTINUE;
+        }
         let weak = this.self_weak.get().unwrap().clone();
         if index >= 0 && this.z_sort_table.get(index as usize).is_some_and(|e| e.is_some()) {
             i_slint_core::item_tree::visit_item_tree_z_sorted(

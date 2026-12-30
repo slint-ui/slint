@@ -1,12 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore dalvik jboolean jfloat jint jlong
-#![allow(
-    deprecated,
-    reason = "jni's bind_java_type! calls AtomicBool::fetch_update: https://github.com/jni-rs/jni-rs/issues/846"
-)]
-
 use super::*;
 use i_slint_common::unicode_utils::{
     byte_offset_to_utf16_offset, utf16_offset_to_byte_offset_clamped,
@@ -14,7 +9,7 @@ use i_slint_common::unicode_utils::{
 use i_slint_core::MotionPreference;
 use i_slint_core::SharedString;
 use i_slint_core::animations::Instant;
-use i_slint_core::api::{PhysicalPosition, PhysicalSize};
+use i_slint_core::api::PhysicalSize;
 use i_slint_core::graphics::{Color, euclid};
 use i_slint_core::input::{InternalKeyEvent, KeyEvent, KeyEventType};
 use i_slint_core::item_rendering::HasFont;
@@ -59,6 +54,14 @@ bind_java_type! {
         },
         fn font_scale {
             name = "font_scale",
+            sig = () -> jfloat,
+        },
+        fn horizontal_scroll_factor {
+            name = "horizontal_scroll_factor",
+            sig = () -> jfloat,
+        },
+        fn vertical_scroll_factor {
+            name = "vertical_scroll_factor",
             sig = () -> jfloat,
         },
         fn get_clipboard {
@@ -176,6 +179,10 @@ bind_java_type! {
             sig = (font_scale: jfloat) -> (),
             fn = callback_set_font_scale,
         },
+        pub static fn input_method_key_event {
+            sig = (key_code: jint, unicode_char: jint, action: jint, repeat_count: jint) -> (),
+            fn = callback_input_method_key_event,
+        },
         pub static fn update_text {
             sig = (
                     text: JString,
@@ -251,6 +258,11 @@ bind_java_type! {
         static TYPE_TEXT_VARIATION_PASSWORD {
             sig = jint,
             get = TYPE_TEXT_VARIATION_PASSWORD,
+        },
+        #[allow(non_snake_case)]
+        static TYPE_TEXT_VARIATION_EMAIL_ADDRESS {
+            sig = jint,
+            get = TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
         },
         #[allow(non_snake_case)]
         static TYPE_NUMBER_FLAG_DECIMAL {
@@ -490,6 +502,7 @@ impl JavaHelper {
         scale_factor: f32,
         show_cursor_handles: bool,
         new_client: bool,
+        end_composition: bool,
     ) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| {
             let mut text = data.text.to_string();
@@ -509,7 +522,7 @@ impl JavaHelper {
             let to_utf16 = |x| byte_offset_to_utf16_offset(&text, x as usize) as i32;
             let mut last_known = self.3.borrow_mut();
             // Slint doesn't track the composition, which input methods keep in the text, so their
-            // composing region is kept until the text changes.
+            // composing region is kept until the text changes or the composition ends.
             let composing = if !data.preedit_text.is_empty() {
                 (
                     to_utf16(data.preedit_offset),
@@ -518,7 +531,7 @@ impl JavaHelper {
             } else {
                 last_known
                     .as_ref()
-                    .filter(|known| !new_client && known.text == text)
+                    .filter(|known| !end_composition && known.text == text)
                     .map_or((-1, -1), |known| known.composing)
             };
             let state = ImeEditState::new(
@@ -578,6 +591,10 @@ impl JavaHelper {
                     AndroidInputType::TYPE_TEXT_VARIATION_PASSWORD(env)?
                         | AndroidInputType::TYPE_TEXT_FLAG_NO_SUGGESTIONS(env)?
                         | AndroidInputType::TYPE_CLASS_TEXT(env)?
+                }
+                InputType::Email => {
+                    AndroidInputType::TYPE_CLASS_TEXT(env)?
+                        | AndroidInputType::TYPE_TEXT_VARIATION_EMAIL_ADDRESS(env)?
                 }
                 InputType::Number => AndroidInputType::TYPE_CLASS_NUMBER(env)?,
                 InputType::Decimal => {
@@ -645,6 +662,14 @@ impl JavaHelper {
 
     pub fn font_scale(&self) -> Result<f32, jni::errors::Error> {
         self.with_jni_env(|env, helper| helper.font_scale(env))
+    }
+
+    /// Returns the horizontal and vertical distance that one notch of a mouse wheel scrolls,
+    /// in physical pixels.
+    pub fn scroll_factors(&self) -> Result<(f32, f32), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            Ok((helper.horizontal_scroll_factor(env)?, helper.vertical_scroll_factor(env)?))
+        })
     }
 
     /// Sets the motion preference of `ctx` to reduced when Android doesn't run animators,
@@ -749,6 +774,28 @@ impl JavaHelper {
     pub fn finish_activity(&self) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| helper.finish_activity(env))
     }
+}
+
+fn callback_input_method_key_event<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    key_code: jint,
+    unicode_char: jint,
+    action: jint,
+    repeat_count: jint,
+) -> Result<(), jni::errors::Error> {
+    i_slint_core::api::invoke_from_event_loop(move || {
+        if let Some(adaptor) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
+            adaptor.dispatch_input_method_key(
+                key_code as u32,
+                unicode_char as u32,
+                action as u32,
+                repeat_count > 0,
+            );
+        }
+    })
+    .unwrap();
+    Ok(())
 }
 
 fn callback_update_text<'local>(
@@ -996,11 +1043,12 @@ fn callback_popup_menu_action<'local>(
                 if let Some(text_input) = focus_item.downcast::<i_slint_core::items::TextInput>() {
                     let text_input = text_input.as_pin_ref();
                     let adaptor = adaptor.clone() as Rc<dyn WindowAdapter>;
-                    match id {
-                        0 => text_input.cut(&adaptor, &focus_item),
-                        1 => text_input.copy(&adaptor),
-                        2 => text_input.paste(&adaptor, &focus_item),
-                        3 => text_input.select_all(&adaptor, &focus_item),
+                    let access = text_input.user_edit_access();
+                    match (id, access) {
+                        (0, Some(access)) => text_input.cut(access, &adaptor, &focus_item),
+                        (1, _) => text_input.copy(&adaptor),
+                        (2, Some(access)) => text_input.paste(access, &adaptor, &focus_item),
+                        (3, _) => text_input.select_all(&adaptor, &focus_item),
                         _ => (),
                     }
                 }
@@ -1071,7 +1119,6 @@ fn callback_set_insets<'local>(
     i_slint_core::api::invoke_from_event_loop(move || {
         if let Some(w) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             w.update_window_insets(
-                PhysicalPosition::new(window_left as _, window_top as _),
                 PhysicalSize::new(
                     (window_right - window_left) as _,
                     (window_bottom - window_top) as _,

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore exitcode Iprelude lldb lslint NDEBUG Ycprelude Yuprelude
 use i_slint_compiler::{diagnostics::BuildDiagnostics, *};
@@ -43,7 +43,7 @@ pub fn test(testcase: &test_driver_lib::TestCase) -> Result<(), Box<dyn Error>> 
         compiler_config.default_translation_context =
             i_slint_compiler::DefaultTranslationContext::None;
     }
-    let (root_component, diag, loader) = spin_on::spin_on(compile_source(
+    let (root_component, diag, loader) = i_slint_compiler::poll_ready(compile_source(
         &i_slint_compiler::source_path::SourcePath::new(&testcase.absolute_path),
         source.clone(),
         BuildDiagnostics::default(),
@@ -92,6 +92,9 @@ namespace slint_testing = slint::private_api::testing;
     generated_cpp
         .write_all(b"    slint::cbindgen_private::slint_testing_configure_test_fonts();\n")?;
     for x in test_driver_lib::extract_test_functions(&source).filter(|x| x.language_id == "cpp") {
+        if let Some(name) = x.name {
+            writeln!(generated_cpp, "  std::cerr << \"test block: {name}\\n\";")?;
+        }
         write!(generated_cpp, "  {{\n    {}\n  }}\n", x.source.replace("\n", "\n    "))?;
     }
     generated_cpp.write_all(b"}\n")?;

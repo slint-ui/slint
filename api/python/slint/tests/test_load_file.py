@@ -1,5 +1,5 @@
 # Copyright © SixtyFPS GmbH <info@slint.dev>
-# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+# SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 # cSpell:ignore wohoo
 
@@ -102,12 +102,11 @@ def test_load_file_wrapper() -> None:
 
 
 def test_system_tray_has_no_window_attribute() -> None:
-    # No Python component currently exposes a `window` attribute, so this
-    # check is also true for a windowed component. The point of the test is
-    # forward-looking: if `window` ever gets added to `slint.Component` (where
-    # it would naturally live), this assertion catches that change leaking
-    # onto a SystemTrayIcon, which is not a window.
     module = load_file(base_dir() / "test-system-tray.slint")
+
+    win = module.Win()
+    assert hasattr(win, "window")
+    del win
 
     tray = module.Tray()
     assert not hasattr(tray, "window")

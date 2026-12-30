@@ -77,13 +77,13 @@
       "glyph_transform": null,
       "glyphs": [
         {
-          "id": 208,
+          "id": 209,
           "x": 0.0,
           "y": 29.932
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },
@@ -137,13 +137,13 @@
       "glyph_transform": null,
       "glyphs": [
         {
-          "id": 208,
+          "id": 209,
           "x": 0.0,
           "y": 29.932
         }
       ],
-      "hint": false,
       "normalized_coords": [],
+      "pixel_snap": "Baseline",
       "style": {
         "Fill": "NonZero"
       },

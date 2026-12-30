@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! Debug information attached to LLR structures.
 //! The interpreter uses it for highlighting, live preview and element picking.
@@ -21,9 +21,6 @@ pub struct ItemDebugInfo {
     pub source_location: SourceLocation,
     /// Qualified id of the element, e.g. `MyComponent::my-button`.
     pub qualified_id: Option<SmolStr>,
-    /// Stable hash identifying the source element across builds.
-    /// See [`crate::object_tree::ElementDebugInfo::element_hash`].
-    pub element_hash: u64,
 }
 
 /// Debug info for a [`SubComponent`](super::SubComponent).
