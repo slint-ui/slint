@@ -3050,24 +3050,21 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         let normalize = |x: Fixed<i32, 8>| {
                             if x < Fixed::from_integer(0) { x + Fixed::from_integer(1) } else { x }
                         };
-                        let map_len = glyph.alpha_map.as_slice().len() - 1;
-                        let (map_width, map_height) =
-                            crate::scene::alpha_map_dimensions(map_len, pixel_stride);
                         let fract_x = TextureStep::from_fixed(normalize(
-                            (-glyph.x) - Fixed::from_integer(gl_x.get() as _),
+                            (-glyph.x) - Fixed::from_integer(gl_x.get()),
                         ));
-                        let off_x = texture_offset(fract_x, delta, off_x as i32, map_width);
+                        let off_x = delta * off_x as i32 + fract_x;
                         let fract_y = TextureStep::from_fixed(normalize(
-                            glyph.y - Fixed::from_integer(gl_y.get() as _),
+                            glyph.y - Fixed::from_integer(gl_y.get()),
                         ));
-                        let off_y = texture_offset(fract_y, delta, off_y as i32, map_height);
+                        let off_y = delta * off_y as i32 + fract_y;
                         let extra = TextureExtra {
                             colorize: color,
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
-                            dx: delta.max(Fixed(1)),
-                            dy: delta.max(Fixed(1)),
+                            dx: delta,
+                            dy: delta,
                             off_x,
                             off_y,
                         };

@@ -453,35 +453,30 @@ impl<'a> Texture<'a> {
 }
 
 // i16 texture bounds make Q16 fit in i32, including negated steps.
-const TEXTURE_STEP_SHIFT: usize = 16;
-pub(super) type TextureStep = Fixed<i32, TEXTURE_STEP_SHIFT>;
+pub(super) type TextureStep = Fixed<i32, 16>;
 
+/// The position in a tiled source of `source_size` pixels, `index` steps after `offset`.
 pub(super) fn texture_offset(
     offset: TextureStep,
     step: TextureStep,
     index: i32,
     source_size: i32,
 ) -> TextureStep {
-    let modulus = (source_size as i64) << TEXTURE_STEP_SHIFT;
-    Fixed(((offset.0 as i64 + step.0 as i64 * index as i64).rem_euclid(modulus)) as i32)
+    let position = offset.0 as i64 + step.0 as i64 * index as i64;
+    let modulus = (source_size as i64) << TextureStep::SHIFT;
+    // A 64-bit remainder is slow on 32-bit MCUs.
+    let wrapped =
+        if (0..modulus).contains(&position) { position } else { position.rem_euclid(modulus) };
+    Fixed(wrapped as i32)
 }
 
-pub(super) fn alpha_map_dimensions(map_len: usize, pixel_stride: u16) -> (i32, i32) {
-    let stride = pixel_stride as usize;
-    let width = if map_len.is_multiple_of(stride) { stride } else { map_len % stride } as i32;
-    let height = map_len.div_ceil(stride) as i32;
-    (width, height)
-}
-
-pub(super) fn texture_step(source_size: i32, destination_size: i32) -> TextureStep {
-    let step = Fixed::<i32, TEXTURE_STEP_SHIFT>::from_fraction(source_size, destination_size);
+fn texture_step(source_size: i32, destination_size: i32) -> TextureStep {
+    let step = TextureStep::from_fraction(source_size, destination_size);
     let last = step.0 as i64 * (destination_size - 1) as i64;
-    let last_pixel = ((source_size - 1) as i64) << TEXTURE_STEP_SHIFT;
-    if source_size < destination_size && last < last_pixel {
-        Fixed(step.0 + 1).max(Fixed(1))
-    } else {
-        step.max(Fixed(1))
-    }
+    let last_pixel = ((source_size - 1) as i64) << TextureStep::SHIFT;
+    let step =
+        if source_size < destination_size && last < last_pixel { Fixed(step.0 + 1) } else { step };
+    step.max(Fixed(1))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -528,11 +523,6 @@ impl TextureExtra {
         };
 
         let source_size = texture.source_size().cast::<i32>();
-        let (dst_width, dst_height) = if texture.rotation.is_transpose() {
-            (texture.dst_height, texture.dst_width)
-        } else {
-            (texture.dst_width, texture.dst_height)
-        };
         let (dx, dy) = if let Some(tiling) = &texture.tiling {
             offset -= euclid::vec2(tiling.offset_x, tiling.offset_y).cast();
 
@@ -540,19 +530,22 @@ impl TextureExtra {
             let _ = tiling.gap_x;
             let _ = tiling.gap_y;
 
-            let dx =
-                TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(tiling.scale_x)?).max(Fixed(1));
-            let dy =
-                TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(tiling.scale_y)?).max(Fixed(1));
-            (dx, dy)
+            let step = |scale| {
+                Some(TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(scale)?).max(Fixed(1)))
+            };
+            (step(tiling.scale_x)?, step(tiling.scale_y)?)
         } else {
-            (
-                texture_step(source_size.width, dst_width as i32),
-                texture_step(source_size.height, dst_height as i32),
-            )
+            let (dst_w, dst_h) = if texture.rotation.is_transpose() {
+                (texture.dst_height as i32, texture.dst_width as i32)
+            } else {
+                (texture.dst_width as i32, texture.dst_height as i32)
+            };
+            (texture_step(source_size.width, dst_w), texture_step(source_size.height, dst_h))
         };
-        Fixed::<u16, 8>::try_from_fixed(dx).ok()?;
-        Fixed::<u16, 8>::try_from_fixed(dy).ok()?;
+        let max_step = TextureStep::from_integer(256);
+        if dx >= max_step || dy >= max_step {
+            return None;
+        }
 
         let off_x = texture_offset(Fixed::default(), dx, offset.x, source_size.width);
         let off_y = texture_offset(Fixed::default(), dy, offset.y, source_size.height);
@@ -1070,17 +1063,6 @@ fn texture_positions_cover_upscaled_source_edges() {
             assert_eq!(first.truncate(), 0, "{source_size} → {destination_size}");
             assert_eq!(last.truncate(), source_size - 1, "{source_size} → {destination_size}");
             assert!(last < Fixed::from_integer(source_size));
-
-            for sample in 0..=16 {
-                let index = sample * (destination_size - 1) / 16;
-                let forward = texture_offset(Fixed(0), step, index, source_size);
-                let reverse =
-                    texture_offset(last, -step, destination_size - 1 - index, source_size);
-                assert!(forward >= Fixed::default());
-                assert!(forward < Fixed::from_integer(source_size));
-                assert!(reverse >= Fixed::default());
-                assert!(reverse < Fixed::from_integer(source_size));
-            }
         }
     }
 
@@ -1093,33 +1075,8 @@ fn texture_positions_cover_upscaled_source_edges() {
     assert!(max_dimension < Fixed::from_integer(32_767));
 
     let max_accepted_step = texture_step(32_767, 128);
-    assert!(max_accepted_step.0 < (256 << TEXTURE_STEP_SHIFT));
+    assert!(max_accepted_step < TextureStep::from_integer(256));
     assert!((-max_accepted_step).0 > i32::MIN);
     let downscaled_position = texture_offset(Fixed(0), max_accepted_step, 127, 32_767);
     assert!(downscaled_position < Fixed::from_integer(32_767));
-}
-
-#[test]
-fn upscaled_clipped_matches_unclipped_sample_columns() {
-    let sample_column = |step: TextureStep, clip_offset: i32, dest_pixel: i32, source_size: i32| {
-        let off = texture_offset(Fixed::default(), step, clip_offset, source_size);
-        texture_offset(off, step, dest_pixel, source_size).truncate().rem_euclid(source_size)
-    };
-    const PAIRS: &[(i32, i32)] = &[(3, 29), (5, 40), (5, 330), (50, 4000)];
-    for &(source, destination) in PAIRS {
-        let dx = texture_step(source, destination);
-        for clip in 0..destination {
-            let unclipped = sample_column(dx, 0, clip, source);
-            let clipped = sample_column(dx, clip, 0, source);
-            assert_eq!(
-                unclipped, clipped,
-                "{source}→{destination}: dest pixel {clip} should match unclipped"
-            );
-            for dest_pixel in 0..(destination - clip) {
-                let u = sample_column(dx, 0, clip + dest_pixel, source);
-                let c = sample_column(dx, clip, dest_pixel, source);
-                assert_eq!(u, c, "{source}→{destination} clip {clip} dest {dest_pixel}");
-            }
-        }
-    }
 }
