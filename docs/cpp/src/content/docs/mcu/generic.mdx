@@ -9,24 +9,9 @@ We aim to support many different MCUs and their respective software development 
 For those environments where we can't provide an out-of-the-box integration, we provide the
 following generic instructions on what's needed to compile and use Slint.
 
-## Cortex-M4F and Cortex-M7F: No Rust Needed
-
-Each Slint release has a prebuilt library for these chips:
-
-1. Download `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz` from the [latest release](https://github.com/slint-ui/slint/releases/latest) and extract it.
-2. Set `CMAKE_PREFIX_PATH` to the extracted directory.
-3. Set `DEFAULT_SLINT_EMBED_RESOURCES` to `embed-for-software-renderer`, to embed images and fonts in the binary.
-
-For an STM32 board, see the [step-by-step instructions](../stm32/generic/).
-For other chips, compile Slint yourself as described below.
-
 ## Prerequisites
 
-* Install Rust by following the [Rust Getting Started Guide](https://www.rust-lang.org/learn/get-started). If you already
-  have Rust installed, make sure that it's at least version 1.96 or newer. You can check which version you have installed
-  by running `rustc --version`. Once this is done, you should have the `rustc` compiler and the `cargo` build system installed in your path.
-
-* A C++ cross-compiler compiler that supports C++20.
+* A C++ cross-compiler that supports C++20.
 
 * **[cmake](https://cmake.org/download/)** (3.21 or newer)
 
@@ -36,7 +21,27 @@ For other chips, compile Slint yourself as described below.
 
   * A build environment for [cross-compilation with CMake](https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html#cross-compiling), such as a toolchain file.
 
-## Compiling Slint
+## Install Slint
+
+For Cortex-M4F and Cortex-M7F, download the [prebuilt library](#prebuilt-library).
+For other chips, [build Slint from source](#build-from-source).
+
+### Prebuilt Library
+
+The prebuilt library works without a Rust development environment.
+
+1. Open the [latest release](https://github.com/slint-ui/slint/releases/latest), then download and extract `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz`.
+   Replace `VERSION` with the version you see.
+2. Set `CMAKE_PREFIX_PATH` to the extracted directory, so that `find_package(Slint)` finds it.
+3. Pass `-DDEFAULT_SLINT_EMBED_RESOURCES=embed-for-software-renderer` to CMake, to embed images and fonts in the binary.
+
+For an STM32 board, see the [step-by-step instructions](../stm32/generic/).
+
+### Build From Source
+
+Install Rust by following the [Rust Getting Started Guide](https://www.rust-lang.org/learn/get-started). If you already
+have Rust installed, make sure that it's at least version 1.96 or newer. You can check which version you have installed
+by running `rustc --version`. Once this is done, you should have the `rustc` compiler and the `cargo` build system installed in your path.
 
 To target an MCU environment, all of the following additional CMake configuration options must be set when compiling Slint:
 
