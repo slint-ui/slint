@@ -160,6 +160,11 @@ export global InspectorContext {
             && Properties.has-property("title");
     }
 
+    public pure function has-no-frame-selection() -> bool {
+        return Api.selection.highlight-index >= 0
+            && Properties.has-property("no-frame");
+    }
+
     public pure function is-multiline-text-selection() -> bool {
         return InspectorContext.element-information.builtin-type-name == "Text"
             || InspectorContext.element-information.type-name == "TextEdit"

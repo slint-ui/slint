@@ -17,7 +17,7 @@ use i_slint_core::lengths::{LogicalBorderRadius, LogicalRect};
 use i_slint_core::platform::WindowEvent;
 #[cfg(feature = "system-testing")]
 use i_slint_core::window::WindowAdapter;
-use i_slint_core::window::{PopupWindowLocation, WindowInner};
+use i_slint_core::window::WindowInner;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -183,7 +183,7 @@ impl ElementQueryInstruction {
         query_stack: &[Self],
         element: ElementHandle,
         control_flow_after_first_match: ControlFlow<()>,
-        active_popups: &[(ItemRc, ItemTreeRc)],
+        sub_windows: &[(ItemRc, ItemTreeRc)],
     ) -> (ControlFlow<()>, Vec<ElementHandle>) {
         let Some((query, tail)) = query_stack.split_first() else {
             return (control_flow_after_first_match, vec![element]);
@@ -198,12 +198,12 @@ impl ElementQueryInstruction {
                             tail,
                             child,
                             control_flow_after_first_match,
-                            active_popups,
+                            sub_windows,
                         );
                         results.extend(sub_results);
                         next_control_flow
                     },
-                    active_popups,
+                    sub_windows,
                 ) {
                     Some(_) => (ControlFlow::Break(()), results),
                     None => (ControlFlow::Continue(()), results),
@@ -216,7 +216,7 @@ impl ElementQueryInstruction {
                         tail,
                         element,
                         control_flow_after_first_match,
-                        active_popups,
+                        sub_windows,
                     );
                     results.extend(sub_results);
                     next_control_flow
@@ -315,7 +315,7 @@ impl ElementQuery {
             &self.query_stack,
             self.root.clone(),
             ControlFlow::Break(()),
-            &self.root.active_popups(),
+            &self.root.sub_windows(),
         )
         .1
         .into_iter()
@@ -328,7 +328,7 @@ impl ElementQuery {
             &self.query_stack,
             self.root.clone(),
             ControlFlow::Continue(()),
-            &self.root.active_popups(),
+            &self.root.sub_windows(),
         )
         .1
     }
@@ -377,7 +377,7 @@ impl ElementHandle {
         &self,
         mut visitor: impl FnMut(ElementHandle) -> ControlFlow<R>,
     ) -> Option<R> {
-        self.visit_descendants_impl(&mut |e| visitor(e), &self.active_popups())
+        self.visit_descendants_impl(&mut |e| visitor(e), &self.sub_windows())
     }
 
     /// Visit all descendants of this element and call the visitor to each of them, until the visitor returns [`ControlFlow::Break`].
@@ -385,19 +385,19 @@ impl ElementHandle {
     fn visit_descendants_impl<R>(
         &self,
         visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>,
-        active_popups: &[(ItemRc, ItemTreeRc)],
+        sub_windows: &[(ItemRc, ItemTreeRc)],
     ) -> Option<R> {
         let self_item = self.item.upgrade()?;
 
         let visit_attached_popups =
             |item_rc: &ItemRc, visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>| {
-                for (popup_elem, popup_item_tree) in active_popups {
+                for (popup_elem, popup_item_tree) in sub_windows {
                     if popup_elem == item_rc
                         && let Some(result) = (ElementHandle {
                             item: ItemRc::new_root(popup_item_tree.clone()).downgrade(),
                             element_index: 0,
                         })
-                        .visit_descendants_impl(visitor, active_popups)
+                        .visit_descendants_impl(visitor, sub_windows)
                     {
                         return Some(result);
                     }
@@ -439,7 +439,7 @@ impl ElementHandle {
             return None;
         }
         let item = self.item.upgrade()?;
-        match Self::visit_child_items(&item, &self.active_popups(), &mut visitor) {
+        match Self::visit_child_items(&item, &self.sub_windows(), &mut visitor) {
             ControlFlow::Break(result) => Some(result),
             ControlFlow::Continue(()) => None,
         }
@@ -450,17 +450,17 @@ impl ElementHandle {
     #[cfg(feature = "system-testing")]
     fn visit_child_items<R>(
         item: &ItemRc,
-        active_popups: &[(ItemRc, ItemTreeRc)],
+        sub_windows: &[(ItemRc, ItemTreeRc)],
         visitor: &mut dyn FnMut(ElementHandle) -> ControlFlow<R>,
     ) -> ControlFlow<R> {
         let mut visit_item = |item: &ItemRc| {
             if !item.has_element_info() {
-                Self::visit_child_items(item, active_popups, visitor)
+                Self::visit_child_items(item, sub_windows, visitor)
             } else {
                 visitor(ElementHandle { item: item.downgrade(), element_index: 0 })
             }
         };
-        for (popup_parent, popup) in active_popups {
+        for (popup_parent, popup) in sub_windows {
             if popup_parent == item {
                 visit_item(&ItemRc::new_root(popup.clone()))?;
             }
@@ -477,9 +477,9 @@ impl ElementHandle {
     /// or None for a window's root element, or once the element is gone.
     #[cfg(feature = "system-testing")]
     pub(crate) fn parent_element(&self) -> Option<ElementHandle> {
-        let active_popups = self.active_popups();
+        let sub_windows = self.sub_windows();
         let parent_item = |item: &ItemRc| {
-            active_popups
+            sub_windows
                 .iter()
                 .find(|(_, popup)| item.is_root_item_of(popup))
                 .map(|(popup_parent, _)| popup_parent.clone())
@@ -503,7 +503,7 @@ impl ElementHandle {
         let window = WindowInner::from_pub(window_adapter.window());
         let position = i_slint_core::lengths::logical_point_from_api(position);
         let supports_transformations = window_adapter.renderer().supports_transformations();
-        let popups: Vec<_> = listed_popups(window)
+        let popups: Vec<_> = listed_sub_windows(window)
             .into_iter()
             .filter_map(|(_, popup, location)| Some((popup, location?)))
             .collect();
@@ -609,7 +609,7 @@ impl ElementHandle {
     pub(crate) fn track_existence(&self) {
         let Some(mut holder) = self.item.upgrade().and_then(|item| {
             if let Some(window_adapter) = item.window_adapter() {
-                WindowInner::from_pub(window_adapter.window()).popups_generation();
+                WindowInner::from_pub(window_adapter.window()).sub_windows_generation();
             }
             ItemRc::new_root(item.item_tree().clone())
                 .parent_item(ParentItemTraversalMode::FindAllParents)
@@ -1393,12 +1393,12 @@ impl ElementHandle {
         window.dispatch_event(WindowEvent::PointerScrolled { position: center, delta_x, delta_y });
     }
 
-    fn active_popups(&self) -> Vec<(ItemRc, ItemTreeRc)> {
+    fn sub_windows(&self) -> Vec<(ItemRc, ItemTreeRc)> {
         self.item
             .upgrade()
             .and_then(|item| item.window_adapter())
             .map(|window_adapter| {
-                listed_popups(WindowInner::from_pub(window_adapter.window()))
+                listed_sub_windows(WindowInner::from_pub(window_adapter.window()))
                     .into_iter()
                     .map(|(popup_parent, popup, _)| (popup_parent, popup))
                     .collect()
@@ -1407,19 +1407,15 @@ impl ElementHandle {
     }
 }
 
-/// Returns the popups of `window` that the element tree lists, with the item that shows each one.
-/// The location is `None` for a popup in its own native window.
-fn listed_popups(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<LogicalPoint>)> {
-    window.popups_generation();
+/// Returns the sub-windows of `window` that the element tree lists, with the item that shows each one.
+/// The location is `None` for a sub-window in its own native window.
+fn listed_sub_windows(window: &WindowInner) -> Vec<(ItemRc, ItemTreeRc, Option<LogicalPoint>)> {
+    window.sub_windows_generation();
     window
-        .active_popups()
+        .sub_windows()
         .iter()
         .filter_map(|popup| {
-            let location = match popup.location {
-                PopupWindowLocation::ChildWindow(location) => Some(location),
-                PopupWindowLocation::TopLevel(_) => None,
-            };
-            Some((popup.parent_item.upgrade()?, popup.component.clone(), location))
+            Some((popup.parent_item.upgrade()?, popup.component.clone(), popup.embedded_position()))
         })
         .collect()
 }

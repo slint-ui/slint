@@ -26,6 +26,13 @@ impl ElementSelection {
         self.location == other.location && self.instance_index == other.instance_index
     }
 
+    pub fn geometry(
+        &self,
+        instance: &ComponentInstance,
+    ) -> Option<slint_interpreter::highlight::HighlightedRect> {
+        instance.component_positions(&self.location).get(self.instance_index).copied()
+    }
+
     pub fn as_element_node(&self) -> Option<i_slint_editor_preview::ElementRcNode> {
         super::document_cache()?.element_node_at(&self.location)
     }
@@ -95,11 +102,7 @@ pub fn restore_selection(
     let Some(component_instance) = super::component_instance() else {
         return;
     };
-    if component_instance
-        .component_positions(&selection.location)
-        .get(selection.instance_index)
-        .is_none()
-    {
+    if selection.geometry(&component_instance).is_none() {
         selection.instance_index = 0;
     }
     super::set_selected_element(Some(selection), editor_notification);

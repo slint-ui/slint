@@ -217,8 +217,8 @@ fn decode_rgba_premultiplied(
             [r, g, b, a] => [r, g, b, a],
             _ => unreachable!(),
         };
-        let pixel = super::Image::rgba_to_premultiplied_rgba(super::Rgba8Pixel { r, g, b, a });
-        bytes[i * 4..(i + 1) * 4].copy_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+        bytes[i * 4..(i + 1) * 4]
+            .copy_from_slice(&i_slint_common::pre_rendered::premultiply([r, g, b, a]));
     }
     Ok(buffer)
 }
@@ -310,7 +310,10 @@ fn load(source: ImageCacheKey, data: EncodedData, extension: &[u8]) -> Option<En
     if is_svg(&data, extension) {
         return cfg_select! {
             feature = "svg" => load_svg(source, &data),
-            _ => None,
+            _ => {{
+                crate::debug_log!("Error loading SVG: Slint's SVG support isn't enabled in this build");
+                None
+            }}
         };
     }
     let format = image_format(extension).or_else(|| image::guess_format(&data).ok());

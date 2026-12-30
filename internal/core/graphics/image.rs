@@ -370,6 +370,7 @@ impl PartialEq for SharedImageBuffer {
 }
 
 pub use i_slint_common::pre_rendered::{StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{premultiply, unpremultiply};
 
 /// cbindgen:ignore
 pub type StaticTextures<S = StaticStorage> = i_slint_common::pre_rendered::StaticTextures<S>;
@@ -404,6 +405,9 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                     let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
                     Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
                 }),
+                TexturePixelFormat::Bgra => {
+                    fill(slice, source, |&[b, g, r, a]: &[u8; 4]| premultiply([r, g, b, a]).into())
+                }
                 TexturePixelFormat::AlphaMap => {
                     let [a, r, g, b] = t.color.to_be_bytes().map(u32::from);
                     fill(slice, source, |p: &[u8; 1]| {
@@ -721,7 +725,7 @@ fn rgba_image_to_premultiplied(image: image::RgbaImage) -> SharedPixelBuffer<Rgb
         data: image
             .as_pixels()
             .iter()
-            .map(|pixel| Image::rgba_to_premultiplied_rgba(*pixel))
+            .map(|&pixel: &Rgba8Pixel| premultiply(pixel.into()).into())
             .collect(),
     }
 }
@@ -762,8 +766,7 @@ impl core::fmt::Display for LoadImageError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for LoadImageError {}
+impl core::error::Error for LoadImageError {}
 
 /// An image type that can be displayed by the Image element. You can construct
 /// Image objects from a path to an image file on disk, using [`Self::load_from_path`].
@@ -883,7 +886,16 @@ impl Image {
     /// the alpha channel is also assumed to be multiplied to the red, green and blue channels.
     ///
     /// Only construct an Image with this function if you know that your pixels are encoded this way.
+    ///
+    /// # Panics
+    ///
+    /// Panics in builds with debug assertions if a color channel of a pixel is larger than its alpha.
+    #[track_caller]
     pub fn from_rgba8_premultiplied(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
+        debug_assert!(
+            buffer.as_slice().iter().all(|p| p.r <= p.a && p.g <= p.a && p.b <= p.a),
+            "Image::from_rgba8_premultiplied: a color channel is larger than alpha; use Image::from_rgba8 for pixels that aren't premultiplied"
+        );
         Image(ImageInner::EmbeddedImage(SharedImageBuffer::RGBA8Premultiplied(buffer)))
     }
 
@@ -945,7 +957,7 @@ impl Image {
             SharedImageBuffer::RGBA8Premultiplied(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::premultiplied_rgba_to_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| unpremultiply(p.into()).into()).collect(),
             },
             #[cfg(feature = "image-pixel-format-rgb565")]
             SharedImageBuffer::RGB565(buffer) => map_pixels(buffer),
@@ -968,7 +980,7 @@ impl Image {
             SharedImageBuffer::RGBA8(buffer) => SharedPixelBuffer::<Rgba8Pixel> {
                 width: buffer.width,
                 height: buffer.height,
-                data: buffer.data.into_iter().map(Image::rgba_to_premultiplied_rgba).collect(),
+                data: buffer.data.into_iter().map(|p| premultiply(p.into()).into()).collect(),
             },
             SharedImageBuffer::RGBA8Premultiplied(buffer) => buffer,
             #[cfg(feature = "image-pixel-format-rgb565")]
@@ -976,37 +988,6 @@ impl Image {
             #[cfg(feature = "image-pixel-format-gray8")]
             SharedImageBuffer::Gray8(buffer) => map_pixels(buffer),
         })
-    }
-
-    /// Returns the pixel converted from premultiplied RGBA to RGBA.
-    fn premultiplied_rgba_to_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 0 {
-            Rgba8Pixel::new(0, 0, 0, 0)
-        } else {
-            let af = pixel.a as u32;
-            let round = (af / 2) as u32;
-            Rgba8Pixel {
-                r: ((pixel.r as u32 * 255 + round) / af).min(255) as u8,
-                g: ((pixel.g as u32 * 255 + round) / af).min(255) as u8,
-                b: ((pixel.b as u32 * 255 + round) / af).min(255) as u8,
-                a: pixel.a,
-            }
-        }
-    }
-
-    /// Returns the pixel converted from RGBA to premultiplied RGBA.
-    fn rgba_to_premultiplied_rgba(pixel: Rgba8Pixel) -> Rgba8Pixel {
-        if pixel.a == 255 {
-            pixel
-        } else {
-            let af = pixel.a as u32;
-            Rgba8Pixel {
-                r: (((pixel.r as u32 * af + 128) * 257) >> 16) as u8,
-                g: (((pixel.g as u32 * af + 128) * 257) >> 16) as u8,
-                b: (((pixel.b as u32 * af + 128) * 257) >> 16) as u8,
-                a: pixel.a,
-            }
-        }
     }
 
     /// Returns the [WGPU](http://wgpu.rs) 30.x texture that this image wraps; returns None if the image does not
@@ -1398,6 +1379,35 @@ fn test_image_size_from_svg() {
     let image = Image::load_from_svg_data(simple_svg.as_bytes()).unwrap();
     assert_eq!(image.size(), [320, 200].into());
     assert_eq!(image.to_rgba8().unwrap().size(), image.size());
+}
+
+#[cfg(all(feature = "svg", feature = "image-decoders"))]
+#[test]
+#[cfg_attr(miri, ignore)]
+fn test_svg_linked_images() {
+    // An SVG only draws the images it embeds as data URIs, never linked files.
+    let svg = |href: &str| {
+        std::format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image href="{href}" width="8" height="8"/></svg>"#
+        )
+    };
+    let is_drawn = |image: Image| {
+        image.to_rgba8().unwrap().as_bytes().iter().skip(3).step_by(4).any(|a| *a != 0)
+    };
+    let from_data = |href: &str| is_drawn(Image::load_from_svg_data(svg(href).as_bytes()).unwrap());
+
+    let logo =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../logo/slint-logo-square-light-128x128.png");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.svg");
+    std::fs::write(&path, svg(logo)).unwrap();
+    assert!(!is_drawn(Image::load_from_path(&path).unwrap()));
+    // This would never return if it was read.
+    #[cfg(unix)]
+    assert!(!from_data("/dev/zero"));
+    assert!(from_data(
+        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8'/%3E%3C/svg%3E" // cspell:disable-line
+    ));
 }
 
 #[cfg(all(feature = "svg", feature = "image-decoders"))]
@@ -2081,6 +2091,16 @@ mod tests {
     }
 
     #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a color channel is larger than alpha")]
+    fn from_rgba8_premultiplied_rejects_straight_alpha() {
+        // Pixels with straight alpha panic at the call, before they reach a renderer.
+        let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(1, 1);
+        buffer.make_mut_slice()[0] = Rgba8Pixel::new(255, 0, 0, 127);
+        Image::from_rgba8_premultiplied(buffer);
+    }
+
+    #[test]
     #[should_panic(expected = "the requested 8x8 pixels")]
     fn clone_from_slice_rejects_a_short_slice() {
         // One byte per pixel read as four: what an 8 bit grayscale buffer handed to
@@ -2113,48 +2133,6 @@ mod tests {
         assert_eq!(magnified_render_size(size(1000, 500), 4.), size(2048, 1024));
         // ...but never shrinks an image that's already larger.
         assert_eq!(magnified_render_size(size(3000, 100), 4.), size(3000, 100));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_zero_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 0);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb_full_alpha() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 255);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 255));
-    }
-
-    #[test]
-    fn test_premultiplied_to_rgb() {
-        let pixel = Rgba8Pixel::new(5, 10, 15, 128);
-        let converted = Image::premultiplied_rgba_to_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 128));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_zero_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 0);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(0, 0, 0, 0));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied_full_alpha() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 255);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(10, 20, 30, 255));
-    }
-
-    #[test]
-    fn test_rgb_to_premultiplied() {
-        let pixel = Rgba8Pixel::new(10, 20, 30, 128);
-        let converted = Image::rgba_to_premultiplied_rgba(pixel);
-        assert_eq!(converted, Rgba8Pixel::new(5, 10, 15, 128));
     }
 
     #[cfg(feature = "image-pixel-format-rgb565")]

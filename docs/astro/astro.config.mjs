@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 // @ts-check
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
-import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import { slintStarlightFaviconHead } from "@slint/common-files/src/utils/starlight-favicon-head";
@@ -71,7 +70,6 @@ export default defineSlintDocsConfig({
         ],
     },
     integrations: [
-        sitemap(),
         starlight({
             title: "Slint Docs",
             logo: {
@@ -577,6 +575,10 @@ export default defineSlintDocsConfig({
                                                 label: "FlexboxLayout",
                                                 slug: "reference/layouts/flexboxlayout",
                                             },
+                                            {
+                                                label: "DialogLayout",
+                                                slug: "reference/layouts/dialoglayout",
+                                            },
                                         ],
                                     },
                                     {
@@ -752,11 +754,7 @@ export default defineSlintDocsConfig({
                                 attrs: { target: "_blank" },
                             },
                             {
-                                label: "TypeScript ↗",
-                                badge: {
-                                    text: "beta",
-                                    variant: "caution",
-                                },
+                                label: "JavaScript / TypeScript ↗",
                                 link: sidebarHref(NODEJS_BASE_URL),
                                 attrs: { target: "_blank" },
                             },

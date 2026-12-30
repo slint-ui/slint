@@ -50,15 +50,32 @@ impl ClipboardProvider for SystemClipboard {
     fn get_contents(
         &mut self,
     ) -> Result<String, Box<dyn std::error::Error + Send + Sync + 'static>> {
-        self.0.get_text().map_err(Into::into)
+        let text = self.0.get_text()?;
+        // Text on the Windows clipboard ends each line with CRLF.
+        // <https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats>
+        #[cfg(target_os = "windows")]
+        let text = to_lf_line_endings(&text);
+        Ok(text)
     }
 
     fn set_contents(
         &mut self,
         contents: String,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
+        #[cfg(target_os = "windows")]
+        let contents = to_crlf_line_endings(&contents);
         self.0.set_text(contents).map_err(Into::into)
     }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn to_lf_line_endings(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn to_crlf_line_endings(text: &str) -> String {
+    to_lf_line_endings(text).replace('\n', "\r\n")
 }
 
 #[cfg(all(
@@ -181,5 +198,18 @@ pub fn create_clipboard(
         _ => {
             (Box::new(SilentClipboardContext), Box::new(SilentClipboardContext))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_line_endings() {
+        // Each line ending stays one line ending, also a lone CR before a CRLF.
+        let text = "a\r\nb\rc\nd\r\r\n";
+        assert_eq!(to_lf_line_endings(text), "a\nb\nc\nd\n\n");
+        assert_eq!(to_crlf_line_endings(text), "a\r\nb\r\nc\r\nd\r\n\r\n");
     }
 }

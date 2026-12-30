@@ -99,6 +99,7 @@ test("lists check_slint, publish_preview with its view, and app-only tools", asy
     for (const name of [
         "read_slint_file",
         "read_binary_file",
+        "read_preview_files",
         "poll_preview_capture",
         "publish_preview_capture",
     ]) {
@@ -148,6 +149,25 @@ test("headless mode lists only check_slint and rejects preview calls", async () 
         ...previewTools.map(({ name }) => ({ code: -32602, message: `Unknown tool: ${name}` })),
         { code: -32602, message: "'prepare_preview' is unavailable in headless mode" },
     ]);
+});
+
+// Claude Code in a terminal can't show MCP Apps, so a published preview would never appear.
+test("offers Claude Code the preview only when it shows MCP Apps", () => {
+    const toolNames = (capabilities) => {
+        const requests = [
+            { method: "initialize", params: { clientInfo: { name: "claude-code" }, capabilities } },
+            { method: "tools/list" },
+        ];
+        const output = execFileSync(process.execPath, [serverPath.pathname], {
+            input: requests.map((request, id) => JSON.stringify({ jsonrpc: "2.0", id, ...request }) + "\n").join(""),
+            encoding: "utf8",
+            timeout: 5000,
+        });
+        const responses = output.trim().split("\n").map((line) => JSON.parse(line));
+        return responses.find(({ id }) => id === 1).result.tools.map((tool) => tool.name);
+    };
+    assert.deepEqual(toolNames({}), ["check_slint"]);
+    assert.ok(toolNames({ extensions: { "io.modelcontextprotocol/ui": {} } }).includes("publish_preview"));
 });
 
 test("all tools declare their annotations", async () => {
@@ -391,6 +411,39 @@ test("reads Slint, image, and font files for the view", async () => {
     }
 });
 
+// Hosts save the published result with the chat, so only a small preview's files go into it.
+// They go into `_meta`, which the model doesn't see, and only in Claude, which is known to accept them.
+test("attaches the files of a small preview to the published result", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slint-preview-"));
+    const connect = (name) => request("initialize", {
+        clientInfo: { name },
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+    });
+    try {
+        await connect("claude-code");
+        const path = join(dir, "main.slint");
+        const image = join(dir, "dot.svg");
+        writeFileSync(path, 'export component Main inherits Window { Image { source: @image-url("dot.svg"); } }');
+        const publish = async (comment) => {
+            writeFileSync(image, `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><!--${comment}--></svg>`);
+            const { structuredContent } = await callTool("check_slint", { path, prepare_preview: true });
+            return callTool("publish_preview", { previewId: structuredContent.previewId });
+        };
+        const small = await publish("small");
+        assert.deepEqual(Object.keys(small._meta["slint/files"]).sort(), [image, path].sort());
+        assert.doesNotMatch(JSON.stringify([small.content, small.structuredContent]), /svg/);
+
+        const large = await publish("x".repeat(1024 * 1024));
+        assert.equal(large._meta, undefined);
+
+        await connect("another-host");
+        assert.equal((await publish("small"))._meta, undefined);
+    } finally {
+        await connect("another-host");
+        rmSync(dir, { recursive: true });
+    }
+});
+
 test("reports a file it can't read as a tool error", async () => {
     for (const name of ["read_slint_file", "read_binary_file"]) {
         const result = await callTool(name, {
@@ -421,7 +474,6 @@ test("the plugin manifests configure the preview server", () => {
     ];
     assert.deepEqual(claude.args, [
         "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
-        "--headless",
     ]);
 
     // Codex expands no variables in plugin MCP args and resolves `cwd` against the plugin root.
@@ -687,25 +739,42 @@ test("asks the user to open the chat when startup is unconfirmed, then accepts a
     assert.equal((await screenshot).structuredContent.status, "ready");
 });
 
+// The agent can't bring a preview on screen, so it must not keep asking for one.
+test("tells the agent not to retry while a preview isn't drawn", async () => {
+    const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
+    await callTool("publish_preview_capture", { previewId, stage: "rendering" });
+    const { content, isError } = await callTool("get_preview_screenshot", {});
+    assert.match(content[0].text, /Don't retry/);
+    assert.ok(!isError);
+});
+
+// Hosts can relay one request at a time, so the view's request for its files arrives before its first report.
+test("counts the request for a preview's files as its start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slint-preview-"));
+    try {
+        const path = join(dir, "main.slint");
+        writeFileSync(path, "export component Main inherits Window { width: 20px; height: 20px; }");
+        const previewId = await startPreview({ path });
+        await callTool("read_preview_files", { path, previewId });
+        const { content, structuredContent } = await callTool("get_preview_screenshot", { previewId });
+        assert.match(content[0].text, /pending \(started\)/);
+        assert.equal(structuredContent.status, "pending");
+    } finally {
+        rmSync(dir, { recursive: true });
+    }
+});
+
 test("reports the current stage and timings while rendering remains pending", async () => {
     const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
     await callTool("publish_preview_capture", { previewId, stage: "started" });
     const screenshot = callTool("get_preview_screenshot", {});
-    const stages = ["started", "reading", "loading", "compiling"];
-    for (const stage of stages.slice(1)) {
-        await callTool("publish_preview_capture", { previewId, stage });
-    }
     const { content, structuredContent } = await screenshot;
-    assert.match(content[0].text, /pending \(compiling\)/);
+    assert.match(content[0].text, /pending \(started\)/);
     assert.equal(structuredContent.status, "pending");
-    assert.equal(structuredContent.stage, "compiling");
-    assert.deepEqual(Object.keys(structuredContent.timings), stages);
-    let previous = 0;
-    for (const elapsed of Object.values(structuredContent.timings)) {
-        assert.ok(elapsed >= previous && elapsed <= structuredContent.elapsedMs);
-        previous = elapsed;
-    }
+    assert.equal(structuredContent.stage, "started");
+    assert.deepEqual(Object.keys(structuredContent.timings), ["started"]);
+    assert.ok(structuredContent.timings.started <= structuredContent.elapsedMs);
     const timeout = await callTool("get_preview_screenshot", {});
     assert.equal(timeout.structuredContent.status, "timeout");
-    assert.equal(timeout.structuredContent.stage, "compiling");
+    assert.equal(timeout.structuredContent.stage, "started");
 });

@@ -217,7 +217,7 @@ cpp! {{
                 let rust_window = unsafe { QtWindow::from_widget(rust_window) };
                 let position = LogicalPoint::new(pos.x as _, pos.y as _);
                 let button = from_qt_button(button);
-                rust_window.mouse_event(BackendMouseEvent::Pressed{ position, button, click_count: 0, touch_finger_id: 0 })
+                rust_window.mouse_event(BackendMouseEvent::Pressed{ position, button, click_count: 0, touch_finger_id: 0, is_activation_click: false })
             });
         }
         void mouseReleaseEvent(QMouseEvent *event) override {
@@ -248,7 +248,7 @@ cpp! {{
                 let rust_window = unsafe { QtWindow::from_widget(rust_window) };
                 let position = LogicalPoint::new(pos.x as _, pos.y as _);
                 let button = from_qt_button(button);
-                rust_window.mouse_event(BackendMouseEvent::Released{ position, button, click_count: 0, touch_finger_id: 0 })
+                rust_window.mouse_event(BackendMouseEvent::Released{ position, button, click_count: 0, touch_finger_id: 0, is_activation_click: false })
             });
         }
         void mouseMoveEvent(QMouseEvent *event) override {
@@ -2864,17 +2864,16 @@ impl WindowAdapter for QtWindow {
 
         let constraints = properties.layout_constraints();
 
-        let min_size: qttypes::QSize = constraints.min.map_or_else(
-            || qttypes::QSize { width: 0, height: 0 }, // (0x0) means unset min size for QWidget
+        let min_size: qttypes::QSize = constraints.min.map_or(
+            qttypes::QSize { width: 0, height: 0 }, // (0x0) means unset min size for QWidget
             into_qsize,
         );
 
         const WIDGET_SIZE_MAX: u32 = 16_777_215;
 
-        let max_size: qttypes::QSize = constraints.max.map_or_else(
-            || qttypes::QSize { width: WIDGET_SIZE_MAX, height: WIDGET_SIZE_MAX },
-            into_qsize,
-        );
+        let max_size: qttypes::QSize = constraints
+            .max
+            .map_or(qttypes::QSize { width: WIDGET_SIZE_MAX, height: WIDGET_SIZE_MAX }, into_qsize);
 
         cpp! {unsafe [widget_ptr as "QWidget*",  min_size as "QSize", max_size as "QSize"] {
             widget_ptr->setMinimumSize(min_size);

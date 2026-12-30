@@ -90,6 +90,8 @@ let httpServer;
 let browser;
 let page;
 let projects;
+let viewCalls = [];
+let refusedTool = null;
 
 function writeFiles(files) {
     for (const [path, contents] of Object.entries(files)) {
@@ -122,7 +124,8 @@ before(async () => {
     });
     await request("initialize", {
         protocolVersion: "2025-11-25",
-        capabilities: {},
+        clientInfo: { name: "claude-code" },
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
     });
 
     httpServer = createServer((req, res) => {
@@ -164,6 +167,8 @@ before(async () => {
     });
     page = await browser.newPage();
     await page.exposeFunction("callServer", async (params) => {
+        viewCalls.push(params.name);
+        if (params.name === refusedTool) return { error: { code: -32000, message: "Refused" } };
         const { result, error } = await request("tools/call", params);
         return error ? { error } : { result };
     });
@@ -183,11 +188,13 @@ after(async () => {
 });
 
 // Renders a preview and returns the get_preview_screenshot result.
-async function preview(args, openingDelayMs = 0) {
+async function preview(args, { openingDelayMs = 0, restored = false } = {}) {
     const checked = await callTool("check_slint", { ...args, prepare_preview: true });
     if (!checked.structuredContent?.ok) return checked;
     const result = await callTool("publish_preview", { previewId: checked.structuredContent.previewId });
     assert.deepEqual(result.structuredContent.preview, args);
+    // Claude restores a saved card without `_meta`.
+    if (restored) delete result._meta;
     if (openingDelayMs) await new Promise((resolve) => setTimeout(resolve, openingDelayMs));
     await page.evaluate(
         ([args, result]) => {
@@ -213,7 +220,7 @@ const COMPONENT = (name) =>
     `export component ${name} inherits Rectangle { width: 20px; height: 20px; background: blue; }`;
 
 test("keeps previews registered while waiting for the card's first poll", async () => {
-    assertRendered(await preview({ source: COMPONENT("Main") }, 6100));
+    assertRendered(await preview({ source: COMPONENT("Main") }, { openingDelayMs: 6100 }));
 });
 
 test("resolves imports through the project's include and library paths, and by absolute path", async () => {
@@ -264,6 +271,39 @@ test("previews a file whose project root has no project file", async () => {
             projectRoot: join(projects, "plain"),
         }),
     );
+});
+
+// The compiler also asks for the import next to main.slint, where it is missing.
+// A host that refuses the combined request still gets the preview, one file at a time.
+test("loads all files of a preview in one request, or one by one if that fails", async () => {
+    const reads = async (dir, options) => {
+        writeFiles({
+            [`${dir}/slint-project.json`]: '{ "edition": "1.20", "include-paths": ["include"] }',
+            [`${dir}/main.slint`]: [
+                'import "NotoSans.ttf";',
+                'import { Card } from "card.slint";',
+                'export component Main inherits Window { width: 40px; height: 40px; Card { width: 100%; height: 100%; } }',
+            ].join("\n"),
+            [`${dir}/include/card.slint`]: 'export component Card { Image { width: 100%; height: 100%; source: @image-url("../green.svg"); } }',
+            [`${dir}/green.svg`]: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#00ff00"/></svg>',
+            [`${dir}/NotoSans.ttf`]: readFileSync(new URL("../../../../tests/screenshots/fonts/NotoSans-Regular.ttf", import.meta.url)),
+        });
+        viewCalls = [];
+        const projectRoot = join(projects, dir);
+        const screenshot = await preview({ path: join(projectRoot, "main.slint"), projectRoot }, options);
+        assertRendered(screenshot);
+        assert.deepEqual(await centerPixel(screenshot), [0, 255, 0, 255]);
+        return viewCalls.filter((name) => name.startsWith("read_")).sort();
+    };
+    assert.deepEqual(await reads("attached"), []);
+    assert.deepEqual(await reads("together", { restored: true }), ["read_preview_files"]);
+
+    refusedTool = "read_preview_files";
+    try {
+        assert.ok((await reads("one-by-one", { restored: true })).includes("read_slint_file"));
+    } finally {
+        refusedTool = null;
+    }
 });
 
 // Returns the [r, g, b, a] of the screenshot's center pixel.

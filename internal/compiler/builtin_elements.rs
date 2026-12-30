@@ -1404,6 +1404,18 @@ fn build(l: &mut Loader) {
         out property <length> pressed-y;
         /// Set to `true` by the `TouchArea` when the mouse is pressed over it.
         out property <bool> pressed;
+        /// Set this property to `false` to ignore the click that activates the window.
+        ///
+        /// On macOS, a click on an inactive window brings the window forward and also reaches the `TouchArea`.
+        /// By default, the `TouchArea` handles that click like any other.
+        /// Opt out for actions that users mustn't trigger by accident, such as deleting an item or another irreversible action.
+        /// Keep the default where native macOS controls react to the first click:
+        /// toolbar buttons, sliders, tabs, list rows, and links.
+        ///
+        /// With `false`, the `TouchArea` ignores the activating click: `pressed` stays `false`, and `clicked`, `double-clicked`, and `moved` aren't invoked.
+        /// `pointer-event` is invoked either way.
+        /// Use its `is-activation-click` field to tell the two cases apart.
+        @since("1.20") in property <bool> accepts-activation-clicks: true;
         /// Invoked when clicked: A finger or the left mouse button is pressed, then released on this element. \{#sls.ref.toucharea.clicked}
         ///
         /// <OnlyInSC>
@@ -2789,6 +2801,61 @@ fn build(l: &mut Loader) {
     }
 
     element! {
+        /// `DialogLayout` places one main element above a row of buttons,
+        /// in the order of the target platform, like the content of a <Link type="Dialog"/>.
+        ///
+        /// Use it to lay out dialog content in place, for example within a <Link type="PopupWindow"/>.
+        ///
+        /// ```slint
+        /// import { StandardButton } from "std-widgets.slint";
+        /// export component Example inherits Window {
+        ///     DialogLayout {
+        ///         Text { text: "Save changes?"; }
+        ///         StandardButton { kind: ok; }
+        ///         StandardButton { kind: cancel; }
+        ///     }
+        /// }
+        /// ```
+        ///
+        /// A `DialogLayout` has one child element that isn't a button,
+        /// and any number of `StandardButton` widgets or other buttons with the `dialog-button-role` property.
+        /// The `kind` of a `StandardButton` and the `dialog-button-role` must be constant,
+        /// and two `StandardButton`s can't have the same `kind`.
+        /// \group:layouts
+        @since("1.20")
+        DialogLayout {
+            //! ## Padding Properties
+            //!
+            //! ### padding
+            //! <SlintProperty propName="padding" typeName="length" defaultValue="the style's layout padding">
+            //! The padding around the content and the buttons. This single value is applied to all sides.
+            //! </SlintProperty>
+            //!
+            //! To target specific sides with different values use the following properties:
+            //!
+            //! ### padding-left
+            //! <SlintProperty propName="padding-left" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-right
+            //! <SlintProperty propName="padding-right" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-top
+            //! <SlintProperty propName="padding-top" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+            //!
+            //! ### padding-bottom
+            //! <SlintProperty propName="padding-bottom" typeName="length" defaultValue="padding">
+            //! Defaults to the value of `padding`.
+            //! </SlintProperty>
+        }
+    }
+
+    element! {
         /// ```slint
         /// export component Foo inherits Window {
         ///     width: 200px;
@@ -3283,6 +3350,42 @@ fn build(l: &mut Loader) {
         /// The color for drawing the outline of the path.
         in property <brush> stroke;
         /// The width of the outline.
+        ///
+        /// Unless `fit` is `preserve`, the path is scaled to fit into the element's size minus the `stroke-width`,
+        /// so that the outline stays inside the element.
+        /// Changing the `stroke-width` therefore also changes the size and position of the path.
+        /// To prevent this, add the `stroke-width` to the element's width and height, and define a view box.
+        /// For example, the two rings of this countdown have the same radius, although their widths differ:
+        ///
+        /// ```slint
+        /// component Ring inherits Path {
+        ///     // The part of the ring to draw, from 0 to 1.
+        ///     in property <float> value: 1;
+        ///     // A full circle would start and end at the same point, which draws nothing.
+        ///     property <float> part: clamp(root.value, 0, 0.9999);
+        ///     width: 100px + self.stroke-width;
+        ///     height: self.width;
+        ///     viewbox-width: 100;
+        ///     viewbox-height: 100;
+        ///     MoveTo { x: 50; y: 0; }
+        ///     ArcTo {
+        ///         x: 50 + 50 * sin(root.part * 360deg);
+        ///         y: 50 - 50 * cos(root.part * 360deg);
+        ///         radius-x: 50;
+        ///         radius-y: 50;
+        ///         large-arc: root.part > 0.5;
+        ///         sweep: true;
+        ///     }
+        /// }
+        ///
+        /// export component Example inherits Window {
+        ///     in property <float> remaining: 0.7;
+        ///     width: 140px;
+        ///     height: 140px;
+        ///     Ring { stroke: lightgray; stroke-width: 4px; }
+        ///     Ring { stroke: royalblue; stroke-width: 12px; value: root.remaining; }
+        /// }
+        /// ```
         in property <length> stroke-width;
         /// The appearance of the ends of the path's outline.
         @since("1.10") in property <LineCap> stroke-line-cap;
@@ -3499,7 +3602,7 @@ fn build(l: &mut Loader) {
         ///     height: 100px;
         ///
         ///     popup := PopupWindow {
-        ///         Rectangle { background: yellow; }
+        ///         background: yellow;
         ///         x: 20px; y: 20px; height: 50px; width: 50px;
         ///     }
         ///
@@ -3520,6 +3623,9 @@ fn build(l: &mut Loader) {
             //property <length> y;
             in property <length> width: computed;
             in property <length> height: computed;
+            /// The background brush of the popup. It's painted first and covers the whole popup.
+            /// \default transparent
+            @since("1.20") in property <brush> background;
             /*property <length> anchor_x;
             in property <length> anchor-y;
             in property <length> anchor-height;
@@ -3819,6 +3925,8 @@ fn build(l: &mut Loader) {
         /// callback handler, so it can be handled from the native code: For example if there is a button of kind `cancel`,
         /// a `cancel_clicked` callback will be added.
         /// Each of these automatically-generated callbacks is an alias for the `clicked` callback of the associated `StandardButton`.
+        ///
+        /// To lay out content and buttons within another element, such as a <Link type="PopupWindow"/>, use <Link type="DialogLayout"/>.
         ///
         /// ## Properties
         ///

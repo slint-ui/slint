@@ -75,12 +75,27 @@ The standalone [Slint skill](../ai-plugins/skills/slint/SKILL.md) lives at `ai-p
 Codex, Claude Code, and VS Code Agents use the same marketplace entry, which installs `ai-plugins/mcp/`.
 VS Code Agents reads `ai-plugins/mcp/.plugin/plugin.json` and shares `codex-skills/` with Codex.
 It starts the preview server with interactive previews enabled.
-Claude Code loads `claude-skills/` and starts the preview server with `--headless`.
+Claude Code loads `claude-skills/` and also starts the preview server with interactive previews enabled.
+In a terminal, where Claude Code can't show them, the server offers only `check_slint`.
 Keep the project discovery and documentation lookup instructions aligned across both skills.
 Antigravity installs `ai-plugins/mcp/` from its GitHub URL, with the manifest in `.antigravity-plugin/` and the MCP servers in `mcp_config.json`.
 It shares `codex-skills/` with Codex.
 Antigravity starts the preview server with `--headless`, because its MCP App views can't compile WebAssembly ([ext-apps#605](https://github.com/modelcontextprotocol/ext-apps/issues/605)).
-Cursor has its manifest at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
+Grok Build has its manifest in `.cursor-plugin/` at the `ai-plugins` root, next to an Antigravity manifest for installs from the repository root.
+
+The Rust `slint` crate contains the standalone skill and registers the documentation MCP server through `api/rs/slint/Symposium.toml`.
+Its `skills` symlink points to `ai-plugins/skills`, so edits apply to both path dependencies and published packages.
+Cargo packages the skill and its linked guidance as regular files, keeping the published crate self-contained.
+If you use Slint as a path or Git dependency, Symposium can't verify its linked skill against published audits.
+You can still enable Slint when prompted; Symposium remembers that choice for later syncs.
+
+To check that the crate includes the manifest and the skill files, run:
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_symposium_package.py'
+```
+
+If your Cargo registry cache is incomplete, this check needs network access.
 
 `mcp/slint-preview` contains the MCP App that shows `.slint` source as a live preview in the conversation.
 The "Publish AI plugins" workflow packages the plugin with `scripts/prepare_ai_plugins.sh` and pushes it to one of two mirrors.

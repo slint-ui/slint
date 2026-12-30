@@ -14,6 +14,8 @@ export component ProjectSetupDialog inherits Rectangle {
     callback choose-main-file();
     callback cancelled();
     callback confirmed(main-file: string);
+    pure callback trimmed(text: string) -> string;
+    private property <string> trimmed-main-file: root.trimmed(root.main-file);
 
     width: 420px;
     height: content.preferred-height;
@@ -67,7 +69,7 @@ export component ProjectSetupDialog inherits Rectangle {
                             value: root.main-file;
                             keyboard(event) => {
                                 if event.text == Key.Return {
-                                    if create.enabled { root.confirmed(root.main-file); }
+                                    if create.enabled { root.confirmed(root.trimmed-main-file); }
                                     return accept;
                                 }
                                 return reject;
@@ -107,8 +109,8 @@ export component ProjectSetupDialog inherits Rectangle {
                     create := Button {
                         primary: true;
                         text: @tr("Create");
-                        enabled: !root.pending && root.main-file != "";
-                        clicked => { root.confirmed(root.main-file); }
+                        enabled: !root.pending && root.trimmed-main-file != "";
+                        clicked => { root.confirmed(root.trimmed-main-file); }
                     }
                 }
             }

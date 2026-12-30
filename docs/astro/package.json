@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro check && astro build && node scripts/validate-md-links.mjs",
+    "build": "astro check && astro build && node --experimental-strip-types scripts/validate-md-links.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "format": "biome format",
@@ -19,18 +19,14 @@
   },
   "dependencies": {
     "@astrojs/check": "catalog:",
-    "@astrojs/sitemap": "catalog:",
     "@astrojs/starlight": "catalog:",
     "@types/node": "catalog:",
     "astro": "catalog:",
-    "astro-embed": "catalog:",
+    "@astro-community/astro-embed-youtube": "catalog:",
     "playwright-ctrf-json-reporter": "catalog:",
-    "remark-parse": "catalog:",
     "sharp": "catalog:",
     "starlight-sidebar-topics": "0.9.0",
     "typescript": "catalog:",
-    "unified": "catalog:",
-    "unist-util-visit": "catalog:",
     "@slint/common-files": "workspace:*"
   },
   "devDependencies": {

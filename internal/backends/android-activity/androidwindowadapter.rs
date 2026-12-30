@@ -123,17 +123,12 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
         match request {
             InputMethodRequest::Enable(props) => {
                 self.pending_ime_update.take();
+                // The focus can move between text inputs without a `Disable` request, so remove
+                // the underline from the previous one here.
+                self.clear_composition();
                 let focus_item = WindowInner::from_pub(&self.window).focus_item.borrow().clone();
                 let new_client = self.ime_client.replace(focus_item.clone()) != focus_item;
-                self.java_helper
-                    .set_imm_data(
-                        &props,
-                        self.window.scale_factor(),
-                        self.show_cursor_handles.get(),
-                        new_client,
-                        true,
-                    )
-                    .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                self.send_ime_update(&props, new_client, true);
                 self.java_helper
                     .show_or_hide_soft_input(true)
                     .unwrap_or_else(|e| print_jni_error(&self.app, e));
@@ -162,6 +157,7 @@ impl i_slint_core::window::WindowAdapterInternal for AndroidWindowAdapter {
             }
             InputMethodRequest::Disable => {
                 self.pending_ime_update.take();
+                self.clear_composition();
                 self.ime_client.take();
                 self.java_helper
                     .clear_text_input_client()
@@ -224,18 +220,45 @@ impl AndroidWindowAdapter {
                 .unwrap_or_else(|e| print_jni_error(&self.app, e));
         }
     }
+
     #[cfg(feature = "native-activity")]
     fn flush_ime_update(&self) {
         if let Some(props) = self.pending_ime_update.take() {
-            self.java_helper
-                .set_imm_data(
-                    &props,
-                    self.window.scale_factor(),
-                    self.show_cursor_handles.get(),
-                    false,
-                    false,
-                )
-                .unwrap_or_else(|e| print_jni_error(&self.app, e));
+            self.send_ime_update(&props, false, false);
+        }
+    }
+
+    /// Sends the text input's state to the input method.
+    /// When the text no longer matches the input method's composing region,
+    /// such as after the app sets the text, the region is dropped and so is the underline.
+    #[cfg(feature = "native-activity")]
+    fn send_ime_update(
+        &self,
+        props: &i_slint_core::window::InputMethodProperties,
+        new_client: bool,
+        end_composition: bool,
+    ) {
+        let composing = self
+            .java_helper
+            .set_imm_data(
+                props,
+                self.window.scale_factor(),
+                self.show_cursor_handles.get(),
+                new_client,
+                end_composition,
+            )
+            .unwrap_or_else(|e| print_jni_error(&self.app, e));
+        if !composing {
+            self.clear_composition();
+        }
+    }
+
+    #[cfg(feature = "native-activity")]
+    fn clear_composition(&self) {
+        if let Some(item) = self.ime_client.borrow().upgrade()
+            && let Some(text_input) = item.downcast::<i_slint_core::items::TextInput>()
+        {
+            text_input.as_pin_ref().clear_composition();
         }
     }
 
@@ -712,7 +735,6 @@ impl AndroidWindowAdapter {
 
     pub(super) fn update_window_insets(
         &self,
-        window_origin: PhysicalPosition,
         window_size: PhysicalSize,
         safe_area: PhysicalEdges,
         keyboard: PhysicalEdges,
@@ -721,35 +743,26 @@ impl AndroidWindowAdapter {
         WindowInner::from_pub(&self.window)
             .set_window_item_safe_area(safe_area.to_logical(scale_factor));
 
-        let window_origin = window_origin.to_logical(scale_factor);
         let window_size = window_size.to_logical(scale_factor);
         let keyboard = keyboard.to_logical(scale_factor);
 
         // Assume that the keyboard is only on one side.
+        // The rectangle is relative to the window, which isn't at the screen's origin in split-screen.
         let rect = if keyboard.bottom > (0 as i_slint_core::Coord) {
             (
                 LogicalPosition::new(
-                    window_origin.x,
-                    window_origin.y + window_size.height - keyboard.bottom as i_slint_core::Coord,
+                    0.,
+                    window_size.height - keyboard.bottom as i_slint_core::Coord,
                 ),
                 LogicalSize::new(window_size.width, keyboard.bottom as _),
             )
         } else if keyboard.top > (0 as i_slint_core::Coord) {
-            (
-                LogicalPosition::new(window_origin.x, window_origin.y),
-                LogicalSize::new(window_size.width, keyboard.top as _),
-            )
+            (LogicalPosition::default(), LogicalSize::new(window_size.width, keyboard.top as _))
         } else if keyboard.left > (0 as i_slint_core::Coord) {
-            (
-                LogicalPosition::new(window_origin.x, window_origin.y),
-                LogicalSize::new(keyboard.left as _, window_size.height),
-            )
+            (LogicalPosition::default(), LogicalSize::new(keyboard.left as _, window_size.height))
         } else if keyboard.right > (0 as i_slint_core::Coord) {
             (
-                LogicalPosition::new(
-                    window_origin.x + window_size.width - keyboard.right as i_slint_core::Coord,
-                    window_origin.y,
-                ),
+                LogicalPosition::new(window_size.width - keyboard.right as i_slint_core::Coord, 0.),
                 LogicalSize::new(keyboard.right as _, window_size.height),
             )
         } else {

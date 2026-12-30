@@ -11,7 +11,9 @@ use crate::expression_types::{ImageHeader, ImageReference};
 use crate::object_tree::*;
 use crate::source_path::SourcePath;
 #[cfg(feature = "renderer-software")]
-use i_slint_common::pre_rendered::{IntRect, IntSize, StaticTexture, TexturePixelFormat};
+use i_slint_common::pre_rendered::{
+    IntRect, IntSize, StaticTexture, TexturePixelFormat, unpremultiply,
+};
 #[cfg(feature = "renderer-software")]
 use image::GenericImageView;
 use smol_str::SmolStr;
@@ -32,6 +34,7 @@ pub async fn embed_images(
     doc: &Document,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
+    bgra_textures: bool,
     resource_url_mapper: &Option<crate::ResourceUrlMapper>,
     font_collection: Option<&SharedFontCollection>,
     diag: &mut BuildDiagnostics,
@@ -82,6 +85,7 @@ pub async fn embed_images(
                 &mut resource_ids,
                 embed_files,
                 scale_factor,
+                bgra_textures,
                 diag,
                 font_collection,
             )
@@ -187,6 +191,7 @@ fn embed_images_from_expression(
     resource_ids: &mut ResourceIds,
     embed_files: EmbedResourcesKind,
     scale_factor: f32,
+    bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     font_collection: Option<&SharedFontCollection>,
 ) {
@@ -217,6 +222,7 @@ fn embed_images_from_expression(
                         data,
                         embed_files,
                         scale_factor,
+                        bgra_textures,
                         diag,
                         source_location,
                         font_collection,
@@ -242,6 +248,7 @@ fn embed_images_from_expression(
                         embed_files,
                         path,
                         scale_factor,
+                        bgra_textures,
                         diag,
                         source_location,
                         font_collection,
@@ -265,6 +272,7 @@ fn embed_images_from_expression(
             resource_ids,
             embed_files,
             scale_factor,
+            bgra_textures,
             diag,
             font_collection,
         )
@@ -277,6 +285,7 @@ fn embed_image(
     embed_files: EmbedResourcesKind,
     path: &SourcePath,
     _scale_factor: f32,
+    _bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
@@ -353,6 +362,7 @@ fn embed_image(
                     img,
                     source_format,
                     original_size,
+                    _bgra_textures,
                 )));
                 if animated {
                     resource_ids.animated.insert(resource_id);
@@ -507,6 +517,7 @@ fn generate_texture(
     image: image::RgbaImage,
     source_format: SourceFormat,
     original_size: IntSize,
+    bgra: bool,
 ) -> Texture {
     // Analyze each pixels
     let mut top = 0;
@@ -604,6 +615,7 @@ fn generate_texture(
             (TexturePixelFormat::AlphaMap, u32::from_be_bytes([0xff, r, g, b]))
         }
         _ if is_opaque => (TexturePixelFormat::Rgb, 0),
+        _ if bgra => (TexturePixelFormat::Bgra, 0),
         _ => (TexturePixelFormat::RgbaPremultiplied, 0),
     };
 
@@ -656,6 +668,16 @@ fn convert_image(
                     .chain(std::iter::once(a as u8))
             })
             .collect(),
+        (SourceFormat::Rgba, TexturePixelFormat::Bgra) => {
+            i.pixels().flat_map(|(_, _, p)| [p[2], p[1], p[0], p[3]]).collect()
+        }
+        (SourceFormat::RgbaPremultiplied, TexturePixelFormat::Bgra) => i
+            .pixels()
+            .flat_map(|(_, _, p)| {
+                let [r, g, b, a] = unpremultiply(p.0);
+                [b, g, r, a]
+            })
+            .collect(),
         (_, TexturePixelFormat::AlphaMap) => i.pixels().map(|(_, _, p)| p[3]).collect(),
         (_, format) => unreachable!("the compiler doesn't produce {format:?} textures"),
     }
@@ -679,8 +701,14 @@ fn parse_svg(
     use resvg::usvg;
 
     let options = usvg::Options::default();
+    // Like at runtime, only load images embedded as data URIs, not linked files.
+    let image_href = || usvg::ImageHrefResolver {
+        resolve_string: Box::new(|_, _, _| None),
+        ..Default::default()
+    };
     let Some(font_collection) = font_collection else {
-        return usvg::Tree::from_data(data, &options, &usvg::Resolvers::default());
+        let resolvers = usvg::Resolvers { image_href: image_href(), ..Default::default() };
+        return usvg::Tree::from_data(data, &options, &resolvers);
     };
     let font_resolver = svg_fonts::FontResolver::new(|families, attributes, require_char| {
         let mut fonts = font_collection.lock().ok()?;
@@ -693,7 +721,7 @@ fn parse_svg(
             require_char,
         )
     });
-    let resolvers = usvg::Resolvers { font: &font_resolver, ..Default::default() };
+    let resolvers = usvg::Resolvers { font: &font_resolver, image_href: image_href() };
     usvg::Tree::from_data(data, &options, &resolvers)
 }
 
@@ -811,6 +839,7 @@ fn embed_data_uri(
     data_uri: &str,
     _embed_files: EmbedResourcesKind,
     _scale_factor: f32,
+    _bgra_textures: bool,
     diag: &mut BuildDiagnostics,
     source_location: &Option<crate::diagnostics::SourceLocation>,
     _font_collection: Option<&SharedFontCollection>,
@@ -863,6 +892,7 @@ fn embed_data_uri(
                     img,
                     source_format,
                     original_size,
+                    _bgra_textures,
                 )));
                 if animated {
                     resource_ids.animated.insert(resource_id);
@@ -881,4 +911,33 @@ fn embed_data_uri(
     let resource_id = push(EmbeddedResourcesKind::DataUriPayload(decoded_data, extension.clone()));
 
     ImageReference::EmbeddedData { resource_id, extension, header }
+}
+
+#[cfg(all(test, feature = "renderer-software"))]
+mod tests {
+    use super::*;
+
+    fn convert(source_format: SourceFormat, pixel: [u8; 4], format: TexturePixelFormat) -> Vec<u8> {
+        let image = image::RgbaImage::from_raw(1, 1, pixel.to_vec()).unwrap();
+        convert_image(image, source_format, format, IntRect::new((0, 0).into(), (1, 1).into()))
+    }
+
+    #[test]
+    fn rgba_to_bgra_swaps_red_and_blue() {
+        assert_eq!(
+            convert(SourceFormat::Rgba, [10, 20, 30, 128], TexturePixelFormat::Bgra),
+            [30, 20, 10, 128]
+        );
+    }
+
+    #[test]
+    fn premultiplied_to_bgra_is_straight_alpha() {
+        let premultiplied = [16, 32, 64, 128];
+        let [r, g, b, a] = unpremultiply(premultiplied);
+        assert!(r > premultiplied[0] && g > premultiplied[1] && b > premultiplied[2]);
+        assert_eq!(
+            convert(SourceFormat::RgbaPremultiplied, premultiplied, TexturePixelFormat::Bgra),
+            [b, g, r, a]
+        );
+    }
 }

@@ -124,6 +124,69 @@ test("with a linkMap, <Link> resolves to a .md sibling under the base path", asy
     );
 });
 
+// An agent follows a link as written, so links between pages must lead to a
+// page that exists: with the base path, and to the `.md` sibling.
+test("links between pages resolve to .md siblings under the base path", async () => {
+    const render = (body: string, filePath?: string) =>
+        renderMarkdownResponse(
+            entry({ id: "guide/tooling/viewer", body, filePath }),
+            {
+                basePath: "/docs/",
+                pageIds: [
+                    "",
+                    "guide/tooling/project-file",
+                    "guide/tooling/viewer/child",
+                    "guide/x",
+                ],
+            },
+        ).text();
+    const cases = {
+        "[a](/guide/x/)": "[a](/docs/guide/x.md)",
+        "[a](/guide/x)": "[a](/docs/guide/x.md)",
+        "[a](/guide/x/#part)": "[a](/docs/guide/x.md#part)",
+        "[a](/guide/x/?q=1#h)": "[a](/docs/guide/x.md?q=1#h)",
+        "[a](../project-file/#b)": "[a](/docs/guide/tooling/project-file.md#b)",
+        "[a](child/)": "[a](/docs/guide/tooling/viewer/child.md)",
+        "[a](/)": "[a](/docs/index.md)",
+        "[`a`](/guide/x/)": "[`a`](/docs/guide/x.md)",
+        '[/guide/x/](/guide/x/ "t")': '[/guide/x/](/docs/guide/x.md "t")',
+        "\\` [a](/guide/x/)": "\\` [a](/docs/guide/x.md)",
+        "```md\n[a](/x/)\n  ```\n\n[a](/guide/x/)":
+            "```md\n[a](/x/)\n  ```\n\n[a](/docs/guide/x.md)",
+        // Reference-style links
+        "[a][r]\n\n[r]: /guide/x/#h": "[a][r]\n\n[r]: /docs/guide/x.md#h",
+        // Not pages of the site
+        "[a](/api/enum.A.html)": "[a](/docs/api/enum.A.html)",
+        "[a](/api/crate/)": "[a](/docs/api/crate/)",
+        "[a](/x/(b)/)": "[a](/docs/x/(b)/)",
+        ":::note{Known issue}\n[a](/guide/x/)\n:::":
+            ":::note{Known issue}\n[a](/docs/guide/x.md)\n:::",
+        // Inside JSX, also when it's indented
+        "<Note>\n[a](/guide/x/)\n</Note>":
+            "<Note>\n[a](/docs/guide/x.md)\n</Note>",
+        "<Note>\n    [a](/guide/x/)\n</Note>":
+            "<Note>\n    [a](/docs/guide/x.md)\n</Note>",
+    };
+    for (const [source, expected] of Object.entries(cases)) {
+        assert.ok((await render(source)).endsWith(expected), source);
+    }
+    for (const unchanged of [
+        "[a](https://slint.dev/x/)",
+        "[a](//example.com/x/)",
+        "[a](#part)",
+        "![a](../../assets/a.webp)",
+        "![x [y] z](../i.png)",
+        "`[a](/x/)`",
+        "```md\n[a](/x/)\n```",
+    ]) {
+        assert.ok((await render(unchanged)).endsWith(unchanged), unchanged);
+    }
+
+    // Unlike MDX, plain Markdown has indented code blocks.
+    const indented = "text\n\n    [a](/guide/x/)";
+    assert.ok((await render(indented, "viewer.md")).endsWith(indented));
+});
+
 test("unknown link types are passed through unchanged", async () => {
     const res = renderMarkdownResponse(
         entry({ body: '<Link type="Nope" />' }),
@@ -333,6 +396,138 @@ test("llms.txt links are root-relative without a site", async () => {
     assert.match(
         await response.text(),
         /^- \[Intro\]\(\/docs\/guide\/intro\.md\)$/m,
+    );
+});
+
+test("llms.txt links related sites after the overview", async () => {
+    const response = renderLlmsTxt(
+        [
+            entry({ id: "index", data: { title: "Overview" } }),
+            entry({ id: "guide/intro", data: { title: "Intro" } }),
+        ],
+        {
+            title: "T",
+            summary: "S",
+            basePath: "/1.0/docs/slint/",
+            site: "https://example.com/1.0/docs/slint/",
+            related: {
+                heading: "Language APIs",
+                links: [
+                    {
+                        title: "Python",
+                        href: "/1.0/docs/slint/../python/llms.txt",
+                    },
+                ],
+            },
+        },
+    );
+    assert.equal(
+        await response.text(),
+        `# T
+
+> S
+
+## Overview
+
+- [Overview](https://example.com/1.0/docs/slint/index.md)
+
+## Language APIs
+
+- [Python](https://example.com/1.0/docs/python/llms.txt)
+
+## Guide
+
+- [Intro](https://example.com/1.0/docs/slint/guide/intro.md)
+`,
+    );
+});
+
+test("imported Markdown files replace their component", async () => {
+    const projectRoot = projectRootWith({
+        "src/generated/_Color.md":
+            "---\ntitle: Color\n---\n\n* **`red`**: Like $& a rose.\n",
+    });
+    const res = renderMarkdownResponse(
+        entry({
+            filePath: "src/docs/enums.mdx",
+            body: `import { Card } from "@astrojs/starlight/components";
+import Color from "/src/generated/_Color.md"
+import Same from "../generated/_Color.md";
+
+## Color
+
+<Color />
+
+<Same/>
+
+<Other />
+`,
+        }),
+        { projectRoot },
+    );
+    assert.equal(
+        await res.text(),
+        `---
+---
+import { Card } from "@astrojs/starlight/components";
+
+## Color
+
+* **\`red\`**: Like $& a rose.
+
+* **\`red\`**: Like $& a rose.
+
+<Other />
+`,
+    );
+});
+
+test("links in imported Markdown point to the .md pages", async () => {
+    const projectRoot = projectRootWith({
+        // Not valid MDX, but valid Markdown.
+        "src/generated/_Event.md":
+            "* **`button`** (_[_Button_](/reference/enums/#button)_): Like {this.\n",
+    });
+    const res = renderMarkdownResponse(
+        entry({
+            id: "reference/structs",
+            filePath: "src/docs/reference/structs.mdx",
+            body: `import Event from "/src/generated/_Event.md"
+
+[Enums](/reference/enums/)
+
+<Event />
+`,
+        }),
+        {
+            projectRoot,
+            basePath: "/master/docs/slint/",
+            pageIds: ["reference/enums"],
+        },
+    );
+    assert.equal(
+        await res.text(),
+        `---
+---
+
+[Enums](/master/docs/slint/reference/enums.md)
+
+* **\`button\`** (_[_Button_](/master/docs/slint/reference/enums.md#button)_): Like {this.
+`,
+    );
+});
+
+test("imported Markdown with imports of its own fails", () => {
+    const projectRoot = projectRootWith({
+        "src/_a.md": 'import B from "./_b.md"\n\n<B />\n',
+    });
+    assert.throws(
+        () =>
+            renderMarkdownResponse(
+                entry({ body: 'import A from "/src/_a.md"\n\n<A />\n' }),
+                { projectRoot },
+            ),
+        /has imports itself/,
     );
 });
 

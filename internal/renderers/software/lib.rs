@@ -702,7 +702,7 @@ impl SoftwareRenderer {
     /// Computes the dirty region for this frame according to the repaint buffer type, converts
     /// it to the physical region to return to the caller, applying the configured
     /// dirty region alignment, and expands the logical dirty region in place so that the
-    /// partial renderer repaints every pixel the alignment added.
+    /// partial renderer repaints every pixel that rounding and the alignment added.
     ///
     /// This runs before the items are drawn, so `renderer`'s dirty region is what the partial
     /// renderer culls against.
@@ -758,15 +758,17 @@ impl SoftwareRenderer {
             size,
             alignment,
         );
-        if alignment != DirtyRegionAlignment::default()
-            && self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer
-        {
-            renderer.dirty_region = expand_dirty_region_for_alignment(
-                &renderer.dirty_region,
-                factor,
-                rotation,
-                alignment,
-            );
+        if self.repaint_buffer_type.get() != RepaintBufferType::NewBuffer {
+            renderer.dirty_region = if alignment == DirtyRegionAlignment::default() {
+                renderer.dirty_region.round_out_to_pixels(factor)
+            } else {
+                expand_dirty_region_for_alignment(
+                    &renderer.dirty_region,
+                    factor,
+                    rotation,
+                    alignment,
+                )
+            };
         }
         physical_region
     }
@@ -3044,23 +3046,27 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                             continue;
                         }
 
-                        let delta32 = Fixed::<i32, 8>::from_fixed(scale_delta);
+                        let delta = TextureStep::from_fixed(scale_delta);
                         let normalize = |x: Fixed<i32, 8>| {
                             if x < Fixed::from_integer(0) { x + Fixed::from_integer(1) } else { x }
                         };
-                        let fract_x = normalize((-glyph.x) - Fixed::from_integer(gl_x.get()));
-                        let off_x = delta32 * off_x as i32 + fract_x;
-                        let fract_y = normalize(glyph.y - Fixed::from_integer(gl_y.get()));
-                        let off_y = delta32 * off_y as i32 + fract_y;
+                        let fract_x = TextureStep::from_fixed(normalize(
+                            (-glyph.x) - Fixed::from_integer(gl_x.get()),
+                        ));
+                        let off_x = delta * off_x as i32 + fract_x;
+                        let fract_y = TextureStep::from_fixed(normalize(
+                            glyph.y - Fixed::from_integer(gl_y.get()),
+                        ));
+                        let off_y = delta * off_y as i32 + fract_y;
                         let extra = TextureExtra {
                             colorize: color,
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
-                            dx: scale_delta,
-                            dy: scale_delta,
-                            off_x: Fixed::try_from_fixed(off_x).unwrap(),
-                            off_y: Fixed::try_from_fixed(off_y).unwrap(),
+                            dx: delta,
+                            dy: delta,
+                            off_x,
+                            off_y,
                         };
                         let geometry = geometry.transformed(self.rotation);
                         match &glyph.alpha_map {

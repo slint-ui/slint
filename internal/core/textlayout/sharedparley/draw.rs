@@ -5,7 +5,7 @@
 //! capsules, and the clip-based recoloring of selected glyphs.
 
 use super::layout::ElisionCut;
-use super::selection::{RunCoverage, SelectionSpan, run_coverage};
+use super::selection::{RunCoverage, SelectionSpan, SelectionSpans, run_coverage};
 use super::shaping::{Brush, QUOTE_BAR_WIDTH_EM, QUOTE_INDENT_EM, TextParagraph};
 use super::*;
 
@@ -778,22 +778,15 @@ impl TextParagraph {
         // A decoration spans the whole run. Where a selection boundary cuts through it, the
         // renderer clip that cuts the glyphs cuts the rectangle too.
 
-        // A decoration line is snapped to the pixel grid and is at least one pixel thick, like in
-        // browsers: font metrics often make it thinner than a pixel, and a renderer that rounds
-        // the rectangle's edges then drops it on some lines.
-        let decoration = |item_renderer: &R, offset: f32, size: f32| {
-            PhysicalRect::new(
-                PhysicalPoint::new(
-                    origin.x + glyph_run.offset(),
-                    item_renderer.snap_y(para_y.get() + glyph_run.baseline() - offset),
-                ),
-                PhysicalSize::new(glyph_run.advance(), size.round().max(1.)),
-            )
-        };
-
         if glyph_run.style().underline.is_some() {
             item_renderer.fill_rectangle(
-                decoration(item_renderer, metrics.underline_offset, metrics.underline_size),
+                decoration_rect(
+                    item_renderer,
+                    origin,
+                    glyph_run,
+                    metrics.underline_offset,
+                    metrics.underline_size,
+                ),
                 fill_brush.clone(),
                 PhysicalLength::zero(),
                 None,
@@ -802,13 +795,41 @@ impl TextParagraph {
 
         if glyph_run.style().strikethrough.is_some() {
             item_renderer.fill_rectangle(
-                decoration(item_renderer, metrics.strikethrough_offset, metrics.strikethrough_size),
+                decoration_rect(
+                    item_renderer,
+                    origin,
+                    glyph_run,
+                    metrics.strikethrough_offset,
+                    metrics.strikethrough_size,
+                ),
                 fill_brush,
                 PhysicalLength::zero(),
                 None,
             );
         }
     }
+}
+
+/// The rectangle of a decoration line across `glyph_run`, `offset` above its baseline and `size`
+/// thick, for a paragraph drawn at `origin`.
+///
+/// The line is snapped to the pixel grid and is at least one pixel thick, like in browsers: font
+/// metrics often make it thinner than a pixel, and a renderer that rounds the rectangle's edges
+/// then drops it on some lines.
+fn decoration_rect(
+    item_renderer: &impl GlyphRenderer,
+    origin: PhysicalPoint,
+    glyph_run: &parley::layout::GlyphRun<Brush>,
+    offset: f32,
+    size: f32,
+) -> PhysicalRect {
+    PhysicalRect::new(
+        PhysicalPoint::new(
+            origin.x + glyph_run.offset(),
+            item_renderer.snap_y(origin.y + glyph_run.baseline() - offset),
+        ),
+        PhysicalSize::new(glyph_run.advance(), size.round().max(1.)),
+    )
 }
 
 impl Layout {
@@ -861,6 +882,43 @@ impl Layout {
                 default_text_color,
                 selection,
             );
+        }
+    }
+
+    /// Underlines the preedit, given as the `spans` it covers, in `brush`. It uses the font metrics
+    /// of each glyph run the spans cross, like an `underline` style limited to the spans.
+    pub(super) fn draw_preedit_underline<R: GlyphRenderer>(
+        &self,
+        item_renderer: &mut R,
+        spans: &SelectionSpans,
+        brush: &<R as GlyphRenderer>::PlatformBrush,
+    ) {
+        for span in &spans.0 {
+            let paragraph = &self.paragraphs[span.paragraph];
+            let Some(line) = paragraph.layout.get(span.line) else { continue };
+            let origin = PhysicalPoint::from_lengths(
+                paragraph.x(self.quote_step),
+                self.y_offset + paragraph.y,
+            );
+            let span_x = span.x();
+            for item in line.items() {
+                let parley::PositionedLayoutItem::GlyphRun(glyph_run) = item else { continue };
+                let metrics = glyph_run.run().font_metrics();
+                let run_rect = decoration_rect(
+                    item_renderer,
+                    origin,
+                    &glyph_run,
+                    metrics.underline_offset,
+                    metrics.underline_size,
+                );
+                let span_rect = PhysicalRect::new(
+                    PhysicalPoint::new(span_x.start, run_rect.min_y()),
+                    PhysicalSize::new(span_x.end - span_x.start, run_rect.height()),
+                );
+                if let Some(rect) = run_rect.intersection(&span_rect) {
+                    item_renderer.fill_rectangle(rect, brush.clone(), PhysicalLength::zero(), None);
+                }
+            }
         }
     }
 }

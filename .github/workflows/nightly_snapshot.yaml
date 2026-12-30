@@ -776,6 +776,7 @@ jobs:
               with:
                   version: 6.5.1
                   cache: true
+                  extra: --base https://mirrors.ocf.berkeley.edu/qt/
             - uses: ./.github/actions/setup-rust
             - name: Package and verify all crates (dry run)
               run: ./scripts/publish.sh --dry-run

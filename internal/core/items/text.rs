@@ -1171,6 +1171,12 @@ pub struct TextInput {
     pub preedit_text: Property<SharedString>,
     /// A selection within the preedit (cursor and anchor)
     preedit_selection: Property<PreEditSelection>,
+    /// The start of the byte range that an input method composes; see [`Self::set_composition`].
+    composition_start: Property<i32>,
+    /// The end of the composed byte range; empty when nothing is composed.
+    composition_end: Property<i32>,
+    /// The text that the composed byte range refers to.
+    composition_text: Property<SharedString>,
     pub cached_rendering_data: CachedRenderingData,
     // The x position where the cursor wants to be.
     // It is not updated when moving up and down even when the line is shorter.
@@ -1585,9 +1591,35 @@ impl Item for TextInput {
                     return KeyEventResult::EventIgnored;
                 }
 
-                let cursor = self.cursor_position(&self.text()) as i32;
+                // Set before deleting the selection, so `edited` and the IME update see it.
                 self.preedit_text.set(event.preedit_text.clone());
                 self.preedit_selection.set(event.preedit_selection.clone().into());
+
+                // Like QLineEdit, any input replaces the selection right away,
+                // including a composition that isn't committed yet.
+                // Android's events come with a cursor position and already account for the selection.
+                let replaces_range = event.cursor_position.is_some()
+                    || event.replacement_range.as_ref().is_some_and(|r| !r.is_empty());
+                let commits = !event.key_event.text.is_empty();
+                if !replaces_range
+                    && self.has_selection()
+                    && (commits
+                        || (!event.preedit_text.is_empty()
+                            && self.accept_text_input(&event.preedit_text, window_adapter)))
+                {
+                    self.delete_selection(
+                        access,
+                        window_adapter,
+                        self_rc,
+                        if commits {
+                            TextChangeNotify::SkipCallbacks
+                        } else {
+                            TextChangeNotify::TriggerCallbacks
+                        },
+                    );
+                }
+
+                let cursor = self.cursor_position(&self.text()) as i32;
 
                 if let Some(r) = &event.replacement_range {
                     // Set the selection so the call to insert erases it
@@ -2606,6 +2638,39 @@ impl TextInput {
         );
     }
 
+    /// Sets the byte range of `text` that the input method is composing, which is underlined.
+    /// The underline is only drawn while `text` is still the text of this input.
+    pub fn set_composition(self: Pin<&Self>, text: SharedString, range: core::ops::Range<usize>) {
+        self.composition_text.set(text);
+        self.composition_start.set(range.start as i32);
+        self.composition_end.set(range.end as i32);
+    }
+
+    /// The byte range to underline for [`Self::set_composition`], or an empty range when no
+    /// underline applies.
+    #[cfg_attr(not(feature = "shared-parley"), allow(dead_code))]
+    pub(crate) fn composed_range(self: Pin<&Self>) -> core::ops::Range<usize> {
+        let range = self.composition_start() as usize..self.composition_end() as usize;
+        let text = self.text();
+        if range.is_empty()
+            || !self.has_focus()
+            || text != self.composition_text()
+            || self.is_password()
+            || self.read_only()
+            || !self.preedit_text().is_empty()
+            || !text.is_char_boundary(range.start)
+            || !text.is_char_boundary(range.end)
+        {
+            return 0..0;
+        }
+        range
+    }
+
+    /// Removes the underline set by [`Self::set_composition`].
+    pub fn clear_composition(self: Pin<&Self>) {
+        self.set_composition(Default::default(), 0..0);
+    }
+
     /// Selects the word where a long press started; while the press is held, dragging then
     /// extends the selection by words. A held double or triple press keeps its selection, and
     /// nothing is selected at a line break or at the end of the text.
@@ -3042,7 +3107,7 @@ impl TextInput {
                 }
                 return ctx.parse_number(&candidate).is_some();
             }
-            InputType::Password | InputType::Text | InputType::Search => (),
+            InputType::Password | InputType::Text | InputType::Search | InputType::Email => (),
         }
 
         true
@@ -3295,5 +3360,43 @@ mod edit_access_tests {
         assert!(draws_cursor(Linux, true));
         assert!(draws_cursor(Android, false));
         crate::OPERATING_SYSTEM_OVERRIDE.set(None);
+    }
+}
+
+#[cfg(test)]
+mod composition_tests {
+    use super::*;
+
+    /// The composed range is underlined, except where the underline would be wrong or reveal
+    /// something about the text.
+    /// Each case starts from an underlined range and changes one thing.
+    #[test]
+    fn the_composition_is_underlined_only_where_it_applies() {
+        let underlined = |change: fn(Pin<&TextInput>)| {
+            let text_input = alloc::boxed::Box::pin(TextInput::default());
+            let text_input = text_input.as_ref();
+            text_input.has_focus.set(true);
+            text_input.text.set("café au lait".into());
+            text_input.set_composition("café au lait".into(), 0..5);
+            change(text_input);
+            text_input.composed_range()
+        };
+        let nothing = 0..0;
+
+        assert_eq!(underlined(|_| {}), 0..5);
+        assert_eq!(underlined(|i| i.clear_composition()), nothing);
+        assert_eq!(underlined(|i| i.input_type.set(InputType::Password)), nothing);
+        assert_eq!(underlined(|i| i.read_only.set(true)), nothing);
+        assert_eq!(underlined(|i| i.preedit_text.set("x".into())), nothing);
+        assert_eq!(underlined(|i| i.has_focus.set(false)), nothing);
+
+        // The app changed the text, whether or not the range still fits.
+        assert_eq!(underlined(|i| i.text.set("latte au lait".into())), nothing);
+        assert_eq!(underlined(|i| i.text.set("caf".into())), nothing);
+
+        // Past the end, and within the "é".
+        assert_eq!(underlined(|i| i.set_composition(i.text(), 0..99)), nothing);
+        assert_eq!(underlined(|i| i.set_composition(i.text(), 0..4)), nothing);
+        assert_eq!(underlined(|i| i.set_composition(i.text(), 4..8)), nothing);
     }
 }

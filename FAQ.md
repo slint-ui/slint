@@ -44,7 +44,7 @@ don't favor one over another. Slint currently supports four:
 
 - Rust, our implementation language.
 - C++, another systems programming language we have a lot of experience with.
-- JavaScript, a popular dynamically typed language.
+- JavaScript and TypeScript, popular for web and desktop apps.
 - Python, widely used for tooling, scripting, and data science.
 
 This choice builds the foundation that allows us to create bindings for most
@@ -140,7 +140,12 @@ While your software modules can remain under the MIT-license, the work as a whol
 
 #### What are the Commercial license options?
 
-Check out the pricing plans on our website <https://slint.dev/pricing>.
+If you work for yourself, you can use Slint for free with the Individual plan.
+It covers proprietary applications, including the ones you sell, and embedded systems up to a yearly device limit.
+
+If you work for a company, choose a paid plan based on your company's size.
+
+For device limits and prices, see <https://slint.dev/pricing>.
 
 ## Miscellaneous
 

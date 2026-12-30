@@ -1847,6 +1847,7 @@ fn generate_item_tree_body(
 
     visit_children_statements.extend([
         "};".into(),
+        "if (::slint::private_api::is_leaf_item(get_item_tree(component), index)) return std::numeric_limits<uint64_t>::max();".into(),
         format!("auto self = reinterpret_cast<const {item_tree_class_name}*>(component.instance);"),
         "auto self_rc = self->self_weak.lock()->into_dyn();".into(),
     ]);

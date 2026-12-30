@@ -16,6 +16,8 @@ export component InspectorBooleanPropertyRow inherits InspectorPropertyRow {
         property-name: root.property-name;
     }
 
+    if !root.editor-value.is-expression: Rectangle { }
+
     if !root.editor-value.is-expression: Switch {
         private property <bool> value: root.editor-value.value-bool;
         changed value => { self.checked = self.value; }

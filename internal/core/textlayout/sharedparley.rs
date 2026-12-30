@@ -78,7 +78,7 @@ impl ResolvedFont {
                 let metrics = face.metrics(skrifa::instance::Size::unscaled(), &location);
                 let units_per_em = metrics.units_per_em as f32;
                 (units_per_em > 0.0)
-                    .then(|| (metrics.ascent - metrics.descent + metrics.leading) / units_per_em)
+                    .then_some((metrics.ascent - metrics.descent + metrics.leading) / units_per_em)
             });
         Self { font, natural_line_height_ratio }
     }
@@ -531,12 +531,6 @@ pub fn draw_text_input(
         return;
     };
 
-    let selection_range = if !visual_representation.preedit_range.is_empty() {
-        visual_representation.preedit_range.start..visual_representation.preedit_range.end
-    } else {
-        visual_representation.selection_range.start..visual_representation.selection_range.end
-    };
-
     let scale_factor = item_renderer.scale_factor();
 
     let selection_background = text_input.selection_background_color();
@@ -577,11 +571,30 @@ pub fn draw_text_input(
                 let selection = draw_selection_background(
                     item_renderer,
                     layout,
-                    selection_range,
+                    visual_representation.selection_range.clone(),
                     selection_background,
                     selection_foreground,
                     &mut selection_spans,
                 );
+
+                // The input method composes either a preedit or, as on Android, a range of the text.
+                let composed_range = if visual_representation.preedit_range.is_empty() {
+                    text_input.composed_range()
+                } else {
+                    visual_representation.preedit_range.clone()
+                };
+                if !composed_range.is_empty() {
+                    let composed_spans = layout.selection_geometry(
+                        composed_range,
+                        &draw::visible_band(item_renderer),
+                        |x| item_renderer.snap_selection_x(x),
+                    );
+                    layout.draw_preedit_underline(
+                        item_renderer,
+                        &composed_spans,
+                        &platform_fill_brush,
+                    );
+                }
 
                 layout.draw(
                     item_renderer,

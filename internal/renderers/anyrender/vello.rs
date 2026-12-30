@@ -402,13 +402,11 @@ fn surface_blitter(
 ) -> wgpu::util::TextureBlitter {
     let mut builder = wgpu::util::TextureBlitterBuilder::new(device, surface_config.format);
     // wgpu 30 reports a translucent CAMetalLayer as `PostMultiplied`, but Core
-    // Animation composites premultiplied alpha. Remove the `PostMultiplied` arm
+    // Animation composites premultiplied alpha. Remove the `PostMultiplied` case
     // with the move to wgpu 31, which reports it as `PreMultiplied`.
-    let premultiplied = match surface_config.alpha_mode {
-        wgpu::CompositeAlphaMode::PreMultiplied => true,
-        wgpu::CompositeAlphaMode::PostMultiplied => cfg!(target_vendor = "apple"),
-        _ => false,
-    };
+    let premultiplied = surface_config.alpha_mode == wgpu::CompositeAlphaMode::PreMultiplied
+        || (cfg!(target_vendor = "apple")
+            && surface_config.alpha_mode == wgpu::CompositeAlphaMode::PostMultiplied);
     if premultiplied {
         builder = builder.blend_state(wgpu::BlendState {
             color: wgpu::BlendComponent {

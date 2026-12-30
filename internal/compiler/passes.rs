@@ -368,6 +368,7 @@ pub async fn run_passes(
         doc,
         type_loader.compiler_config.embed_resources,
         type_loader.compiler_config.const_scale_factor.unwrap_or(1.),
+        type_loader.compiler_config.bgra_textures,
         &type_loader.compiler_config.resource_url_mapper,
         font_collection.as_ref(),
         diag,
@@ -404,8 +405,8 @@ pub async fn run_passes(
             let mut font_pixel_sizes = vec![(12. * sf) as i16];
             use i_slint_common::sharedfontique::fontique;
             let mut font_weights = vec![fontique::FontWeight::NORMAL.value() as u16];
+            embed_glyphs::collect_font_sizes_used(doc, sf, &mut font_pixel_sizes);
             doc.visit_all_used_components(|component| {
-                embed_glyphs::collect_font_sizes_used(component, sf, &mut font_pixel_sizes);
                 embed_glyphs::collect_font_weights_used(component, &mut font_weights);
                 embed_glyphs::scan_string_literals(component, &mut characters_seen);
             });

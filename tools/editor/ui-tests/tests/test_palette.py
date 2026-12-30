@@ -569,8 +569,8 @@ def test_library_layout_stays_anchored_during_search_and_collapse(
             expect_library(window, remaining)
             assert heading.absolute_position.y == heading_y
             assert search.absolute_position.y == search_y
-        for query, expected in [("image", ["Image"]), ("missing", []), ("", [])]:
-            search.accessible_value = query
+        for search_text, expected in [("image", ["Image"]), ("missing", []), ("", [])]:
+            search.accessible_value = search_text
             expect_library(window, expected)
             assert heading.absolute_position.y == heading_y
             assert search.absolute_position.y == search_y

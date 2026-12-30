@@ -45,7 +45,7 @@ use crate::lengths::{
 use crate::once_box::OnceBox;
 #[cfg(feature = "rtti")]
 use crate::rtti::*;
-use crate::window::WindowAdapter;
+use crate::window::{WindowAdapter, WindowInner};
 use crate::{Callback, Coord, Property};
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
@@ -154,7 +154,15 @@ impl Item for Flickable {
                     &geo,
                 );
 
-                (!inside_bounds_x, !inside_bounds_y, geo)
+                // An axis with a simulation is left to it, and it is only checked once the simulation is over,
+                // as the limit may have moved since it started. Getting the position above finishes a simulation
+                // that is over and removes its binding, so this has to be read after it.
+                let animating_x =
+                    Flickable::FIELD_OFFSETS.content_x().apply_pin(flick).has_binding();
+                let animating_y =
+                    Flickable::FIELD_OFFSETS.content_y().apply_pin(flick).has_binding();
+
+                (!inside_bounds_x && !animating_x, !inside_bounds_y && !animating_y, geo)
             },
             // Change event handler that puts the Flickable in bounds if it's not already
             |self_weak, (x_out_of_bounds, y_out_of_bounds, geo)| {
@@ -464,14 +472,27 @@ impl Flickable {
         let mut geometry = self_rc.geometry();
 
         // subtract keyboard rect if needed
-        if let Some(keyboard_rect) = self_rc.window_adapter().and_then(|window_adapter| {
-            window_adapter.window().virtual_keyboard(crate::InternalToken)
-        }) {
-            let keyboard_pos = keyboard_rect.0;
-
+        if let Some((window_width, (keyboard_pos, keyboard_size))) =
+            self_rc.window_adapter().and_then(|window_adapter| {
+                let window = window_adapter.window();
+                let keyboard_rect = window.virtual_keyboard(crate::InternalToken)?;
+                let window_item = WindowInner::from_pub(window).window_item()?;
+                Some((window_item.as_pin_ref().width().get(), keyboard_rect))
+            })
+        {
             let self_in_window_coordinates = self_rc.map_to_native_window(geometry.origin);
-            if (keyboard_pos.y as Coord) < (self_in_window_coordinates.y + geometry.height()) {
-                // Keyboard is below the flickable and overlapping
+            // Only a keyboard that spans the part of the flickable inside the window clips it,
+            // or the whole window if the flickable is beside it.
+            let mut visible_left = self_in_window_coordinates.x.max(0 as Coord);
+            let mut visible_right =
+                (self_in_window_coordinates.x + geometry.width()).min(window_width);
+            if visible_left >= visible_right {
+                (visible_left, visible_right) = (0 as Coord, window_width);
+            }
+            if (keyboard_pos.x as Coord) <= visible_left
+                && ((keyboard_pos.x + keyboard_size.width) as Coord) >= visible_right
+                && (keyboard_pos.y as Coord) < (self_in_window_coordinates.y + geometry.height())
+            {
                 geometry.size.height = keyboard_pos.y as Coord - self_in_window_coordinates.y;
             }
         }
@@ -955,6 +976,7 @@ impl FlickableDataInner {
                 x.set(p.x_length());
             } else if let Some(inner) = self_.as_deref_mut()
                 && inner.capture_events.is_none()
+                && inner.pressed_mouse_state.is_none()
             {
                 inner.start_spring_back(flick, flick_rc, Dimension::X, geo);
             }
@@ -966,6 +988,7 @@ impl FlickableDataInner {
                 y.set(p.y_length());
             } else if let Some(inner) = self_
                 && inner.capture_events.is_none()
+                && inner.pressed_mouse_state.is_none()
             {
                 inner.start_spring_back(flick, flick_rc, Dimension::Y, geo);
             }

@@ -6,7 +6,8 @@
 //! Tests of the partial renderer with the software renderer.
 
 use slint::platform::software_renderer::{
-    MinimalSoftwareWindow, PremultipliedRgbaColor, SoftwareRenderer, TargetPixel,
+    LineBufferProvider, MinimalSoftwareWindow, PremultipliedRgbaColor, RenderingRotation,
+    RepaintBufferType, SoftwareRenderer, TargetPixel,
 };
 use slint::platform::{PlatformError, WindowAdapter};
 use slint::{Model, PhysicalPosition, PhysicalSize};
@@ -1030,4 +1031,104 @@ fn destroy_never_rendered_item() {
 
     // The instance is destroyed without ever having been rendered: nothing repaints.
     do_test_no_repaint(&window);
+}
+
+/// An item that only shares a partly covered pixel with a changed item keeps that pixel.
+#[test]
+fn neighbors_keep_their_edges_at_fractional_positions() {
+    use slint::Rgb8Pixel;
+
+    const SIZE: usize = 160;
+
+    slint::slint! {
+        #[edition = "1.20"]
+        component Neighbors {
+            in property <color> center;
+            width: 30px;
+            height: 30px;
+            Rectangle { x: 10px; y: 0px; width: 10px; height: 10px; background: red; }
+            Rectangle { x: 0px; y: 10px; width: 10px; height: 10px; background: lime; }
+            Rectangle { x: 20px; y: 10px; width: 10px; height: 10px; background: blue; }
+            Rectangle { x: 10px; y: 20px; width: 10px; height: 10px; background: yellow; }
+            Rectangle { x: 10px; y: 10px; width: 10px; height: 10px; background: root.center; }
+        }
+        export component Ui inherits Window {
+            in property <color> center;
+            in property <length> offset;
+            background: black;
+            Neighbors { x: root.offset; y: root.offset; center: root.center; }
+            Neighbors { x: 40px + root.offset; y: 40px + root.offset; center: root.center; }
+        }
+    }
+
+    struct Lines<'a>(&'a mut [Rgb8Pixel]);
+    impl LineBufferProvider for Lines<'_> {
+        type TargetPixel = Rgb8Pixel;
+        fn process_line(
+            &mut self,
+            line: usize,
+            range: core::ops::Range<usize>,
+            render_fn: impl FnOnce(&mut [Self::TargetPixel]),
+        ) {
+            render_fn(&mut self.0[line * SIZE..][range]);
+        }
+    }
+
+    slint::platform::set_platform(Box::new(TestPlatform)).ok();
+    let ui = Ui::new().unwrap();
+    let window = WINDOW.with(|x| x.clone());
+    ui.show().unwrap();
+
+    let render = |buffer: &mut [Rgb8Pixel], repaint, rotation, by_line| {
+        window.request_redraw();
+        assert!(window.draw_if_needed(|renderer| {
+            renderer.set_repaint_buffer_type(repaint);
+            renderer.set_rendering_rotation(rotation);
+            if by_line {
+                renderer.render_by_line(Lines(buffer));
+            } else {
+                renderer.render(buffer, SIZE);
+            }
+        }));
+    };
+
+    for (scale_factor, offset) in
+        [(1., 0.), (1., 0.3), (1., 0.5), (2., 0.25), (1.25, 0.), (1.25, 1.), (1.5, 1.), (1.75, 0.)]
+    {
+        window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor });
+        window.set_size(slint::PhysicalSize::new(SIZE as u32, SIZE as u32));
+        ui.set_offset(offset);
+        for repaint in [RepaintBufferType::ReusedBuffer, RepaintBufferType::SwappedBuffers] {
+            for rotation in [
+                RenderingRotation::NoRotation,
+                RenderingRotation::Rotate90,
+                RenderingRotation::Rotate180,
+                RenderingRotation::Rotate270,
+            ] {
+                for by_line in [false, true] {
+                    let mut buffers = [(); 2].map(|_| vec![Rgb8Pixel::default(); SIZE * SIZE]);
+                    ui.set_center(slint::Color::from_rgb_u8(255, 0, 255));
+                    let [first, second] = &mut buffers;
+                    render(first, repaint, rotation, by_line);
+                    render(second, repaint, rotation, by_line);
+
+                    ui.set_center(slint::Color::from_rgb_u8(0, 255, 255));
+                    render(first, repaint, rotation, by_line);
+                    if repaint == RepaintBufferType::SwappedBuffers {
+                        render(second, repaint, rotation, by_line);
+                    } else {
+                        second.copy_from_slice(first);
+                    }
+
+                    let mut full = vec![Rgb8Pixel::default(); SIZE * SIZE];
+                    render(&mut full, RepaintBufferType::NewBuffer, rotation, by_line);
+                    assert!(
+                        *first == full && *second == full,
+                        "partial and full repaints differ with {:?}",
+                        (scale_factor, offset, repaint, rotation, by_line)
+                    );
+                }
+            }
+        }
+    }
 }

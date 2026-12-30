@@ -493,7 +493,7 @@
   }
 
   async function finishMeasuring() {
-    await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), delay(300)]);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     designSize = { width: canvas.offsetWidth, height: canvas.offsetHeight };
     canvas.dataset.slintAutoResizeToPreferred = "false";
     canvas.classList.add("fitted");
@@ -619,9 +619,14 @@
     },
   });
 
+  let previewFiles = {};
+  async function readFile(name, path) {
+    return previewFiles[path.replaceAll("\\", "/")] ?? request("tools/call", { name, arguments: { path } });
+  }
+
   let imageFailure = null;
   async function readBinaryFile(path) {
-    const result = await request("tools/call", { name: "read_binary_file", arguments: { path } });
+    const result = await readFile("read_binary_file", path);
     const block = result?.content?.[0];
     if (result?.isError || block?.type !== "resource") throw new Error(block?.text ?? "no file data");
     const bytes = Uint8Array.from(atob(block.resource.blob), (character) => character.charCodeAt(0));
@@ -640,14 +645,18 @@
   }
 
   async function readSlintFile(path) {
-    const result = await request("tools/call", { name: "read_slint_file", arguments: { path } });
+    const result = await readFile("read_slint_file", path);
     const text = result?.content?.[0]?.text ?? "";
     if (result?.isError) throw new Error(text);
     return text;
   }
 
   let instance = null;
-  async function render({ source, path, projectRoot, style }, previewId) {
+  async function render({ source, path, projectRoot, style }, previewId, files) {
+    // Hosts may relay one request at a time, so the files come first.
+    const filesRequest = path && !files &&
+      request("tools/call", { name: "read_preview_files", arguments: { previewId, path, projectRoot, style } }).catch(() => {});
+    publish({ previewId, stage: "started" }).catch(() => {});
     setAnnotationMode(false);
     toolbar.hidden = true;
     renderedInput = null;
@@ -664,7 +673,7 @@
     const projectRootUrl = projectRoot ? toFileUrl(projectRoot) : null;
     if (path) {
       showStatus(`Reading ${path}…`);
-      publish({ previewId, stage: "reading" }).catch(() => {});
+      previewFiles = files ?? (await filesRequest)?.structuredContent?.files ?? {};
       source = await readSlintFile(path);
       url = toFileUrl(path);
       // The interpreter reports only a string rejection as the import error,
@@ -687,7 +696,6 @@
     };
 
     showStatus("Loading the Slint interpreter…");
-    publish({ previewId, stage: "loading" }).catch(() => {});
     let slint;
     try {
       slint = await untilPanic(current, current.slint);
@@ -698,7 +706,6 @@
       return;
     }
     showStatus("Compiling…");
-    publish({ previewId, stage: "compiling" }).catch(() => {});
     const { component, diagnostics } = await untilPanic(
       current,
       style
@@ -784,7 +791,7 @@
       await publish({ previewId, runtime: interpreter?.runtime, error });
       return;
     }
-    await Promise.race([new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))), delay(1000)]);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await delay(SETTLE_MS);
     // Slint requests images when it draws, and draws them again once they load.
     while (activePreviewId === previewId && pendingImages.size) {
@@ -840,12 +847,11 @@
           colorScheme = recipe.colorScheme;
           applyColorScheme();
         }
-        const startPreview = async (id, inputs) => {
+        const startPreview = async (id, inputs, files) => {
           activePreviewId = id;
           crashEl.hidden = true;
           try {
-            await publish({ previewId: id, stage: "started" });
-            await render(inputs, id);
+            await render(inputs, id, files);
           } catch (error) {
             if (error instanceof Panic) return;
             if (error instanceof WebAssembly.RuntimeError) {
@@ -862,7 +868,7 @@
             await publish({ previewId: id, error: message }).catch(() => {});
           }
         };
-        startPreview(previewId, recipe);
+        startPreview(previewId, recipe, result._meta?.["slint/files"]);
         retryButton.onclick = async () => {
           retryButton.disabled = true;
           showStatus("Restarting preview…");
@@ -873,7 +879,7 @@
             const published = await request("tools/call", { name: "publish_preview", arguments: { previewId: id } });
             const inputs = publishedPreview(published).preview;
             if (published.isError || !inputs) throw new Error(published?.content?.[0]?.text ?? "No checked preview inputs returned");
-            await startPreview(id, inputs);
+            await startPreview(id, inputs, published._meta?.["slint/files"]);
           } catch (error) {
             showStatus(`Couldn't restart the preview: ${error.message ?? error}`, "error");
           } finally {

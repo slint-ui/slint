@@ -1,0 +1,51 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 200px;
+    out property <string> clicked;
+    out property <bool> test: first.is-open && sibling.is-open;
+    init => { first.show(); }
+
+    first := PopupWindow {
+        width: 100px;
+        height: 100px;
+        init => {
+            sibling.show();
+            nested.show();
+        }
+
+        nested := PopupWindow {
+            width: 80px;
+            height: 80px;
+            TouchArea { clicked => { root.clicked = "nested"; } }
+        }
+    }
+
+    Rectangle {
+        x: 10px;
+        background: blue;
+        sibling := PopupWindow {
+            width: 80px;
+            height: 80px;
+            TouchArea { clicked => { root.clicked = "sibling"; } }
+        }
+    }
+}
+
+/*
+```rust
+let instance = TestCase::new().unwrap();
+assert_eq!(slint_testing::WindowInner::from_pub(instance.window()).sub_windows().len(), 3);
+slint_testing::send_mouse_click(&instance, 20., 20.);
+assert_eq!(instance.get_clicked(), "nested");
+```
+
+```cpp
+auto instance = TestCase::create();
+assert_eq(slint_testing::active_popup_count(&*instance), 3);
+slint_testing::send_mouse_click(&*instance, 20., 20.);
+assert_eq(instance->get_clicked(), "nested");
+```
+*/

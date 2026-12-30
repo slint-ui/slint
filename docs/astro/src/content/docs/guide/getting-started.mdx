@@ -7,7 +7,7 @@ import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 import { CPP_BASE_URL, RUST_SLINT_CRATE_URL, NODEJS_BASE_URL, PYTHON_BASE_URL } from "@slint/common-files/src/utils/site-config";
 
 A Slint application is a user interface written in `.slint` files,
-connected to business logic in Rust, C++, JavaScript, or Python.
+connected to business logic in Rust, C++, JavaScript/TypeScript, or Python.
 This page gets your machine ready for that: an editor that understands `.slint`,
 the toolchain for your language, and a project to start from.
 
@@ -55,13 +55,13 @@ We also recommend [rust-analyzer](https://rust-analyzer.github.io) for Rust supp
   The template below does this automatically with CMake's `FetchContent`.
 
 The C++ documentation has its own <a href={`${CPP_BASE_URL}cmake/`}>Set Up Development Environment</a> page.
-It covers the pre-built Slint packages for Linux and Windows x86-64, which don't need Rust,
+It covers the pre-built Slint packages for Linux and Windows on x86-64 and Arm, which don't need Rust,
 and how to use Slint from an existing CMake project.
 
 </TabItem>
 <TabItem label="NodeJS" icon="node">
 
-Install [Node.js](https://nodejs.org/download/release/) 20 or newer, which includes `npm`.
+Install [Node.js](https://nodejs.org/download/release/) 22.18 or newer, which includes `npm`.
 
 The `slint-ui` package ships pre-built binaries for macOS, Windows, and Linux.
 See the <a href={NODEJS_BASE_URL}>Node.js documentation</a> for platforms that need a build from source.

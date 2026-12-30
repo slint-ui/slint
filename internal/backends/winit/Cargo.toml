@@ -22,6 +22,7 @@ path = "lib.rs"
 # Note, these features need to be kept in sync (along with their defaults) in
 # the C++ crate's CMakeLists.txt
 [features]
+svg = ["i-slint-core/svg"]
 image-pixel-format-gray8 = [
   "i-slint-core/image-pixel-format-gray8",
   "i-slint-renderer-femtovg?/image-pixel-format-gray8",
@@ -137,8 +138,8 @@ glutin-winit = { workspace = true, optional = true, default-features = false, fe
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 accesskit = { version = "0.25", optional = true }
 # accesskit_winit = { version = "0.34", optional = true, default-features = false, features = ["accesskit_unix", "async-io", "rwh_06"] }
-# The browser decodes images on the web; decode with the image and resvg crates elsewhere.
-i-slint-core = { workspace = true, features = ["image-decoders", "svg"] }
+# The browser decodes images on the web; decode them with the image crate elsewhere.
+i-slint-core = { workspace = true, features = ["image-decoders"] }
 # For encoding drag-and-drop image payloads
 image = { workspace = true }
 # For the file URIs of drag-and-drop file payloads
@@ -189,6 +190,7 @@ slint = { path = "../../../api/rs/slint", default-features = false, features = [
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = { version = "0.14.0", default-features = false }
+tempfile = { version = "3.12.0" }
 
 [package.metadata.docs.rs]
 features = ["wayland", "renderer-software", "raw-window-handle-06"]
@@ -231,3 +233,8 @@ harness = false
 [[test]]
 name = "popup_keeps_pointer_grab"
 harness = false
+
+[[test]]
+name = "wayland_compositor_exit"
+harness = false
+required-features = ["wayland", "renderer-software"]
