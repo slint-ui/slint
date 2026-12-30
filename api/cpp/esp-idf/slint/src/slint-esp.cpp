@@ -4,7 +4,6 @@
 // cSpell: ignore LOGI LOGW rgbpix
 #include <deque>
 #include <mutex>
-#include <utility>
 #include "slint-esp.h"
 #include "slint-platform.h"
 #include "esp_lcd_panel_ops.h"
@@ -18,6 +17,7 @@
 #    include "esp_lcd_mipi_dsi.h"
 #endif
 #include "esp_log.h"
+#include "esp_timer.h"
 
 static const char *TAG = "slint_platform";
 
@@ -94,8 +94,6 @@ private:
     uint32_t raster_task_stack_size = 8192;
 #endif
     class EspWindowAdapter *m_window = nullptr;
-    TickType_t last_tick = 0;
-    uint64_t total_ticks = 0;
 
     // Need to be static because we can't pass user data to the touch interrupt callback
     static TaskHandle_t task;
@@ -123,11 +121,8 @@ std::unique_ptr<slint::platform::WindowAdapter> EspPlatform<PixelType>::create_w
 template<typename PixelType>
 std::chrono::milliseconds EspPlatform<PixelType>::duration_since_start()
 {
-    // The 32-bit tick count overflows, and so does pdTICKS_TO_MS() after 49 days,
-    // so add up the ticks between calls.
-    TickType_t now = xTaskGetTickCount();
-    total_ticks += TickType_t(now - std::exchange(last_tick, now));
-    return std::chrono::milliseconds(total_ticks * 1000 / configTICK_RATE_HZ);
+    // Not the FreeRTOS tick count, which overflows because it has 32 bits.
+    return std::chrono::milliseconds(esp_timer_get_time() / 1000);
 }
 
 #if SOC_LCD_RGB_SUPPORTED && ESP_IDF_VERSION_MAJOR >= 5
@@ -297,8 +292,7 @@ void EspPlatform<PixelType>::run_event_loop()
     std::optional<PpaFrameBuffer> ppa;
 #endif
 
-    // Wake up before the tick count overflows twice, so that duration_since_start() notices.
-    TickType_t max_ticks_to_wait = portMAX_DELAY / 2;
+    TickType_t max_ticks_to_wait = portMAX_DELAY;
 
     if (touch_handle) {
         if (esp_lcd_touch_register_interrupt_callback(
