@@ -122,8 +122,16 @@ The prebuilt release binaries (see [tools-install.md](../tools-install.md)) ship
 SLINT_MCP_PORT=9315 slint-viewer ui/main.slint
 ```
 
-**C++:** released packages don't carry the `mcp` feature — build Slint from
-source with `-DSLINT_FEATURE_MCP=ON`.
+**C++:** the regular packages don't carry the `mcp` feature. If the project gets
+Slint from `slint-cpp-prebuilt.tar.gz` with `FetchContent` `(1.20+)`, configure
+with `-DSLINT_PREBUILT_DEV=ON` to use the package for development, which has it
+and also sets `SLINT_EMIT_DEBUG_INFO`. Use a separate build directory, and don't
+ship that build. Otherwise, build Slint from source with `-DSLINT_FEATURE_MCP=ON`.
+
+```sh
+cmake -B build-dev -DSLINT_PREBUILT_DEV=ON && cmake --build build-dev
+SLINT_MCP_PORT=9315 ./build-dev/my_application
+```
 
 **Headless** (CI, container, agent sandbox — no display server or GPU): also
 set `SLINT_BACKEND=headless`; the whole MCP toolset including

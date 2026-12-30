@@ -57,6 +57,16 @@ add_custom_command(TARGET my_application POST_BUILD
     COMMAND_EXPAND_LISTS)
 ```
 
+To let an AI coding assistant look at your running application and operate it, use the package for development.
+It has the <SlintRef href="guide/tooling/ai-coding-assistants/" label="MCP server" code={false} /> and system testing.
+Don't ship it with your application.
+
+```sh
+cmake -B build-dev -DSLINT_PREBUILT_DEV=ON
+cmake --build build-dev
+SLINT_MCP_PORT=9315 ./build-dev/my_application
+```
+
 To download from your own server, copy `slint-cpp-prebuilt.tar.gz` and the packages there.
 Then use its address in `FetchContent_Declare`, and set the CMake variable `SLINT_PREBUILT_BASE_URL` to the directory of the packages.
 

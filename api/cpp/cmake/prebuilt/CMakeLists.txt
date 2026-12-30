@@ -26,6 +26,8 @@ else()
     set(base_url "${default_base_url}")
 endif()
 
+option(SLINT_PREBUILT_DEV "Use the package for development, which has the MCP server and system testing" OFF)
+
 # Download ${kind}_${platform} from packages.cmake, and set ${out} to the extracted directory.
 function(_slint_fetch kind platform out)
     set(name "slint_prebuilt_${kind}")
@@ -78,7 +80,11 @@ if(NOT DEFINED "package_${platform}" OR (WIN32 AND NOT MSVC))
         "Build Slint from source instead: https://docs.slint.dev/latest/docs/cpp/cmake#build-from-sources")
 endif()
 
-_slint_fetch(package "${platform}" package_dir)
+if(SLINT_PREBUILT_DEV)
+    _slint_fetch(dev_package "${platform}" package_dir)
+else()
+    _slint_fetch(package "${platform}" package_dir)
+endif()
 
 # The packages for Linux on Arm come without the Slint compiler, and when cross-compiling,
 # the one in the package doesn't run on the host.

@@ -543,7 +543,12 @@ if(SLINT_BUILD_RUNTIME)
 
 endif(SLINT_BUILD_RUNTIME)
 
-set(CPACK_PACKAGE_NAME "Slint-cpp")
+if(SLINT_FEATURE_MCP)
+    # Not for shipping, so give it another name
+    set(CPACK_PACKAGE_NAME "Slint-cpp-dev")
+else()
+    set(CPACK_PACKAGE_NAME "Slint-cpp")
+endif()
 set(CPACK_PACKAGE_VENDOR "Slint")
 set(CPACK_VERBATIM_VARIABLES true)
 set(CPACK_PACKAGE_VERSION_MAJOR ${PROJECT_VERSION_MAJOR})
