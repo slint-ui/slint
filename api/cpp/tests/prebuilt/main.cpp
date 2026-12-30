@@ -3,9 +3,16 @@
 
 #include "app.h"
 #include <slint-testing.h>
+#include <string_view>
 
-int main()
+int main(int argc, char **argv)
 {
+    // For connecting to the MCP server
+    if (argc > 1 && std::string_view(argv[1]) == "--run") {
+        App::create()->run();
+        return 0;
+    }
+
     // Works without a display
     slint::testing::init();
 

@@ -13,6 +13,8 @@ FetchContent_Declare(Slint URL https://github.com/slint-ui/slint/releases/downlo
 FetchContent_MakeAvailable(Slint)
 ```
 
+With `-DSLINT_PREBUILT_DEV=ON`, CMake downloads the `Slint-cpp-dev` package instead, which has the MCP server and system testing.
+
 Or download a single package:
 
 | Desktop Operating System | Compiler | Architecture | Download |

@@ -24,13 +24,17 @@ list="$root/packages.cmake"
 version=""
 for file in "$@"; do
     name="$(basename "$file")"
+    kind=package
+    if [[ "$name" == Slint-cpp-dev-* ]]; then
+        kind=dev_package
+    fi
     case "$name" in
-        Slint-cpp-*-Linux-x86_64.tar.gz) entry=package_Linux-x86_64 ;;
-        Slint-cpp-*-Linux-arm64.tar.gz) entry=package_Linux-arm64 ;;
-        Slint-cpp-*-Linux-armhf.tar.gz) entry=package_Linux-armhf ;;
-        Slint-cpp-*-Darwin-arm64.tar.gz) entry=package_Darwin-arm64 ;;
-        Slint-cpp-*-win64-MSVC-AMD64.tar.gz) entry=package_Windows-x86_64 ;;
-        Slint-cpp-*-win64-MSVC-ARM64.tar.gz) entry=package_Windows-arm64 ;;
+        Slint-cpp-*-Linux-x86_64.tar.gz) entry=${kind}_Linux-x86_64 ;;
+        Slint-cpp-*-Linux-arm64.tar.gz) entry=${kind}_Linux-arm64 ;;
+        Slint-cpp-*-Linux-armhf.tar.gz) entry=${kind}_Linux-armhf ;;
+        Slint-cpp-*-Darwin-arm64.tar.gz) entry=${kind}_Darwin-arm64 ;;
+        Slint-cpp-*-win64-MSVC-AMD64.tar.gz) entry=${kind}_Windows-x86_64 ;;
+        Slint-cpp-*-win64-MSVC-ARM64.tar.gz) entry=${kind}_Windows-arm64 ;;
         slint-compiler-Linux-x86_64.tar.gz) entry=compiler_Linux-x86_64 ;;
         slint-compiler-Linux-aarch64.tar.gz) entry=compiler_Linux-arm64 ;;
         slint-compiler-Darwin-arm64.tar.gz) entry=compiler_Darwin-arm64 ;;
@@ -41,12 +45,12 @@ for file in "$@"; do
             exit 1
             ;;
     esac
-    if [[ "$name" =~ ^Slint-cpp-(nightly|[0-9]+\.[0-9]+\.[0-9]+)- ]]; then
-        if [ -n "$version" ] && [ "$version" != "${BASH_REMATCH[1]}" ]; then
+    if [[ "$name" =~ ^Slint-cpp-(dev-)?(nightly|[0-9]+\.[0-9]+\.[0-9]+)- ]]; then
+        if [ -n "$version" ] && [ "$version" != "${BASH_REMATCH[2]}" ]; then
             echo "$0: $name isn't version $version" >&2
             exit 1
         fi
-        version="${BASH_REMATCH[1]}"
+        version="${BASH_REMATCH[2]}"
     fi
     hash="$(cmake -E sha256sum "$file" | cut -d ' ' -f 1)"
     echo "set($entry \"$name\")" >> "$list"

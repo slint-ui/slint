@@ -19,6 +19,8 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/packages.cmake")
 set(SLINT_PREBUILT_BASE_URL "${default_base_url}" CACHE STRING
     "URL or directory to get the Slint binary packages from")
 
+option(SLINT_PREBUILT_DEV "Use the package for development, which has the MCP server and system testing" OFF)
+
 # Download ${kind}_${platform} from packages.cmake, and set ${out} to the extracted directory.
 function(_slint_fetch kind platform out)
     set(name "slint_prebuilt_${kind}")
@@ -56,7 +58,11 @@ if(NOT DEFINED package_${platform} OR (WIN32 AND NOT MSVC))
         "Build Slint from source instead: https://docs.slint.dev/latest/docs/cpp/cmake#build-from-sources")
 endif()
 
-_slint_fetch(package "${platform}" package_dir)
+if(SLINT_PREBUILT_DEV)
+    _slint_fetch(dev_package "${platform}" package_dir)
+else()
+    _slint_fetch(package "${platform}" package_dir)
+endif()
 
 # The packages for Linux on Arm come without the Slint compiler, and when cross-compiling,
 # the one in the package doesn't run on the host.
@@ -71,6 +77,8 @@ if(NOT SLINT_COMPILER OR SLINT_COMPILER STREQUAL "download")
     endif()
 endif()
 
+# Otherwise the cached directory wins, also after changing SLINT_PREBUILT_DEV
+unset(Slint_DIR CACHE)
 find_package(Slint CONFIG REQUIRED PATHS "${package_dir}" NO_DEFAULT_PATH)
 
 # Make the imported targets visible in the project that uses FetchContent.

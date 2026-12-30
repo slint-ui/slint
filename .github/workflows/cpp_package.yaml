@@ -16,6 +16,8 @@ env:
     MACOSX_DEPLOYMENT_TARGET: "11.0"
     # Keep in sync with features in nightly_snapshot.yaml, slint_tool_binary.yaml, api/node/Cargo.toml, and api/python/slint/Cargo.toml
     SLINT_BINARY_FEATURES: "-DSLINT_FEATURE_BACKEND_LINUXKMS_LIBINPUT=ON -DSLINT_FEATURE_BACKEND_WINIT=ON -DSLINT_FEATURE_RENDERER_FEMTOVG=ON -DSLINT_FEATURE_RENDERER_SKIA=ON -DSLINT_FEATURE_RENDERER_SOFTWARE=ON -DSLINT_FEATURE_LIVE_PREVIEW=ON"
+    # Additional features of the packages for development, which aren't for shipping
+    SLINT_DEV_FEATURES: "-DSLINT_FEATURE_MCP=ON -DSLINT_FEATURE_SYSTEM_TESTING=ON"
     SLINT_MCU_FEATURES: "-DSLINT_FEATURE_FREESTANDING=ON -DSLINT_FEATURE_RENDERER_SOFTWARE=ON"
     # env variable used by espup https://github.com/esp-rs/espup?tab=readme-ov-file#github-api
     GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -93,6 +95,18 @@ jobs:
               with:
                   name: cpp_bin-archive-${{ matrix.package_suffix }}
                   path: ${{ runner.workspace }}/cppbuild/archive/Slint-cpp-*.tar.gz
+            - name: Build the package for development
+              shell: bash
+              working-directory: ${{ runner.workspace }}/cppbuild
+              run: |
+                  cmake . ${{ env.SLINT_DEV_FEATURES }}
+                  cmake --build . --config Release
+                  cpack -C Release -G TGZ -B dev
+            - name: "Upload the C++ package for development"
+              uses: actions/upload-artifact@v7
+              with:
+                  name: cpp_bin-dev-${{ matrix.package_suffix }}
+                  path: ${{ runner.workspace }}/cppbuild/dev/Slint-cpp-dev-*.tar.gz
 
     cmake_package_mcu_arm:
         env:
@@ -209,6 +223,17 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.rust_target }}
                   path: build/Slint-cpp-*
+            - name: Build the package for development
+              working-directory: build
+              run: |
+                  cmake . ${{ env.SLINT_DEV_FEATURES }}
+                  cmake --build . --parallel
+                  cpack -G TGZ -B dev
+            - name: "Upload the C++ package for development"
+              uses: actions/upload-artifact@v7
+              with:
+                  name: cpp_bin-dev-${{ matrix.rust_target }}
+                  path: build/dev/Slint-cpp-dev-*.tar.gz
 
     # A small archive for CMake's FetchContent, which downloads the package for the target platform
     cmake_package_prebuilt:
@@ -262,6 +287,24 @@ jobs:
                   cmake build
                   cmake --build build --config Release
                   ctest --test-dir build -C Release --output-on-failure
+            - name: Switch to the package for development
+              shell: bash
+              run: |
+                  cmake build -DSLINT_PREBUILT_DEV=ON
+                  cmake --build build --config Release
+                  ctest --test-dir build -C Release --output-on-failure
+            - name: Connect to the MCP server
+              shell: bash
+              run: |
+                  program=build/prebuilt_test
+                  if [ "$RUNNER_OS" = Windows ]; then
+                      program=build/Release/prebuilt_test.exe
+                  fi
+                  SLINT_BACKEND=headless SLINT_MCP_PORT=9315 "$program" --run &
+                  curl -sS --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:9315/mcp \
+                      -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+                      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep take_screenshot
+                  kill $!
 
     cmake_slint_compiler:
         env:
