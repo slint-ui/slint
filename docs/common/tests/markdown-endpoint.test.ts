@@ -336,6 +336,103 @@ test("llms.txt links are root-relative without a site", async () => {
     );
 });
 
+test("llms.txt links related sites after the overview", async () => {
+    const response = renderLlmsTxt(
+        [
+            entry({ id: "index", data: { title: "Overview" } }),
+            entry({ id: "guide/intro", data: { title: "Intro" } }),
+        ],
+        {
+            title: "T",
+            summary: "S",
+            basePath: "/1.0/docs/slint/",
+            site: "https://example.com/1.0/docs/slint/",
+            related: {
+                heading: "Language APIs",
+                links: [
+                    {
+                        title: "Python",
+                        href: "/1.0/docs/slint/../python/llms.txt",
+                    },
+                ],
+            },
+        },
+    );
+    assert.equal(
+        await response.text(),
+        `# T
+
+> S
+
+## Overview
+
+- [Overview](https://example.com/1.0/docs/slint/index.md)
+
+## Language APIs
+
+- [Python](https://example.com/1.0/docs/python/llms.txt)
+
+## Guide
+
+- [Intro](https://example.com/1.0/docs/slint/guide/intro.md)
+`,
+    );
+});
+
+test("imported Markdown files replace their component", async () => {
+    const projectRoot = projectRootWith({
+        "src/generated/_Color.md":
+            "---\ntitle: Color\n---\n\n* **`red`**: Like $& a rose.\n",
+    });
+    const res = renderMarkdownResponse(
+        entry({
+            filePath: "src/docs/enums.mdx",
+            body: `import { Card } from "@astrojs/starlight/components";
+import Color from "/src/generated/_Color.md"
+import Same from "../generated/_Color.md";
+
+## Color
+
+<Color />
+
+<Same/>
+
+<Other />
+`,
+        }),
+        { projectRoot },
+    );
+    assert.equal(
+        await res.text(),
+        `---
+---
+import { Card } from "@astrojs/starlight/components";
+
+## Color
+
+* **\`red\`**: Like $& a rose.
+
+* **\`red\`**: Like $& a rose.
+
+<Other />
+`,
+    );
+});
+
+test("imported Markdown with imports of its own fails", () => {
+    const projectRoot = projectRootWith({
+        "src/_a.md": 'import B from "./_b.md"\n\n<B />\n',
+    });
+    assert.throws(
+        () =>
+            renderMarkdownResponse(
+                entry({ body: 'import A from "/src/_a.md"\n\n<A />\n' }),
+                { projectRoot },
+            ),
+        /has imports itself/,
+    );
+});
+
 const SC_PAGE = `import SC from '@slint/common-files/src/components/SC.astro';
 import OnlyInSC from '@slint/common-files/src/components/OnlyInSC.astro';
 import NotInSC from '@slint/common-files/src/components/NotInSC.astro';

@@ -37,9 +37,10 @@ export interface MarkdownEndpointOptions {
      */
     linkMap?: Record<string, MarkdownLinkTarget>;
     /**
-     * Absolute path of the Astro project root. When set, `?raw` imports and
-     * the `<Code>` components consuming them are inlined as fenced code
-     * blocks. Sites whose pages don't import code from files omit this.
+     * Absolute path of the Astro project root. When set, imported Markdown
+     * files are inlined, and so are `?raw` imports with the `<Code>` components
+     * consuming them, as fenced code blocks.
+     * Sites whose pages don't import files omit this.
      */
     projectRoot?: string;
     /**
@@ -82,6 +83,8 @@ export interface LlmsTxtOptions {
     basePath: string;
     /** Absolute site URL. Without it, the links are root-relative. */
     site?: URL | string;
+    /** A section after the overview that links to other sites. */
+    related?: { heading: string; links: { title: string; href: string }[] };
 }
 
 /**
@@ -112,6 +115,11 @@ export function renderLlmsTxt(
                 : `- [${title}](${url})`;
         sections.set(folder, [...(sections.get(folder) ?? []), line]);
     }
+    const { related } = options;
+    const relatedLines = related?.links.map(({ title, href }) => {
+        const url = options.site ? new URL(href, options.site).href : href;
+        return `- [${title}](${url})`;
+    });
     let body = `# ${options.title}\n\n> ${options.summary}\n`;
     for (const [folder, lines] of sections) {
         if (lines.length === 0) {
@@ -123,6 +131,9 @@ export function renderLlmsTxt(
                 : folder[0].toUpperCase() +
                   folder.slice(1).replaceAll("-", " ");
         body += `\n## ${heading}\n\n${lines.join("\n")}\n`;
+        if (folder === "" && related && relatedLines) {
+            body += `\n## ${related.heading}\n\n${relatedLines.join("\n")}\n`;
+        }
     }
     return new Response(body, {
         headers: { "Content-Type": "text/markdown; charset=utf-8" },
@@ -151,6 +162,7 @@ export function renderMarkdownResponse(
         body = simplifyApiReferenceHtml(body);
     }
     if (options.projectRoot) {
+        body = inlineMarkdownImports(body, options.projectRoot, entry.filePath);
         body = inlineRawCodeImports(body, options.projectRoot, entry.filePath);
     }
     if (options.linkMap) {
@@ -306,6 +318,52 @@ function resolveLinkComponents(
         const label = parsed.label ?? type;
         return `[${label}](${basePath}${toMarkdownHref(linkMap[type].href)})`;
     });
+}
+
+// Pages include generated Markdown, such as the values of an enum, by importing
+// the file and using it as a component. Put the file's text in its place.
+const MARKDOWN_IMPORT_RE =
+    /^import\s+(\w+)\s+from\s+["']([^"']+\.mdx?)["'];?[ \t]*\n?/gm;
+const FRONTMATTER_RE = /^---\n[\s\S]*?\n---\n/;
+
+function inlineMarkdownImports(
+    body: string,
+    projectRoot: string,
+    entryFilePath?: string,
+): string {
+    const page = entryFilePath ?? "<unknown page>";
+    const contents = new Map<string, string>();
+    const withoutImports = body.replace(
+        MARKDOWN_IMPORT_RE,
+        (_whole, name: string, importPath: string) => {
+            const file = importPath.startsWith("/")
+                ? join(projectRoot, importPath)
+                : join(projectRoot, dirname(entryFilePath ?? ""), importPath);
+            contents.set(
+                name,
+                readFileSync(file, "utf-8").replace(FRONTMATTER_RE, "").trim(),
+            );
+            return "";
+        },
+    );
+    if (contents.size === 0) {
+        return body;
+    }
+    return withoutImports.replace(
+        /<([A-Z]\w*)\s*\/>/g,
+        (whole, name: string) => {
+            const content = contents.get(name);
+            if (content === undefined) {
+                return whole;
+            }
+            if (/^import\s/m.test(content)) {
+                throw new Error(
+                    `${page}: the imported "${name}" has imports itself — teach the markdown endpoint to resolve them`,
+                );
+            }
+            return content;
+        },
+    );
 }
 
 // Pages include code examples via Vite raw imports —

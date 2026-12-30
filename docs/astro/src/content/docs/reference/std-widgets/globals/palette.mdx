@@ -73,6 +73,22 @@ Defines the brush that is used for borders such as separators and widget borders
 Read this property to determine the color scheme used by the palette.
 Set this property to force a dark or light color scheme. All styles
 except for the Qt style support setting a dark or light color scheme.
+Set it to `ColorScheme.unknown` to follow the system's color scheme again.
+The property then reads `ColorScheme.unknown`, not the system's color scheme.
+
+```slint
+import { ComboBox, Palette } from "std-widgets.slint";
+
+export component Example inherits Window {
+    property <[ColorScheme]> schemes: [ColorScheme.unknown, ColorScheme.light, ColorScheme.dark];
+    background: Palette.background;
+    ComboBox {
+        model: ["System", "Light", "Dark"];
+        current-index: 0;
+        selected => { Palette.color-scheme = root.schemes[self.current-index]; }
+    }
+}
+```
 </SlintProperty>
 
 ### accent-color
