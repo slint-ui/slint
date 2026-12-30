@@ -13,6 +13,7 @@ Some convention used in the generated code:
 */
 
 use super::accessor_names::{self, AccessorKind};
+use super::runtime_features::{RuntimeFeature, required_runtime_features};
 use crate::CompilerConfiguration;
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::SourceLocation;
@@ -307,6 +308,7 @@ pub fn generate(
         return Ok(Default::default());
     }
 
+    let feature_checks = generate_feature_checks(&llr);
     let inner_module = generate_types(&doc.used_types.borrow().structs_and_enums, &llr);
 
     // Each sub-component in its own module: rustc doesn't split a module into several codegen
@@ -365,6 +367,7 @@ pub fn generate(
     Ok(quote! {
         mod #generated_mod {
             #module_header
+            #feature_checks
             #(#library_imports)*
             #inner_module
             #(#globals)*
@@ -394,6 +397,42 @@ pub(super) fn generate_module_header() -> TokenStream {
         use slint::private_unstable_api::re_exports as sp;
         use sp::{RepeatedItemTree as _, ModelExt as _, Model as _, ItemTree as _};
     }
+}
+
+/// Generate the checks that the `slint` crate has the features that `unit` needs.
+fn generate_feature_checks(unit: &llr::CompilationUnit) -> TokenStream {
+    let checks = required_runtime_features(unit).into_iter().map(|(feature, usage)| {
+        let (name, problem) = match feature {
+            RuntimeFeature::Images => (
+                "images",
+                "image decoding is not enabled in this build of Slint. Enable the 'std' feature and a renderer feature of the 'slint' crate, or use EmbedResourcesKind::EmbedForSoftwareRenderer in slint-build",
+            ),
+            RuntimeFeature::Svg => (
+                "svg",
+                "SVG support is not enabled in this build of Slint. Enable the 'svg' feature of the 'slint' crate",
+            ),
+            RuntimeFeature::ImageFormats => (
+                "image_formats",
+                "support for its format is not enabled in this build of Slint. Enable the 'image-default-formats' feature of the 'slint' crate",
+            ),
+            RuntimeFeature::Path => (
+                "path",
+                "path rendering is not enabled in this build of Slint. Enable the 'std' or 'software-renderer-path' feature of the 'slint' crate",
+            ),
+            RuntimeFeature::NativeStyle => (
+                "native_style",
+                "the Qt backend is not available in this build of Slint. Install Qt and enable the 'backend-qt' feature of the 'slint' crate, or select another style",
+            ),
+            RuntimeFeature::SystemTray => (
+                "system_tray",
+                "system tray support is not enabled in this build of Slint. Enable the 'system-tray' feature of the 'slint' crate",
+            ),
+        };
+        let message = format!("The Slint code uses {usage}, but {problem}");
+        let name = format_ident!("{name}");
+        quote!(slint::private_unstable_api::required_features::#name!(#message);)
+    });
+    quote!(#(#checks)*)
 }
 
 /// Generate the definitions of the structs and enums, as the inner module's token stream.

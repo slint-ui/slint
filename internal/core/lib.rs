@@ -23,6 +23,62 @@ extern crate std;
 
 pub const IMAGE_DECODERS_ENABLED: bool = cfg!(feature = "image-decoders");
 
+/// One macro per optional feature that generated code may need,
+/// to invoke with the error message to show if the feature is missing.
+pub mod required_features {
+    /// Accepts the use of a feature that is available.
+    #[macro_export]
+    macro_rules! feature_available {
+        ($message:literal) => {};
+    }
+
+    /// Fails the compilation with `$message` for the use of a feature that is missing.
+    #[macro_export]
+    macro_rules! feature_missing {
+        ($message:literal) => {
+            ::core::compile_error!($message);
+        };
+    }
+
+    cfg_select! {
+        // The browser decodes the images.
+        all(
+            target_arch = "wasm32",
+            not(target_os = "emscripten"),
+            feature = "std",
+            not(feature = "image-decoders")
+        ) => {
+            pub use crate::feature_available as images;
+            pub use crate::feature_available as image_formats;
+            pub use crate::feature_available as svg;
+        }
+        _ => {
+            cfg_select! {
+                feature = "image-decoders" => { pub use crate::feature_available as images; }
+                _ => { pub use crate::feature_missing as images; }
+            }
+            cfg_select! {
+                feature = "image-default-formats" => { pub use crate::feature_available as image_formats; }
+                _ => { pub use crate::feature_missing as image_formats; }
+            }
+            cfg_select! {
+                feature = "svg" => { pub use crate::feature_available as svg; }
+                _ => { pub use crate::feature_missing as svg; }
+            }
+        }
+    }
+
+    cfg_select! {
+        feature = "path" => { pub use crate::feature_available as path; }
+        _ => { pub use crate::feature_missing as path; }
+    }
+
+    cfg_select! {
+        any(feature = "system-tray", feature = "testing") => { pub use crate::feature_available as system_tray; }
+        _ => { pub use crate::feature_missing as system_tray; }
+    }
+}
+
 #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]
 pub mod unsafe_single_threaded;
 #[cfg(all(not(feature = "std"), not(feature = "unsafe-single-threaded")))]

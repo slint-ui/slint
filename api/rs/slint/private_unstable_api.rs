@@ -201,6 +201,11 @@ pub fn invalid_dyn_index(dyn_index: u32) -> ! {
     panic!("invalid dyn_index {dyn_index}")
 }
 
+pub mod required_features {
+    pub use i_slint_backend_selector::required_native_style as native_style;
+    pub use i_slint_core::required_features::*;
+}
+
 /// internal re_exports used by the macro generated
 pub mod re_exports {
     pub use super::{invalid_dyn_index, layout_cache_entry, unwrap};

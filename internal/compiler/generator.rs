@@ -24,6 +24,8 @@ pub mod accessor_names;
 pub mod cpp;
 #[cfg(feature = "cpp")]
 pub mod cpp_live_preview;
+#[cfg(any(feature = "cpp", feature = "rust"))]
+mod runtime_features;
 #[cfg(feature = "rust")]
 pub mod rust;
 #[cfg(feature = "rust")]
