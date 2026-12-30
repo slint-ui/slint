@@ -1,0 +1,100 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Text can be dropped into a TextInput.
+
+export global Api {
+    pure callback string-to-transfer(string) -> data-transfer;
+}
+
+export component TestCase inherits Window {
+    pure callback string-to-transfer <=> Api.string-to-transfer;
+    width: 200px;
+    height: 200px;
+
+    out property <string> target-text <=> target.text;
+    out property <int> target-anchor: target.anchor-position-byte-offset;
+    out property <int> target-cursor: target.cursor-position-byte-offset;
+    out property <bool> target-has-focus: target.has-focus;
+    out property <string> read-only-text <=> read-only.text;
+    out property <string> number-text <=> number.text;
+    in property <string> drag-area-text: "XY";
+
+    target := TextInput {
+        y: 40px;
+        width: 100%;
+        height: 30px;
+        text: "abc";
+    }
+    DragArea {
+        y: 80px;
+        width: 100%;
+        height: 30px;
+        allow-copy: true;
+        data: Api.string-to-transfer(root.drag-area-text);
+    }
+    read-only := TextInput {
+        y: 120px;
+        width: 100%;
+        height: 30px;
+        text: "ro";
+        read-only: true;
+    }
+    number := TextInput {
+        y: 160px;
+        width: 100%;
+        height: 30px;
+        text: "1";
+        input-type: InputType.number;
+    }
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, LogicalPosition, platform::PointerEventButton};
+
+let instance = TestCase::new().unwrap();
+// A path also comes as a file, as from a file manager
+instance.on_string_to_transfer(|text| {
+    let mut data = slint::DataTransfer::default();
+    if text.starts_with('/') {
+        data.set_file_paths([text.as_str()]);
+    }
+    data.set_plain_text(text);
+    data
+});
+
+let drag = |from: (f32, f32), to: (f32, f32)| {
+    // Not a double click
+    slint_testing::mock_elapsed_time(1000);
+    let button = PointerEventButton::Left;
+    let position = LogicalPosition::new(from.0, from.1);
+    instance.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    // Past the drag threshold
+    let position = LogicalPosition::new(from.0 + 20., from.1);
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position });
+    let position = LogicalPosition::new(to.0, to.1);
+    instance.window().dispatch_event(WindowEvent::PointerMoved { position });
+    instance.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+};
+let end_of_target = (195., 55.);
+
+// Text dropped from a DragArea is inserted and selected
+drag((10., 95.), end_of_target);
+assert_eq!(instance.get_target_text(), "abcXY");
+assert_eq!(instance.get_target_anchor(), 3);
+assert_eq!(instance.get_target_cursor(), 5);
+assert!(instance.get_target_has_focus());
+
+// A read-only input or one whose input type refuses the text doesn't take it
+drag((10., 95.), (195., 135.));
+assert_eq!(instance.get_read_only_text(), "ro");
+drag((10., 95.), (195., 175.));
+assert_eq!(instance.get_number_text(), "1");
+
+// A drag that carries file paths isn't taken, even with text
+instance.set_drag_area_text("/tmp/a.txt".into());
+drag((10., 95.), end_of_target);
+assert_eq!(instance.get_target_text(), "abcXY");
+```
+*/

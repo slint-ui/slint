@@ -1347,11 +1347,10 @@ impl WindowInner {
                         // Seed `proposed-action` for the dropped callback with the action the
                         // target last chose during hover; the callback's return value will
                         // become the final action reported to the source.
-                        let hovered = target_weak
-                            .upgrade()
-                            .and_then(|t| t.downcast::<crate::items::DropArea>())
-                            .map(|d| d.as_pin_ref().current_action())
-                            .unwrap_or(crate::items::DragAction::None);
+                        let hovered =
+                            target_weak.upgrade().map_or(crate::items::DragAction::None, |t| {
+                                crate::items::drop_target_action(&t)
+                            });
                         drop_event.proposed_action = hovered;
                         drop_event.position = crate::lengths::logical_position_to_api(*position);
                         event = MouseEvent::Drop { event: drop_event, allowed };
@@ -1359,7 +1358,7 @@ impl WindowInner {
                             pending_drag_finished = Some((s, Some(target_weak)));
                         }
                     } else {
-                        // No DropArea accepted the most recent DragMove. Tear the drag
+                        // No drop target accepted the most recent DragMove. Tear the drag
                         // down via Exit instead of converting to Drop so a non-accepting
                         // DropArea under the cursor doesn't fire `dropped`, and so the
                         // underlying Release doesn't reach hit-tested items as a
@@ -1659,20 +1658,17 @@ impl WindowInner {
             && let Some(source) = source_weak.upgrade()
             && let Some(drag_area) = source.downcast::<crate::items::DragArea>()
         {
-            // The action `dropped` returned is now sitting on the target's `current_action`.
+            // The action the drop returned is now the target's action.
             // For a cancelled drag (no target) we just report None.
-            let target = target_weak
-                .and_then(|w| w.upgrade())
-                .and_then(|i| i.downcast::<crate::items::DropArea>());
+            let target = target_weak.and_then(|w| w.upgrade());
             let action = target
                 .as_ref()
-                .map(|d| d.as_pin_ref().current_action())
-                .unwrap_or(crate::items::DragAction::None);
+                .map_or(crate::items::DragAction::None, crate::items::drop_target_action);
             drag_area.as_pin_ref().finish_drag(action);
             // The drag is over: reset the target's `current_action` so it matches
             // `has_drag` and the docstring ("none when no drag is hovering").
             if let Some(target) = target {
-                target.as_pin_ref().current_action.set(crate::items::DragAction::None);
+                crate::items::reset_drop_target(&target);
             }
         }
 
@@ -1697,7 +1693,7 @@ impl WindowInner {
     }
 
     /// Dispatch a drag and drop event.
-    /// Returns the action negotiated with the accepting `DropArea`, or `None` when none accepted.
+    /// Returns the action negotiated with the accepting drop target, or `None` when none accepted.
     ///
     /// Drag and drop is the one kind of input that backends don't deliver through
     /// [`crate::api::Window::dispatch_event_with_result()`]:

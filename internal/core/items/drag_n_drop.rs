@@ -3,7 +3,7 @@
 
 use super::{
     BuiltInMouseCursor, DragAction, DragActionArg, DropEvent, Item, ItemConsts, ItemRc,
-    PointerEventButton, RenderingResult,
+    PointerEventButton, RenderingResult, TextInput,
 };
 use crate::Coord;
 use crate::cursor::MouseCursorInner;
@@ -281,6 +281,26 @@ impl DragArea {
     pub(crate) fn finish_drag(self: Pin<&Self>, action: DragAction) {
         self.dragging.set(false);
         Self::FIELD_OFFSETS.drag_finished().apply_pin(self).call(&(action,));
+    }
+}
+
+/// The action that the drop target `item` chose for the drag over it, or that its drop returned.
+pub(crate) fn drop_target_action(item: &ItemRc) -> DragAction {
+    if let Some(drop_area) = item.downcast::<DropArea>() {
+        drop_area.as_pin_ref().current_action()
+    } else if let Some(text_input) = item.downcast::<TextInput>() {
+        text_input.drop_action.get()
+    } else {
+        DragAction::None
+    }
+}
+
+/// Clears the action of the drop target `item` once the drag is over.
+pub(crate) fn reset_drop_target(item: &ItemRc) {
+    if let Some(drop_area) = item.downcast::<DropArea>() {
+        drop_area.as_pin_ref().current_action.set(DragAction::None);
+    } else if let Some(text_input) = item.downcast::<TextInput>() {
+        text_input.drop_action.set(DragAction::None);
     }
 }
 
