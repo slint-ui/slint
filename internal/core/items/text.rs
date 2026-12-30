@@ -1213,6 +1213,7 @@ impl Item for TextInput {
         if self.has_focus() {
             let window_inner = crate::window::WindowInner::from_pub(window_adapter.window());
             window_inner.set_text_input_focused(false);
+            window_inner.focused_cursor_rect.set(None);
         }
     }
 
@@ -1665,6 +1666,11 @@ impl Item for TextInput {
                 self.show_cursor(window_adapter);
                 let window_inner = WindowInner::from_pub(window_adapter.window());
                 window_inner.set_text_input_focused(true);
+                window_inner.focused_cursor_rect.set(Some(|item, window_adapter| {
+                    item.downcast::<TextInput>()
+                        .map(|text_input| text_input.as_pin_ref().cursor_rect(window_adapter, item))
+                        .unwrap_or_default()
+                }));
                 // Keep the IME cursor rectangle in sync when the TextInput moves, e.g. in a Flickable
                 window_inner.track_focus_item_position(self_rc, |item, window_adapter| {
                     if let Some(text_input) = item.downcast::<TextInput>() {
@@ -1692,7 +1698,9 @@ impl Item for TextInput {
                         .anchor_position_byte_offset
                         .set(self.as_ref().cursor_position_byte_offset());
                 }
-                WindowInner::from_pub(window_adapter.window()).set_text_input_focused(false);
+                let window_inner = WindowInner::from_pub(window_adapter.window());
+                window_inner.set_text_input_focused(false);
+                window_inner.focused_cursor_rect.set(None);
                 self.commit_preedit(window_adapter, self_rc);
             }
         }
@@ -2886,6 +2894,7 @@ impl TextInput {
         window_adapter: &Rc<dyn WindowAdapter>,
         self_rc: &ItemRc,
     ) {
+        WindowInner::from_pub(window_adapter.window()).input_method_enabled.set(true);
         if let Some(w) = window_adapter.internal(crate::InternalToken) {
             w.input_method_request(InputMethodRequest::Enable(
                 self.ime_properties(window_adapter, self_rc),

@@ -946,6 +946,14 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     /// True while the focus moves between items.
     focus_changing: Cell<bool>,
+    /// True while the focus item is a text input that enabled the input method.
+    pub(crate) input_method_enabled: Cell<bool>,
+    /// Returns the rectangle of the text cursor, while the focus item is a text input.
+    ///
+    /// Other items call this instead of downcasting the focus item to `TextInput`,
+    /// which would link the text editing code into every microcontroller application.
+    pub(crate) focused_cursor_rect:
+        Cell<Option<fn(&ItemRc, &Rc<dyn WindowAdapter>) -> LogicalRect>>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
     pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
@@ -1087,6 +1095,8 @@ impl WindowInner {
             click_state: ClickState::default(),
             prevent_focus_change: Default::default(),
             focus_changing: Default::default(),
+            input_method_enabled: Default::default(),
+            focused_cursor_rect: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
@@ -2075,14 +2085,7 @@ impl WindowInner {
         let change = (!focus_set_during_focus_out).then(|| move_focus(old));
         if outermost {
             self.focus_changing.set(false);
-            let takes_text_input = || {
-                self.focus_item.borrow().upgrade().is_some_and(|item| {
-                    item.downcast::<crate::items::TextInput>().is_some_and(|text_input| {
-                        text_input.as_pin_ref().user_edit_access().is_some()
-                    })
-                })
-            };
-            if was_text_input_focused && !takes_text_input() {
+            if was_text_input_focused && !self.input_method_enabled.get() {
                 self.disable_input_method();
             }
         }
@@ -3239,8 +3242,11 @@ impl WindowInner {
 
     /// Sets the global property `TextInputInterface.text-input-focused`
     pub fn set_text_input_focused(&self, value: bool) {
-        if !value && !self.focus_changing.get() {
-            self.disable_input_method();
+        if !value {
+            self.input_method_enabled.set(false);
+            if !self.focus_changing.get() {
+                self.disable_input_method();
+            }
         }
         self.pinned_fields.text_input_focused.set(value)
     }
