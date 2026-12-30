@@ -212,7 +212,7 @@ jobs:
 
     # All desktop and embedded Linux packages in one archive, for CMake's FetchContent
     cmake_package_prebuilt:
-        needs: [cmake_package_desktop, cmake_package_arm_linux]
+        needs: [cmake_package_desktop, cmake_package_arm_linux, cmake_slint_compiler]
         runs-on: ubuntu-22.04
         steps:
             - uses: actions/checkout@v7
@@ -226,8 +226,12 @@ jobs:
                   pattern: cpp_archive-*
                   path: packages
                   merge-multiple: true
+            - uses: actions/download-artifact@v8
+              with:
+                  name: slint-compiler-bin-Linux-aarch64
+                  path: packages
             - name: Combine the packages
-              run: ./scripts/package_cpp_prebuilt.sh slint-cpp-prebuilt.tar.gz packages/Slint-cpp-*.tar.gz
+              run: ./scripts/package_cpp_prebuilt.sh slint-cpp-prebuilt.tar.gz packages/Slint-cpp-*.tar.gz packages/slint-compiler-Linux-aarch64.tar.gz
             - name: "Upload the combined C++ package"
               uses: actions/upload-artifact@v7
               with:

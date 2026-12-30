@@ -10,11 +10,14 @@ cmake_minimum_required(VERSION 3.21)
 project(slint_prebuilt_test LANGUAGES CXX)
 
 include(FetchContent)
+string(REPLACE "\\" "/" SLINT_PREBUILT_URL "${SLINT_PREBUILT_URL}")
 FetchContent_Declare(Slint URL "${SLINT_PREBUILT_URL}")
 FetchContent_MakeAvailable(Slint)
 
 add_executable(prebuilt_test main.cpp)
 target_link_libraries(prebuilt_test PRIVATE Slint::Slint)
+# For slint::testing. Release packages don't define it.
+target_compile_definitions(prebuilt_test PRIVATE SLINT_FEATURE_EXPERIMENTAL)
 slint_target_sources(prebuilt_test app.slint)
 if(WIN32)
     add_custom_command(TARGET prebuilt_test POST_BUILD
