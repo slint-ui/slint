@@ -4,10 +4,31 @@
 # cSpell: ignore TOLOWER
 
 # The top-level file of slint-cpp-prebuilt.tar.gz, for use with FetchContent.
-# scripts/package_cpp_prebuilt.sh puts it next to one directory per platform.
+# It downloads the binary package for the target platform.
+# scripts/package_cpp_prebuilt.sh puts it next to packages.cmake, which lists the packages.
 
 cmake_minimum_required(VERSION 3.21)
+if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+endif()
 project(SlintPrebuilt LANGUAGES CXX)
+
+include(FetchContent)
+include("${CMAKE_CURRENT_SOURCE_DIR}/packages.cmake")
+
+set(SLINT_PREBUILT_BASE_URL "${default_base_url}" CACHE STRING
+    "URL or directory to get the Slint binary packages from")
+
+# Download ${kind}_${platform} from packages.cmake, and set ${out} to the extracted directory.
+function(_slint_fetch kind platform out)
+    set(name "slint_prebuilt_${kind}")
+    # It has no CMakeLists.txt, so this only downloads and extracts it.
+    FetchContent_Declare(${name}
+        URL "${SLINT_PREBUILT_BASE_URL}/${${kind}_${platform}}"
+        URL_HASH "SHA256=${${kind}_${platform}_sha256}")
+    FetchContent_MakeAvailable(${name})
+    set(${out} "${${name}_SOURCE_DIR}" PARENT_SCOPE)
+endfunction()
 
 function(_slint_normalize_arch arch out)
     string(TOLOWER "${arch}" arch)
@@ -27,21 +48,25 @@ if(MSVC)
 else()
     _slint_normalize_arch("${CMAKE_SYSTEM_PROCESSOR}" arch)
 endif()
-set(package_dir "${CMAKE_CURRENT_SOURCE_DIR}/${CMAKE_SYSTEM_NAME}-${arch}")
+set(platform "${CMAKE_SYSTEM_NAME}-${arch}")
 
-if(NOT EXISTS "${package_dir}" OR (WIN32 AND NOT MSVC))
+if(NOT DEFINED package_${platform} OR (WIN32 AND NOT MSVC))
     message(FATAL_ERROR
         "There is no pre-built Slint for ${CMAKE_SYSTEM_NAME} on ${arch} with ${CMAKE_CXX_COMPILER_ID}. "
         "Build Slint from source instead: https://docs.slint.dev/latest/docs/cpp/cmake#build-from-sources")
 endif()
 
-# When cross-compiling, use the host's compiler from this archive.
-# Without one, the package downloads it.
+_slint_fetch(package "${platform}" package_dir)
+
+# The packages for Linux on Arm come without the Slint compiler, and when cross-compiling,
+# the one in the package doesn't run on the host.
 if(NOT DEFINED SLINT_COMPILER)
     _slint_normalize_arch("${CMAKE_HOST_SYSTEM_PROCESSOR}" host_arch)
-    file(GLOB host_compiler "${CMAKE_CURRENT_SOURCE_DIR}/${CMAKE_HOST_SYSTEM_NAME}-${host_arch}/bin/slint-compiler*")
-    if(host_compiler)
-        set(SLINT_COMPILER "${host_compiler}")
+    set(host_platform "${CMAKE_HOST_SYSTEM_NAME}-${host_arch}")
+    file(GLOB package_compiler "${package_dir}/bin/slint-compiler*")
+    if(DEFINED compiler_${host_platform} AND NOT (package_compiler AND host_platform STREQUAL platform))
+        _slint_fetch(compiler "${host_platform}" compiler_dir)
+        file(GLOB SLINT_COMPILER "${compiler_dir}/slint-compiler*")
     endif()
 endif()
 

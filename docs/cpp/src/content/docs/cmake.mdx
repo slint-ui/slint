@@ -36,13 +36,16 @@ FetchContent_Declare(Slint URL https://github.com/slint-ui/slint/releases/downlo
 FetchContent_MakeAvailable(Slint)
 ```
 
-CMake selects the package that matches the platform you build for:
+CMake downloads only the package for the platform you build for:
 
 * Linux on x86-64, arm64, and armhf
 * macOS on Apple silicon
 * Windows on x86-64 and arm64, with MSVC
 
 This also works when cross-compiling, for example with a Yocto SDK.
+
+To download from your own server, copy `slint-cpp-prebuilt.tar.gz` and the packages there.
+Then use its address in `FetchContent_Declare`, and set the CMake variable `SLINT_PREBUILT_BASE_URL` to the directory of the packages.
 
 Alternatively, download and install a single package yourself.
 

@@ -82,7 +82,7 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.package_suffix }}
                   path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
-            # The installer can't go into the combined package, so make an archive too
+            # CMake can't use the installer, so make an archive too
             - name: cpack archive (windows)
               if: runner.os == 'Windows'
               working-directory: ${{ runner.workspace }}/cppbuild
@@ -91,7 +91,7 @@ jobs:
               if: runner.os == 'Windows'
               uses: actions/upload-artifact@v7
               with:
-                  name: cpp_archive-${{ matrix.package_suffix }}
+                  name: cpp_bin-archive-${{ matrix.package_suffix }}
                   path: ${{ runner.workspace }}/cppbuild/archive/Slint-cpp-*.tar.gz
 
     cmake_package_mcu_arm:
@@ -210,7 +210,7 @@ jobs:
                   name: cpp_bin-${{ matrix.rust_target }}
                   path: build/Slint-cpp-*
 
-    # All desktop and embedded Linux packages in one archive, for CMake's FetchContent
+    # A small archive for CMake's FetchContent, which downloads the package for the target platform
     cmake_package_prebuilt:
         needs: [cmake_package_desktop, cmake_package_arm_linux, cmake_slint_compiler]
         runs-on: ubuntu-22.04
@@ -223,16 +223,12 @@ jobs:
                   merge-multiple: true
             - uses: actions/download-artifact@v8
               with:
-                  pattern: cpp_archive-*
+                  pattern: slint-compiler-bin-*
                   path: packages
                   merge-multiple: true
-            - uses: actions/download-artifact@v8
-              with:
-                  name: slint-compiler-bin-Linux-aarch64
-                  path: packages
-            - name: Combine the packages
-              run: ./scripts/package_cpp_prebuilt.sh slint-cpp-prebuilt.tar.gz packages/Slint-cpp-*.tar.gz packages/slint-compiler-Linux-aarch64.tar.gz
-            - name: "Upload the combined C++ package"
+            - name: Create the archive
+              run: ./scripts/package_cpp_prebuilt.sh slint-cpp-prebuilt.tar.gz packages/*.tar.gz
+            - name: "Upload the archive"
               uses: actions/upload-artifact@v7
               with:
                   name: cpp_bin-prebuilt
@@ -250,11 +246,18 @@ jobs:
             - uses: ./.github/actions/install-linux-dependencies
             - uses: actions/download-artifact@v8
               with:
-                  name: cpp_bin-prebuilt
+                  pattern: cpp_bin-*
+                  path: packages
+                  merge-multiple: true
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: slint-compiler-bin-*
+                  path: packages
+                  merge-multiple: true
             - name: Build and run a program
               shell: bash
               run: |
-                  cmake -S api/cpp/tests/prebuilt -B build -DSLINT_PREBUILT_URL="${{ github.workspace }}/slint-cpp-prebuilt.tar.gz"
+                  cmake -S api/cpp/tests/prebuilt -B build -DSLINT_PREBUILT_BASE_URL="${{ github.workspace }}/packages"
                   cmake --build build --config Release
                   ctest --test-dir build -C Release --output-on-failure
 

@@ -4,14 +4,14 @@
 # cSpell: ignore DSLINT
 
 # A stand-alone project that uses the archive made by scripts/package_cpp_prebuilt.sh.
-# Configure it with -DSLINT_PREBUILT_URL=/path/to/slint-cpp-prebuilt.tar.gz
+# Configure it with -DSLINT_PREBUILT_BASE_URL=/path/to/directory, which has this archive and the packages.
 
 cmake_minimum_required(VERSION 3.21)
 project(slint_prebuilt_test LANGUAGES CXX)
 
 include(FetchContent)
-string(REPLACE "\\" "/" SLINT_PREBUILT_URL "${SLINT_PREBUILT_URL}")
-FetchContent_Declare(Slint URL "${SLINT_PREBUILT_URL}")
+string(REPLACE "\\" "/" SLINT_PREBUILT_BASE_URL "${SLINT_PREBUILT_BASE_URL}")
+FetchContent_Declare(Slint URL "${SLINT_PREBUILT_BASE_URL}/slint-cpp-prebuilt.tar.gz")
 FetchContent_MakeAvailable(Slint)
 
 add_executable(prebuilt_test main.cpp)
