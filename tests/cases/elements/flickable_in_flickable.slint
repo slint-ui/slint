@@ -287,4 +287,41 @@ let with_bounce = scroll_vertical(AutoBool::On);
 assert_eq!(with_bounce, without_bounce, "Inner bounce must not consume the outer Flickable's vertical gesture");
 ```
 
+```rust outer_intercept_after_pause_does_not_fling_inner
+// The finger pauses before the outer Flickable takes over the drag, so the inner one stays where it is.
+// The pause counts even if all events are delivered at once.
+use slint::platform::WindowEvent;
+use slint_testing::{InternalEvent, LogicalPoint, TouchPhase};
+use std::time::Duration;
+
+for delivered_at_once in [false, true] {
+    let instance = TestCase::new().unwrap();
+    let mut event_time = Duration::from_millis(1000);
+    let mut touch = |elapsed_ms: u64, x: f32, y: f32, phase: TouchPhase| {
+        event_time += Duration::from_millis(elapsed_ms);
+        if !delivered_at_once {
+            slint_testing::mock_elapsed_time(elapsed_ms);
+        }
+        instance.window().dispatch_event(WindowEvent::internal(InternalEvent::Touch { id: 0, position: LogicalPoint::new(x, y), phase, event_time: Some(event_time.into()), history: Default::default() }));
+    };
+
+    touch(0, 300., 300., TouchPhase::Started);
+    // The outer Flickable delays the press
+    slint_testing::mock_elapsed_time(120);
+    for x in [280., 240., 200., 160., 120.] {
+        touch(16, x, 300., TouchPhase::Moved);
+    }
+    let inner_x = instance.get_inner_x();
+    assert!(inner_x > 100., "The drag moves the inner Flickable: {inner_x}");
+    assert_eq!(instance.get_outer_y(), 0.);
+
+    touch(200, 120., 260., TouchPhase::Moved);
+    touch(16, 120., 240., TouchPhase::Moved);
+    assert!(instance.get_outer_y() > 0., "The outer Flickable intercepts the vertical move");
+
+    slint_testing::mock_elapsed_time(5000);
+    assert_eq!(instance.get_inner_x(), inner_x, "The inner Flickable must not fling, delivered_at_once: {delivered_at_once}");
+}
+```
+
 */

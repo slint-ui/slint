@@ -171,6 +171,21 @@ impl MouseEvent {
         }
     }
 
+    /// The time the platform sampled this event, if known
+    fn event_time(&self) -> Option<EventTime> {
+        match self {
+            MouseEvent::Pressed { event_time, .. }
+            | MouseEvent::Released { event_time, .. }
+            | MouseEvent::Moved { event_time, .. }
+            | MouseEvent::Wheel { event_time, .. }
+            | MouseEvent::Exit { event_time } => *event_time,
+            MouseEvent::PinchGesture { .. }
+            | MouseEvent::RotationGesture { .. }
+            | MouseEvent::DragMove { .. }
+            | MouseEvent::Drop { .. } => None,
+        }
+    }
+
     /// Translate the position by the given value
     pub fn translate(&mut self, vec: LogicalVector) {
         let pos = match self {
@@ -1876,7 +1891,7 @@ pub(crate) fn handle_mouse_grab(
         };
         if intercept {
             item.borrow().as_ref().input_event(
-                &MouseEvent::Exit { event_time: None },
+                &MouseEvent::Exit { event_time: mouse_event.event_time() },
                 window_adapter,
                 &item,
                 &mut mouse_input_state.cursor,
