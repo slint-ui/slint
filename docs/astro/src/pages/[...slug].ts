@@ -26,9 +26,12 @@ type Props = { entry: CollectionEntry<"docs"> };
 // Project root for resolving `?raw` code imports.
 const projectRoot = fileURLToPath(root);
 
+const pageIds = (await getCollection("docs")).map((entry) => entry.id);
+
 export const GET: APIRoute<Props> = ({ props }) =>
     renderMarkdownResponse(props.entry, {
         basePath: BASE_PATH,
+        pageIds,
         linkMap,
         projectRoot,
     });

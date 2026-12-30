@@ -26,8 +26,11 @@ export const getStaticPaths: GetStaticPaths = async () => {
 
 type Props = { entry: CollectionEntry<"docs"> };
 
+const pageIds = (await getCollection("docs")).map((entry) => entry.id);
+
 export const GET: APIRoute<Props> = ({ props }) =>
     renderMarkdownResponse(props.entry, {
         basePath: SAFETY_DOCS_BASE_PATH,
+        pageIds,
         linkMap,
     });
