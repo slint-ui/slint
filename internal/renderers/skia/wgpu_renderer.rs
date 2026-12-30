@@ -99,14 +99,14 @@ impl SkiaWGPU30Renderer {
 
     /// Render the scene to the given texture.
     ///
-    /// The texture must have `RENDER_ATTACHMENT` usage,
+    /// The texture must be 2D and have `RENDER_ATTACHMENT` usage,
     /// and on Vulkan also `COPY_SRC` and `COPY_DST`, which Skia's Vulkan backend requires.
     /// It must also have a supported format, which depends on the GPU backend:
     /// `Rgba8Unorm` and `Rgba8UnormSrgb` are supported on all backends,
     /// and `Bgra8Unorm` on Metal and Vulkan too.
     pub fn render_to_texture(&self, texture: &wgpu_30::Texture) -> Result<(), PlatformError> {
         let surface = self.surface();
-        surface.check_color_target_usage(texture)?;
+        surface.check_color_target(texture)?;
         self.renderer.invoke_rendering_notifier_setup(&*surface)?;
 
         let window_adapter = self.renderer.window_adapter()?;
@@ -133,7 +133,7 @@ impl SkiaWGPU30Renderer {
         // Also after a frame that failed, for Skia to know the image's layout in the next one,
         // and to submit Skia's work after the transition it was recorded for.
         let released = surface.backend.release_surface(gr_context, &mut skia_surface);
-        let submitted = surface.flush_and_submit(gr_context);
+        let submitted = surface.flush_and_submit(gr_context, Some(texture));
         drawn?;
         released?;
         submitted?;

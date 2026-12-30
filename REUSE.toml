@@ -411,7 +411,7 @@ SPDX-License-Identifier = "CC-BY-SA-4.0"
 
 [[annotations]]
 path = [
-  "internal/backends/linuxkms/mouse-pointer.svg",
+  "internal/backends/linuxkms/mouse-pointer.png",
   "examples/virtual_keyboard/ui/assets/**.svg",
   "examples/ffmpeg/pause.svg",
   "examples/ffmpeg/play.svg",

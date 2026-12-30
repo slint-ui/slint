@@ -665,8 +665,7 @@ impl core::fmt::Display for SelectBundledTranslationError {
     }
 }
 
-#[cfg(feature = "std")]
-impl std::error::Error for SelectBundledTranslationError {}
+impl core::error::Error for SelectBundledTranslationError {}
 
 #[cfg(feature = "ffi")]
 mod ffi {
