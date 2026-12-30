@@ -90,19 +90,18 @@ cmake --install .
 
 We also provide binary packages of Slint for use with C++, which eliminates the need to have Rust installed in your development environment.
 
-You can download one of our pre-built binaries for Linux on x86-64, arm64, and armhf, for macOS on Apple silicon, or for Windows on x86-64 and arm64:
+You can download one of our pre-built binaries for Linux on x86-64, arm64, and armhf, or for Windows on x86-64 and arm64:
 
 1. Open <https://github.com/slint-ui/slint/releases>
 2. Click on the latest release
-3. From "Assets" download the file that matches your system and architecture:
-   `Slint-cpp-XXX-Linux-*.tar.gz`, `Slint-cpp-XXX-Darwin-arm64.tar.gz` for macOS, or `Slint-cpp-XXX-win64-MSVC-*.exe`.
+3. From "Assets" download the archive (Linux) or installer (Windows) that matches your architecture:
+   `Slint-cpp-XXX-Linux-*.tar.gz` or `Slint-cpp-XXX-win64-MSVC-*.exe`.
    ("XXX" refers to the version of the latest release)
 4. Uncompress the downloaded archive or run the installer.
 
 
 After extracting the artifact or running the installer, you can place the installation directory into your
 `CMAKE_PREFIX_PATH` and `find_package(Slint)` should succeed in locating the package.
-On macOS, also set `CMAKE_BUILD_RPATH` to the `lib` sub-directory of the installation directory, so that your program finds the Slint library when it starts.
 
 
 ## Usage via CMake
