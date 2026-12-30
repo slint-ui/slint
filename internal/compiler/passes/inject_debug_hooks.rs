@@ -127,7 +127,7 @@ fn hook_existing_binding(expression: &mut Expression, id: ElementProperty) {
     if !matches!(expression, Expression::Invalid | Expression::DebugHook { .. }) {
         *expression = Expression::DebugHook {
             expression: Box::new(std::mem::take(expression)),
-            id,
+            id: Box::new(id),
             synthetic: false,
         };
     }
@@ -299,7 +299,8 @@ fn add_hooks_for_non_existent_bindings(
         };
         let id = location.property(&name);
         let mut binding: crate::expression_tree::BindingExpression =
-            Expression::DebugHook { expression: Box::new(expression), id, synthetic }.into();
+            Expression::DebugHook { expression: Box::new(expression), id: Box::new(id), synthetic }
+                .into();
         binding.priority = 0;
         let mut elem = element.borrow_mut();
         if elem.binding_cell_including_synthetic(&name).is_none() {
@@ -438,7 +439,7 @@ mod tests {
                     for (_, binding) in element.borrow().bindings_including_synthetic() {
                         binding.borrow().expression.visit_recursive(&mut |expression| {
                             if let Expression::DebugHook { id: hook_id, synthetic, .. } = expression
-                                && hook_id == &id
+                                && hook_id.as_ref() == &id
                             {
                                 assert!(!synthetic, "layout lowering must consume {name}");
                                 found = true;
@@ -538,7 +539,7 @@ mod tests {
             assert!(references_tint, "{what}: background must still reference tint, got {inner:?}");
             assert_eq!(
                 hook_id(element, "background"),
-                id,
+                *id,
                 "{what}: hook id must use the instance element location"
             );
             assert_matches!(
@@ -677,7 +678,7 @@ mod tests {
         let synthetic_hook = || -> BindingExpression {
             Expression::DebugHook {
                 expression: Box::new(Expression::NumberLiteral(0., Default::default())),
-                id: ElementProperty { property: "prop".into(), ..Default::default() },
+                id: Box::new(ElementProperty { property: "prop".into(), ..Default::default() }),
                 synthetic: true,
             }
             .into()
@@ -726,7 +727,7 @@ mod tests {
         // Real (non-synthetic hook) binding keeps priority over anything.
         let mut binding: BindingExpression = Expression::DebugHook {
             expression: Box::new(Expression::NumberLiteral(1., Default::default())),
-            id: ElementProperty { property: "prop".into(), ..Default::default() },
+            id: Box::new(ElementProperty { property: "prop".into(), ..Default::default() }),
             synthetic: false,
         }
         .into();
@@ -763,7 +764,11 @@ mod tests {
             .expect("the Transform element must bind transform-rotation");
         match &binding_expression.borrow().expression {
             Expression::DebugHook { id, synthetic, expression } => {
-                assert_eq!(id, &rotation_hook_id, "hook id must be derived from rect's location");
+                assert_eq!(
+                    id.as_ref(),
+                    &rotation_hook_id,
+                    "hook id must be derived from rect's location"
+                );
                 assert!(!synthetic, "the injected rotation hook must be non-synthetic");
                 assert_matches!(
                     **expression,
@@ -798,7 +803,7 @@ mod tests {
                 for (_, binding_expression) in elem.borrow().bindings_including_synthetic() {
                     if let Expression::DebugHook { id, .. } =
                         &binding_expression.borrow().expression
-                        && id == wanted_id
+                        && id.as_ref() == wanted_id
                     {
                         found = Some(binding_expression.borrow().expression.clone());
                     }

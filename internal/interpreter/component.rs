@@ -452,11 +452,8 @@ async fn load_images(
     document.visit_all_used_components(|component| {
         i_slint_compiler::object_tree::visit_all_expressions(component, |expression, _| {
             expression.visit_recursive(&mut |expression| {
-                if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source { path, .. },
-                    source_location,
-                    ..
-                } = expression
+                if let Expression::ImageReference { resource_ref, source_location, .. } = expression
+                    && let ImageReference::Source { path, .. } = resource_ref.as_ref()
                     && !matches!(path, SourcePath::Builtin(_))
                 {
                     references.entry(path.clone()).or_insert_with(|| {

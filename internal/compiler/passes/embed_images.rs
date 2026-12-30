@@ -108,10 +108,8 @@ pub fn read_image_headers(
     doc.visit_all_used_components(|component| {
         visit_all_expressions(component, |e, _| {
             e.visit_recursive_mut(&mut |e| {
-                if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source { path, header },
-                    ..
-                } = e
+                if let Expression::ImageReference { resource_ref, .. } = e
+                    && let ImageReference::Source { path, header } = resource_ref.as_mut()
                 {
                     *header = resource_ids.image_header(path);
                 }
@@ -202,10 +200,10 @@ fn embed_images_from_expression(
             && let Some(url) = reference_mapper_url(resource_ref)
             && let Some(mapped) = urls.get(&url).cloned().flatten()
         {
-            *resource_ref = ImageReference::from_mapped_url(mapped);
+            **resource_ref = ImageReference::from_mapped_url(mapped);
         }
 
-        match resource_ref {
+        match resource_ref.as_mut() {
             ImageReference::DataUri(data) => {
                 // Data URIs have no external file to track, so skip for
                 // Nothing (interpreter) and ListAllResources (dependency tracking).
@@ -227,7 +225,7 @@ fn embed_images_from_expression(
                         source_location,
                         font_collection,
                     );
-                    *resource_ref = image_ref;
+                    **resource_ref = image_ref;
                 }
             }
             ImageReference::Source { path, header } => {
@@ -254,7 +252,7 @@ fn embed_images_from_expression(
                         font_collection,
                     );
                     if embed_files != EmbedResourcesKind::ListAllResources {
-                        *resource_ref = image_ref;
+                        **resource_ref = image_ref;
                     }
                 }
             }

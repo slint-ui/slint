@@ -718,7 +718,7 @@ pub struct GridLayout {
     /// All the elements which will be laid out within that element.
     pub elems: Vec<GridLayoutElement>,
 
-    pub geometry: LayoutGeometry,
+    pub geometry: Box<LayoutGeometry>,
 
     /// When this GridLayout is actually the layout of a Dialog, then the cells start with all the buttons,
     /// and this variable contains their roles. The string is actually one of the values from the i_slint_core::layout::DialogButtonRole
@@ -781,7 +781,7 @@ pub struct BoxLayout {
     /// Whether this is a HorizontalLayout or a VerticalLayout
     pub orientation: Orientation,
     pub elems: Vec<LayoutItem>,
-    pub geometry: LayoutGeometry,
+    pub geometry: Box<LayoutGeometry>,
     /// The `cross-axis-alignment` property, if set.
     pub cross_alignment: Option<NamedReference>,
     /// Whether this is the one-cell wrapper [`repeated_element_layout_info`]
@@ -819,7 +819,7 @@ impl BoxLayout {
 #[derive(Debug, Clone)]
 pub struct FlexboxLayout {
     pub elems: Vec<LayoutItem>,
-    pub geometry: LayoutGeometry,
+    pub geometry: Box<LayoutGeometry>,
     pub direction: Option<NamedReference>,
     pub cross_axis_line_alignment: Option<NamedReference>,
     pub cross_axis_alignment: Option<NamedReference>,
@@ -1294,12 +1294,12 @@ pub fn repeated_element_layout_info(
             cross_axis_self_alignment: None,
             layout_order: None,
         }],
-        geometry: LayoutGeometry {
+        geometry: Box::new(LayoutGeometry {
             rect: LayoutRect::default(),
             spacing: Spacing { horizontal: None, vertical: None },
             alignment: None,
             padding: Padding { left: None, right: None, top: None, bottom: None },
-        },
+        }),
         cross_alignment: None,
         is_synthesized_repeated_merge: true,
     };
