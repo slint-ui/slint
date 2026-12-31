@@ -4,7 +4,7 @@
 use crate::Property;
 use crate::api::PlatformError;
 use crate::graphics::Color;
-use crate::input::{InternalKeyboardModifierState, PointerCapture};
+use crate::input::{InputCapture, InternalKeyEvent, InternalKeyboardModifierState, KeyEventType};
 use crate::item_tree::{ItemRc, ItemTreeRc};
 use crate::items::ColorScheme;
 use crate::lengths::LogicalLength;
@@ -61,11 +61,16 @@ pub(crate) struct PlatformContext {
     pub(crate) window_shown_hook:
         RefCell<Option<Box<dyn FnMut(&Rc<dyn crate::platform::WindowAdapter>)>>>,
     pub(crate) window_event_hook: RefCell<Option<WindowEventHook>>,
-    pub(crate) pointer_capture: RefCell<Option<Rc<dyn PointerCapture>>>,
-    /// The windows that handed a pointer capture an event or held back a delayed press for it
+    pub(crate) input_capture: RefCell<Option<Rc<dyn InputCapture>>>,
+    /// The windows that handed an input capture a pointer event or held back a delayed press for it
     /// since capturing began, each once.
-    /// Empty while there is no capture.
     captured_windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
+    /// The text of each key press an input capture took,
+    /// until a release with the same text comes.
+    taken_key_presses: RefCell<Vec<crate::SharedString>>,
+    /// The key releases an input capture took without having taken a press with the same text,
+    /// with the window they arrived in.
+    missed_key_releases: RefCell<Vec<(Weak<dyn WindowAdapter>, InternalKeyEvent)>>,
 
     contexts: RefCell<Vec<SlintContextWeak>>,
 }
@@ -93,8 +98,10 @@ impl PlatformContext {
             xdg_app_id: Default::default(),
             window_shown_hook: Default::default(),
             window_event_hook: Default::default(),
-            pointer_capture: Default::default(),
+            input_capture: Default::default(),
             captured_windows: Default::default(),
+            taken_key_presses: Default::default(),
+            missed_key_releases: Default::default(),
             contexts: Default::default(),
         })
     }
@@ -103,6 +110,28 @@ impl PlatformContext {
         let mut windows = self.captured_windows.borrow_mut();
         if !windows.iter().any(|w| core::ptr::addr_eq(w.as_ptr(), Rc::as_ptr(window))) {
             windows.push(Rc::downgrade(window));
+        }
+    }
+
+    pub(crate) fn record_captured_key(
+        &self,
+        window: &Rc<dyn WindowAdapter>,
+        event: &InternalKeyEvent,
+    ) {
+        let text = &event.key_event.text;
+        let mut taken = self.taken_key_presses.borrow_mut();
+        match event.event_type {
+            KeyEventType::KeyPressed if !event.key_event.repeat => taken.push(text.clone()),
+            KeyEventType::KeyReleased => match taken.iter().position(|t| t == text) {
+                Some(index) => {
+                    taken.swap_remove(index);
+                }
+                None => self
+                    .missed_key_releases
+                    .borrow_mut()
+                    .push((Rc::downgrade(window), event.clone())),
+            },
+            _ => {}
         }
     }
 
@@ -692,24 +721,33 @@ pub fn set_window_event_hook(
     replace_hook(hook, |platform_context| &platform_context.window_event_hook, "event hook")
 }
 
-/// Sets the capture that takes the pointer input of every window on this thread's platform.
+/// Sets the capture that takes the pointer and key input of every window on this thread's platform.
 /// Returns the previous capture, if any.
 ///
-/// The app's pointer state stays as it was until `None` ends the capture.
-/// A press, drag or gesture held since before the capture is then cancelled.
+/// The app's pointer state and held keys stay as they were until `None` ends the capture.
+/// The app then gets the key releases it missed.
+/// A press, drag or gesture held since before the capture is cancelled
+/// in each window that got pointer input while captured.
 ///
 /// With winit, the operating system can still complete a native drag already in flight.
-pub fn set_pointer_capture(
-    capture: Option<Rc<dyn PointerCapture>>,
-) -> Result<Option<Rc<dyn PointerCapture>>, PlatformError> {
+pub fn set_input_capture(
+    capture: Option<Rc<dyn InputCapture>>,
+) -> Result<Option<Rc<dyn InputCapture>>, PlatformError> {
     let ends = capture.is_none();
-    let previous = replace_hook(
-        capture,
-        |platform_context| &platform_context.pointer_capture,
-        "pointer capture",
-    )?;
+    let previous =
+        replace_hook(capture, |platform_context| &platform_context.input_capture, "input capture")?;
     if ends {
-        let windows = with_existing_context(|ctx| ctx.platform_context().captured_windows.take())?;
+        let (missed_key_releases, windows) = with_existing_context(|ctx| {
+            let platform_context = ctx.platform_context();
+            platform_context.taken_key_presses.take();
+            (platform_context.missed_key_releases.take(), platform_context.captured_windows.take())
+        })?;
+        for (window, event) in missed_key_releases {
+            if let Some(window) = window.upgrade() {
+                crate::window::WindowInner::from_pub(window.window())
+                    .dispatch_missed_key_release(event);
+            }
+        }
         for window in windows.iter().filter_map(Weak::upgrade) {
             crate::window::WindowInner::from_pub(window.window()).end_pointer_capture();
         }
