@@ -26,6 +26,7 @@ export component TestCase inherits Window {
             Rectangle {
                 background: @radial-gradient(circle, yellow, blue, red, green);
             }
+            if root.with-touch-area: TouchArea { }
         }
 
         // Scrolling vertical like the outer, at the bottom right
@@ -38,6 +39,7 @@ export component TestCase inherits Window {
         }
     }
 
+    in property<bool> with-touch-area;
     out property<length> outer_y: - outer.content-y;
     out property<length> inner_x: - inner.content-x;
     out property<length> nested_y: - nested.content-y;
@@ -285,6 +287,84 @@ let without_bounce = scroll_vertical(AutoBool::Off);
 assert!(without_bounce > 0., "The outer Flickable must follow the vertical gesture");
 let with_bounce = scroll_vertical(AutoBool::On);
 assert_eq!(with_bounce, without_bounce, "Inner bounce must not consume the outer Flickable's vertical gesture");
+```
+
+```rust finger_drag_direction
+// The direction in which a finger drags decides which Flickable pans.
+// That one keeps the drag until the release, and the other one never moves.
+use slint::{LogicalPosition, platform::WindowEvent};
+use slint_testing::{InternalEvent, LogicalPoint, TouchPhase};
+const DISTANCE_THRESHOLD: f32 = 8.;
+
+// Drags a finger along `path`, which maps 0 to 1 to an offset from `start`.
+// Returns how far each Flickable panned before the release, and the furthest that the outer one was.
+let drag = |instance: &TestCase, start: LogicalPoint, ms: u64, path: &dyn Fn(f32) -> (f32, f32)| {
+    let start_y = instance.get_outer_y();
+    let touch = |(x, y): (f32, f32), phase| {
+        instance.window().dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+            id: 1,
+            position: LogicalPoint::new(start.x + x, start.y + y),
+            phase,
+            event_time: None,
+            history: Default::default(),
+        }));
+    };
+    touch((0., 0.), TouchPhase::Started);
+    let mut furthest_y = 0f32;
+    for n in 1..=ms / 8 {
+        slint_testing::mock_elapsed_time(8);
+        touch(path((n * 8) as f32 / ms as f32), TouchPhase::Moved);
+        furthest_y = furthest_y.max((instance.get_outer_y() - start_y).abs());
+    }
+    let result = (instance.get_inner_x().round(), (instance.get_outer_y() - start_y).round(), furthest_y.round());
+    touch(path(1.), TouchPhase::Ended);
+    result
+};
+
+for with_touch_area in [false, true] {
+    let drag = |ms, path: &dyn Fn(f32) -> (f32, f32)| {
+        let instance = TestCase::new().unwrap();
+        instance.set_with_touch_area(with_touch_area);
+        instance.window().dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(300., 250.), delta_x: 0., delta_y: -200. });
+        slint_testing::mock_elapsed_time(3000);
+        assert_eq!(instance.get_outer_y(), 200.);
+        drag(&instance, LogicalPoint::new(300., 250.), ms, path)
+    };
+
+    // Up to 30° from the horizontal, whether the press is still delayed or not
+    for ms in [48, 96, 120, 200, 480, 960] {
+        for drift in [0., 9., 20., -40., 100.] {
+            let (x, _, furthest_y) = drag(ms, &|t| (-200. * t, drift * t));
+            assert_eq!((x, furthest_y), (200. - DISTANCE_THRESHOLD, 0.), "{ms}ms, drift {drift}, {with_touch_area}");
+        }
+    }
+
+    // Steeper than 30°
+    for ms in [48, 96, 200, 480] {
+        for sideways in [0., 15., 150.] {
+            let (x, y, _) = drag(ms, &|t| (-sideways * t, -100. * t));
+            assert_eq!((x, y), (0., 100. - DISTANCE_THRESHOLD), "{ms}ms, sideways {sideways}, {with_touch_area}");
+        }
+    }
+
+    // An arc, as a thumb draws it
+    let (x, _, furthest_y) = drag(248, &|t| (-200. * t, -25. * (t * core::f32::consts::PI).sin()));
+    assert_eq!((x, furthest_y), (200. - DISTANCE_THRESHOLD, 0.));
+
+    // A turn halfway
+    let (x, _, furthest_y) = drag(400, &|t| if t < 0.5 { (-200. * t, 0.) } else { (-100., -400. * (t - 0.5)) });
+    assert_eq!((x, furthest_y), (100. - DISTANCE_THRESHOLD, 0.));
+    let (x, y, _) = drag(400, &|t| if t < 0.5 { (0., -200. * t) } else { (-400. * (t - 0.5), -100.) });
+    assert_eq!((x, y), (0., 100. - DISTANCE_THRESHOLD));
+}
+
+// Both Flickables under the finger pan vertically, so the outer one takes a drag in any direction
+let instance = TestCase::new().unwrap();
+instance.window().dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(150., 150.), delta_x: 0., delta_y: -500. });
+slint_testing::mock_elapsed_time(3000);
+assert_eq!(instance.get_outer_y(), 500.);
+let (x, y, _) = drag(&instance, LogicalPoint::new(445., 445.), 200, &|t| (-200. * t, 40. * t));
+assert_eq!((x, y), (0., DISTANCE_THRESHOLD - 40.));
 ```
 
 */

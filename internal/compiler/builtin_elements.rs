@@ -1672,7 +1672,8 @@ fn build(l: &mut Loader) {
         ///    They go to the elements inside the `Flickable`, and then to the elements behind it.
         /// 3. Otherwise, the `Flickable` holds back each press:
         ///    1. After 100ms, it delivers the press to the elements inside it.
-        ///       Moves that don't start a flick don't reset or cancel this delay.
+        ///       Moves that don't start a flick don't reset or cancel this delay,
+        ///       but dragging a finger in a direction the `Flickable` can't scroll ends it early.
         ///    2. If the release comes before the 100ms elapse, the press and the release are delivered right away.
         ///    3. If no element inside the `Flickable` handles the press, and it doesn't start a flick,
         ///       the click goes to the parent elements of the `Flickable`, but not to other elements behind it.
@@ -1681,6 +1682,9 @@ fn build(l: &mut Loader) {
         ///    If an element inside already received the press, the drag must start within 500ms of the press,
         ///    and that element's press is canceled.
         ///    After 500ms, the element keeps the press and the `Flickable` doesn't scroll.
+        /// 5. When a `Flickable` inside another one scrolls along the other axis, the direction in which a finger drags decides:
+        ///    up to 30° from the horizontal, the horizontal one scrolls, otherwise the vertical one.
+        ///    The one that starts scrolling keeps the drag until the release.
         ///
         /// ## Wheel/Scroll Event Interaction
         ///

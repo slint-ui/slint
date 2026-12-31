@@ -1747,6 +1747,24 @@ impl MouseInputState {
         self.delayed.is_some()
     }
 
+    /// Whether `event` moves a finger in a direction that the Flickable delaying the press can't pan,
+    /// so that the press no longer needs to wait.
+    pub(crate) fn should_deliver_press_early(&self, event: &MouseEvent) -> bool {
+        let MouseEvent::Moved { position, .. } = event else { return false };
+        if !event.is_from_touch() {
+            return false;
+        }
+        let Some(DelayedPress { _timer: Some(_), original_event, .. }) = &self.delayed else {
+            return false;
+        };
+        let Some(pressed_position) = original_event.position() else { return false };
+        let delta = *position - self.offset.to_vector() - pressed_position;
+        self.top_item().is_some_and(|item| {
+            item.downcast::<crate::items::Flickable>()
+                .is_some_and(|flick| flick.as_pin_ref().drag_is_for_children(delta, &item))
+        })
+    }
+
     /// Whether the top item of the stack has the mouse grab.
     pub(crate) fn is_grabbed(&self) -> bool {
         self.grabbed
