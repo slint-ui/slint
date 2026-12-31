@@ -948,3 +948,101 @@ fn change_handlers_run_on_their_context() {
     assert_eq!(sibling.get_property("changes").unwrap(), Value::from(1));
     assert_eq!(sibling.get_property("global-changes").unwrap(), Value::from(1));
 }
+
+/// An overlay in a native popup's window goes away with the popup.
+/// It keeps that window alive, so neither would be freed otherwise.
+#[cfg(feature = "internal")]
+#[test]
+fn closing_a_native_popup_frees_its_overlays() {
+    use i_slint_core::item_tree::ItemTreeRc;
+    use i_slint_core::window::WindowInner;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let source = r#"
+        export component Overlay inherits Window { }
+        export component App inherits Window {
+            popup := PopupWindow {
+                width: 30px;
+                height: 30px;
+                close-policy: no-auto-close;
+            }
+            public function open() { popup.show(); }
+            public function close() { popup.close(); }
+        }
+    "#;
+    let result = i_slint_compiler::poll_ready(
+        crate::Compiler::default().build_from_source(source.into(), Default::default()),
+    );
+    let app = result.component("App").unwrap().create().unwrap();
+    i_slint_backend_testing::access_testing_window(app.window(), |window| {
+        window.use_native_popup(true)
+    });
+    app.invoke("open", &[]).unwrap();
+    let (popup, overlay) = {
+        let popup = i_slint_backend_testing::native_popup_windows(app.window()).unwrap().remove(0);
+        let overlay = result
+            .component("Overlay")
+            .unwrap()
+            .create_detached_with_existing_window(popup.window(), i_slint_core::InternalToken)
+            .unwrap()
+            .as_item_tree(i_slint_core::InternalToken);
+        WindowInner::from_pub(popup.window()).add_overlay(&overlay).unwrap();
+        (std::rc::Rc::downgrade(&popup), ItemTreeRc::downgrade(&overlay))
+    };
+    assert!(overlay.upgrade().is_some());
+
+    app.invoke("close", &[]).unwrap();
+    assert!(overlay.upgrade().is_none());
+    assert!(popup.upgrade().is_none());
+}
+
+/// An overlay can close the native popup that shows it while the popup updates its overlays.
+#[cfg(feature = "internal")]
+#[test]
+fn an_overlay_can_close_its_native_popup() {
+    use i_slint_core::window::WindowInner;
+
+    i_slint_backend_testing::init_no_event_loop();
+    let source = r#"
+        export component Overlay inherits Window {
+            in property <bool> shown;
+            callback created();
+            if root.shown: Rectangle { init => { root.created(); } }
+        }
+        export component App inherits Window {
+            popup := PopupWindow { close-policy: no-auto-close; }
+            public function open() { popup.show(); }
+            public function close() { popup.close(); }
+        }
+    "#;
+    let result = i_slint_compiler::poll_ready(
+        crate::Compiler::default().build_from_source(source.into(), Default::default()),
+    );
+    let app = result.component("App").unwrap().create().unwrap();
+    i_slint_backend_testing::access_testing_window(app.window(), |window| {
+        window.use_native_popup(true)
+    });
+    app.invoke("open", &[]).unwrap();
+    let popup = i_slint_backend_testing::native_popup_windows(app.window()).unwrap().remove(0);
+    let popup_window = WindowInner::from_pub(popup.window());
+    let overlays = [(); 2].map(|_| {
+        let overlay = result
+            .component("Overlay")
+            .unwrap()
+            .create_detached_with_existing_window(popup.window(), i_slint_core::InternalToken)
+            .unwrap();
+        popup_window.add_overlay(&overlay.as_item_tree(i_slint_core::InternalToken)).unwrap();
+        overlay
+    });
+    let weak_app = app.as_weak();
+    overlays[0]
+        .set_callback("created", move |_| {
+            weak_app.unwrap().invoke("close", &[]).unwrap();
+            Value::Void
+        })
+        .unwrap();
+    overlays[0].set_property("shown", true.into()).unwrap();
+
+    popup_window.ensure_tree_instantiated();
+    assert!(i_slint_backend_testing::native_popup_windows(app.window()).unwrap().is_empty());
+}
