@@ -42,7 +42,6 @@
         "@types/node": "catalog:",
         "monaco-editor": "npm:@codingame/monaco-vscode-editor-api@8.0.4",
         "monaco-languageclient": "~8.8.3",
-        "playwright-ctrf-json-reporter": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",
         "vscode": "npm:@codingame/monaco-vscode-api@8.0.4",

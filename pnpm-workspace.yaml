@@ -58,7 +58,6 @@ catalog:
   astro: 7.5.3
   cspell: 10.7.0
   playwright: 1.66.1
-  playwright-ctrf-json-reporter: 0.4.0
   rehype-external-links: 3.0.0
   sharp: 0.35.6
   starlight-links-validator: 0.27.2
