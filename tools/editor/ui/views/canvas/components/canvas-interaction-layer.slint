@@ -43,6 +43,7 @@ component SelectedCanvasFrame inherits Rectangle {
     in property <bool> show-outline-while-moving;
     callback pointer-hovered(Point);
     callback hover-suppressed();
+    callback press-started();
     callback clicked(Point);
     callback double-clicked();
     callback focus-requested();
@@ -145,6 +146,7 @@ component SelectedCanvasFrame inherits Rectangle {
         }
         control-hovered => { root.hover-suppressed(); }
         move-press-started(position) => {
+            root.press-started();
             root.geometry-identity = Snapping.selection-identity();
             root.hover-suppressed();
         }
@@ -397,13 +399,6 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
             root.text-edit-had-focus = false;
         }
     }
-    unselected-text-click-timeout := Timer {
-        interval: 500ms;
-        triggered => {
-            self.stop();
-            root.unselected-text-click-pending = false;
-        }
-    }
     private property <[SelectionRectangle]> selections:
         Api.highlight-positions(Api.current-element.source-uri, Api.current-element.offset);
 
@@ -565,6 +560,11 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
             }
             hover-suppressed => { root.suppress-hover(); }
             focus-requested => { root.real-element-selected(); }
+            press-started => {
+                // The first press selected the text, so the second reaches a different frame.
+                root.unselected-text-click-pending = root.unselected-text-click-pending
+                    && InlineTextEdit.within-click-interval();
+            }
             clicked(position) => {
                 let delta-x = (position.x - root.unselected-text-click-position.x) / 1px;
                 let delta-y = (position.y - root.unselected-text-click-position.y) / 1px;
@@ -574,7 +574,6 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
                     && Api.current-element.offset == root.unselected-text-offset
                     && delta-x * delta-x + delta-y * delta-y < 100;
                 root.unselected-text-click-pending = false;
-                unselected-text-click-timeout.stop();
                 if target-matches {
                     root.begin-text-edit();
                 }
@@ -593,6 +592,8 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
                 Hover.element.type-name,
             );
             gesture-started => {
+                root.unselected-text-click-pending = false;
+                InlineTextEdit.record-first-press();
                 root.hover-enabled = false;
                 root.hover-selection-active = true;
             }
@@ -610,7 +611,6 @@ export component CanvasInteractionLayer inherits CanvasPanTarget {
                 root.unselected-text-offset = offset;
                 root.unselected-text-click-position = position;
                 root.unselected-text-click-pending = true;
-                unselected-text-click-timeout.start();
             }
         }
 

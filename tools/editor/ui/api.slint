@@ -259,6 +259,8 @@ export global InlineTextEdit {
     in property <bool> commit-pending;
     in property <float> scale: 1;
 
+    callback record-first-press();
+    callback within-click-interval() -> bool;
     callback begin() -> InlineTextEditStart;
     callback commit(text: string) -> bool;
     private property <bool> deferred-selection;
