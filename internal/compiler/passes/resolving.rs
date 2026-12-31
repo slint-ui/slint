@@ -10,7 +10,7 @@
 //! Most of the code for the resolving actually lies in the expression_tree module
 
 use crate::builtin_functions::BuiltinFunction;
-use crate::diagnostics::{BuildDiagnostics, Help, Spanned, Suggestion};
+use crate::diagnostics::{BuildDiagnostics, Help, SourceLocation, Spanned, Suggestion};
 use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::*;
 use crate::expression_types::{
@@ -875,49 +875,13 @@ impl Expression {
             return Self::Invalid;
         };
 
-        if s.is_empty() {
-            return Expression::ImageReference {
-                resource_ref: ImageReference::None,
-                source_location: Some(node.to_source_location()),
-                nine_slice: None,
-            };
-        }
-
-        let resource_ref = if s.starts_with("data:") {
-            ImageReference::DataUri(s)
-        } else {
-            let is_absolute = crate::source_path::is_absolute(&s);
-            if let Some(error) = ctx
-                .type_loader
-                .and_then(|loader| loader.library_import_error(Some(node.source_file.path()), &s))
-            {
-                ctx.diag.push_error(error, &node);
-                return Self::Invalid;
-            }
-            let resolved = ctx
-                .type_loader
-                .filter(|_| !is_absolute)
-                .and_then(|loader| loader.resolve_import_path(Some(&(*node).clone().into()), &s));
-            let path = match resolved {
-                Some(path) => path,
-                None => {
-                    node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
-                }
-            };
-            ImageReference::Source { path, header: None }
+        let is_empty = s.is_empty();
+        let mut image = Self::resolve_image_url(s, &node, node.to_source_location(), ctx);
+        let Expression::ImageReference { nine_slice: image_nine_slice, .. } = &mut image else {
+            return image;
         };
-
-        // Slint SC decodes the image at compile time, so only a file on disk
-        // can be referenced.
-        #[cfg(feature = "slint-sc")]
-        match &resource_ref {
-            ImageReference::DataUri(_) => {
-                ctx.diag.slint_sc_error("Data URIs in @image-url() are", &node)
-            }
-            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
-                ctx.diag.slint_sc_error("URLs in @image-url() are", &node)
-            }
-            _ => {}
+        if is_empty {
+            return image;
         }
 
         let nine_slice = node
@@ -957,10 +921,68 @@ impl Expression {
             ctx.diag.slint_sc_error("Nine-slice borders in @image-url() are", &node);
         }
 
+        *image_nine_slice = nine_slice;
+        image
+    }
+
+    /// Resolves an image source, without a nine-slice.
+    /// A relative path resolves against the file of `node`.
+    /// Returns `Expression::Invalid` after reporting an error at `location`.
+    fn resolve_image_url(
+        s: SmolStr,
+        node: &SyntaxNode,
+        location: SourceLocation,
+        ctx: &mut LookupCtx,
+    ) -> Self {
+        if s.is_empty() {
+            return Expression::ImageReference {
+                resource_ref: ImageReference::None,
+                source_location: Some(location),
+                nine_slice: None,
+            };
+        }
+
+        let resource_ref = if s.starts_with("data:") {
+            ImageReference::DataUri(s)
+        } else {
+            let is_absolute = crate::source_path::is_absolute(&s);
+            if let Some(error) = ctx
+                .type_loader
+                .and_then(|loader| loader.library_import_error(Some(node.source_file.path()), &s))
+            {
+                ctx.diag.push_error_with_span(error, location);
+                return Self::Invalid;
+            }
+            let resolved = ctx
+                .type_loader
+                .filter(|_| !is_absolute)
+                .and_then(|loader| loader.resolve_import_path(Some(&node.clone().into()), &s));
+            let path = match resolved {
+                Some(path) => path,
+                None => {
+                    node.source_file.path().parent().join(&s).unwrap_or_else(|| SourcePath::new(&s))
+                }
+            };
+            ImageReference::Source { path, header: None }
+        };
+
+        // Slint SC decodes the image at compile time, so only a file on disk
+        // can be referenced.
+        #[cfg(feature = "slint-sc")]
+        match &resource_ref {
+            ImageReference::DataUri(_) => {
+                ctx.diag.slint_sc_error("Data URIs in @image-url() are", &location)
+            }
+            ImageReference::Source { path, .. } if path.as_native_path().is_none() => {
+                ctx.diag.slint_sc_error("URLs in @image-url() are", &location)
+            }
+            _ => {}
+        }
+
         Expression::ImageReference {
             resource_ref,
-            source_location: Some(node.to_source_location()),
-            nine_slice,
+            source_location: Some(location),
+            nine_slice: None,
         }
     }
 
@@ -1506,8 +1528,9 @@ impl Expression {
         let probe = markdown.replace(PLACEHOLDER, PROBE);
 
         let (_, parse_errors) = i_slint_common::styled_text::parse_interpolated::<
+            (),
             &[i_slint_common::styled_text::StyledTextParagraph],
-        >(&probe, &[]);
+        >(&probe, &[], &mut |_, _, _| None);
 
         let mut color_indices = std::collections::BTreeSet::new();
 
@@ -1550,6 +1573,50 @@ impl Expression {
             }
         }
 
+        // The errors of this parse are ignored: the probe above reports them.
+        let mut image_sources = Vec::new();
+        i_slint_common::styled_text::parse_interpolated::<
+            (),
+            &[i_slint_common::styled_text::StyledTextParagraph],
+        >(markdown, &[], &mut |_, src, range| {
+            image_sources.push((SmolStr::from(src), range));
+            None
+        });
+        let mut images = Vec::new();
+        for (src, range) in image_sources {
+            // `resolve` takes the length from the format string, which is shorter than the
+            // source where that has escapes or interpolations.
+            let location = match (
+                source_map.resolve(range.start..range.start),
+                source_map.resolve(range.end - 1..range.end),
+            ) {
+                (Some(mut start), Some(end)) => {
+                    start.span.length = end.span.offset + end.span.length - start.span.offset;
+                    start
+                }
+                _ => node.to_source_location(),
+            };
+            let error = if src.contains(PLACEHOLDER) {
+                "Interpolation is not allowed in an image source".into()
+            } else if !src.starts_with("data:")
+                && let Some(scheme) = i_slint_common::styled_text::url_scheme(&src)
+            {
+                let advice = if scheme.eq_ignore_ascii_case("data") {
+                    "Use lowercase 'data:'"
+                } else {
+                    "Write './' before a relative path that contains ':'"
+                };
+                format!("The URL scheme '{scheme}:' is not supported in an image source. {advice}")
+            } else {
+                // Slint SC rejects `@markdown`, so its images need no resolution.
+                if !ctx.diag.is_slint_sc() {
+                    images.push(Self::resolve_image_url(src, &node, location, ctx));
+                }
+                continue;
+            };
+            ctx.diag.push_error_with_span(error, location);
+        }
+
         let values = raw_exprs
             .into_iter()
             .enumerate()
@@ -1588,6 +1655,7 @@ impl Expression {
             arguments: vec![
                 Expression::StringLiteral(source_map.into_string().into()),
                 Expression::Array { element_ty: Type::StyledText, values },
+                Expression::Array { element_ty: Type::Image, values: images },
             ],
             source_location: Some(node.to_source_location()),
         }

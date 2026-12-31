@@ -310,6 +310,7 @@ public:
     }
 
     /// Parses markdown into styled text.
+    /// An image shows its alt text.
     ///
     /// Returns `std::nullopt` if the markdown contains unsupported syntax.
     static std::optional<StyledText> from_markdown(std::string_view markdown)

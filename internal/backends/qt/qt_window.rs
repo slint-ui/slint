@@ -1369,6 +1369,65 @@ pub enum GlyphBrush {
 impl GlyphRenderer for QtItemRenderer<'_> {
     type PlatformBrush = GlyphBrush;
 
+    fn draw_inline_image(
+        &mut self,
+        image: &i_slint_core::graphics::Image,
+        rect: sharedparley::PhysicalRect,
+    ) {
+        let image_inner: &ImageInner = image.into();
+        // An SVG is rasterized for the pixels it covers on the device.
+        let pixmap_size = image_inner.is_svg().then(|| {
+            let transform_scale = self.painter_max_scale();
+            let painter: &mut QPainterPtr = &mut self.painter;
+            let device_pixel_ratio = cpp! { unsafe [painter as "QPainterPtr*"] -> f32 as "float" {
+                return (*painter)->device()->devicePixelRatioF();
+            }};
+            (rect.size.cast::<f32>() * (transform_scale * device_pixel_ratio))
+                .ceil()
+                .cast_unit()
+                .cast()
+        });
+        // `image_to_pixmap` keeps no rasterization of an SVG, so it's kept here, by its size.
+        let pixmap = match pixmap_size {
+            Some(size) => {
+                let caches = ImageCaches::of_window(WindowInner::from_pub(self.window));
+                RendererImageCache::<(ImageCacheKey, _), qttypes::QPixmap>::new(caches)
+                    .image(ImageCacheKey::new(image_inner).map(|key| (key, size)), || {
+                        let pixmap = image_to_pixmap(image_inner, Some(size))?;
+                        let size = pixmap.size();
+                        Some((pixmap, size.width as usize * size.height as usize * 4))
+                    })
+                    .map(|pixmap| qttypes::QPixmap::clone(&pixmap))
+            }
+            None => image_to_pixmap(image_inner, None),
+        };
+        let Some(pixmap) = pixmap else { return };
+        let pixmap_size = pixmap.size();
+        let source_rect = qttypes::QRectF {
+            x: 0.,
+            y: 0.,
+            width: pixmap_size.width as _,
+            height: pixmap_size.height as _,
+        };
+        let dest_rect = qttypes::QRectF {
+            x: rect.origin.x as _,
+            y: rect.origin.y as _,
+            width: rect.size.width as _,
+            height: rect.size.height as _,
+        };
+        let painter: &mut QPainterPtr = &mut self.painter;
+        cpp! { unsafe [
+                painter as "QPainterPtr*",
+                pixmap as "QPixmap",
+                source_rect as "QRectF",
+                dest_rect as "QRectF"] {
+            (*painter)->save();
+            (*painter)->setRenderHint(QPainter::SmoothPixmapTransform, true);
+            (*painter)->drawPixmap(dest_rect, pixmap, source_rect);
+            (*painter)->restore();
+        }};
+    }
+
     fn platform_text_fill_brush(
         &mut self,
         brush: i_slint_core::Brush,

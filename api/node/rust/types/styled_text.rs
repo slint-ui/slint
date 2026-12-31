@@ -27,6 +27,7 @@ impl SlintStyledText {
     }
 
     /// Parses markdown into styled text.
+    /// An image shows its alt text.
     ///
     /// @throws {Error} if the markdown contains unsupported syntax.
     #[napi(factory)]

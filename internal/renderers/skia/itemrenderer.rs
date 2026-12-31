@@ -10,7 +10,9 @@ use super::{PhysicalBorderRadius, PhysicalLength, PhysicalPoint, PhysicalRect, P
 use i_slint_core::graphics::ApproxEq;
 use i_slint_core::graphics::ResolvedBrush;
 use i_slint_core::graphics::boxshadowcache::BoxShadowCache;
+use i_slint_core::graphics::cache::{ImageCaches, RendererImageCache};
 use i_slint_core::graphics::euclid::{self, Vector2D};
+use i_slint_core::graphics::{ImageCacheKey, ImageInner};
 use i_slint_core::item_rendering::{
     BorderRectLayout, CachedRenderingData, ItemCache, ItemRenderer, ItemRendererFeatures,
     LayerRenderer, RenderImage, RenderText,
@@ -1232,6 +1234,58 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
 
 impl GlyphRenderer for SkiaItemRenderer<'_> {
     type PlatformBrush = skia_safe::Paint;
+
+    fn draw_inline_image(&mut self, image: &i_slint_core::graphics::Image, rect: PhysicalRect) {
+        let target_size = rect.size.cast::<f32>() / self.scale_factor;
+        let transform_scale = self.canvas.local_to_device_as_3x3().max_scale();
+        let load = || {
+            super::cached_image::as_skia_image(
+                image.clone(),
+                &|| target_size,
+                ImageFit::Fill,
+                self.scale_factor,
+                transform_scale,
+                self.canvas,
+                self.surface,
+                self.shared_image_cache,
+            )
+        };
+        let image_inner: &ImageInner = image.into();
+        // `as_skia_image` keeps no rasterization of an SVG, so it's kept here, by its size.
+        let skia_image = if image_inner.is_svg() {
+            let Some(size) = i_slint_core::graphics::transformed_scalable_render_size(
+                image.size(),
+                ImageFit::Fill,
+                target_size,
+                self.scale_factor,
+                Default::default(),
+                transform_scale,
+            ) else {
+                return;
+            };
+            let caches = ImageCaches::of_window(WindowInner::from_pub(self.window));
+            RendererImageCache::<(ImageCacheKey, _), skia_safe::Image>::new(caches).image(
+                ImageCacheKey::new(image_inner).map(|key| (key, size)),
+                || {
+                    let image = load()?;
+                    let weight = image.image_info().compute_min_byte_size();
+                    Some((skia_safe::Image::clone(&image), weight))
+                },
+            )
+        } else {
+            load()
+        };
+        let Some(skia_image) = skia_image else {
+            return;
+        };
+        self.canvas.draw_image_rect_with_sampling_options(
+            &*skia_image,
+            None,
+            to_skia_rect(&rect),
+            skia_safe::sampling_options::FilterMode::Linear,
+            &self.default_paint().unwrap_or_default(),
+        );
+    }
 
     fn platform_text_fill_brush(
         &mut self,

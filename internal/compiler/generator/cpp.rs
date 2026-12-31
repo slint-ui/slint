@@ -5789,7 +5789,8 @@ fn compile_builtin_function_call(
         BuiltinFunction::ParseMarkdown => (|| {
             let format_string = a.next().unwrap();
             let args = a.next().unwrap();
-            format!("::slint::private_api::parse_markdown({}, {})", format_string, args)
+            let images = a.next().unwrap();
+            format!("::slint::private_api::parse_markdown({format_string}, {args}, {images})")
         })(),
         BuiltinFunction::ArrayAny => {
             format!("::slint::private_api::model_any({}, {})", a.next().unwrap(), a.next().unwrap())

@@ -2,6 +2,7 @@
 title: Strings
 description: The string and styled-text types of the Slint language.
 ---
+{/* cSpell: ignore mylib */}
 
 import SlintProperty from '@slint/common-files/src/components/SlintProperty.astro';
 import Link from '@slint/common-files/src/components/Link.astro';
@@ -188,7 +189,54 @@ To interpolate a dynamic color, the expression must be of type `color`:
 `@markdown("<font color='\{self.my-color}'>colored</font>")`.
 Interpolation inside HTML tags is only allowed in the color attribute value.
 
-Create styled text at runtime by parsing markdown with the `StyledText` API:
+Use `![alt text](source)` to put an image in the text:
+
+```slint,no-preview
+export component Example inherits Window {
+    StyledText {
+        text: @markdown("Press ![Settings](settings.png) to change the options.");
+    }
+}
+```
+
+The source is a literal that resolves like the one of [`@image-url`](../images/):
+a path relative to the `.slint` file, a library path such as `@mylib/icon.png`, or a `data:` URI.
+An interpolated source is a compile error.
+So is any other URL scheme, such as `https:` or `DATA:`.
+Write `./` before a relative path that contains `:`.
+
+The source follows Markdown syntax.
+Put a path with spaces in angle brackets, as in `![Logo](<my logo.png>)`.
+Slint doesn't decode percent-encoding, such as `%20`, in a file path.
+Reference-style images work too, and a title is ignored.
+
+An image sits in the line with its bottom on the text baseline, and the line grows to hold it.
+It has its natural size, with one logical pixel per image pixel.
+It wraps to the next line like a word.
+The minimum width of the element includes its widest image, so a layout keeps the image at its natural size.
+If you set a smaller `width`, the image shrinks and keeps its aspect ratio.
+An image inside a link is part of the link.
+Text styles don't change how an image is drawn.
+
+The alt text is plain text: Markdown inside it is dropped.
+It may be empty, or interpolated, as in `![\{name}](logo.png)`.
+It stands for the image in selected and copied text.
+A selection takes an image whole, and tints it.
+
+The alt text shows in place of the image, with the surrounding text style, in these cases:
+
+- The image can't be loaded, or the source is empty.
+- The software renderer draws with fonts embedded as bitmaps.
+- On the web, while the browser is still loading the image.
+
+When the build embeds images, a missing file fails the build.
+As with `@image-url`, two cases leave an empty gap of the image's size instead of the alt text:
+
+- A raster file has a valid header but broken contents.
+- A PNG, JPEG, GIF, or WebP file is removed after a build that didn't embed it.
+
+Create styled text at runtime by parsing markdown with the `StyledText` API.
+This reads no image file, so every image shows its alt text:
 
 <Tabs syncKey="dev-language">
 <TabItem label="Rust" icon="seti:rust">

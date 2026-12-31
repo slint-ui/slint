@@ -1337,6 +1337,14 @@ fn build(l: &mut Loader) {
         /// Underlines     | `<u>` HTML tag
         /// Text Colors    |`<font color="...">` HTML tags
         ///
+        /// An image, `![alt text](source)`, sits in the text with its bottom on the baseline, at its natural size.
+        /// It shrinks when the element is narrower than it.
+        /// In `@markdown`, the source resolves like the one of `@image-url`.
+        /// An image that can't be loaded shows its alt text, as every image from `from_markdown` does.
+        /// Every image also shows its alt text when fonts are embedded as bitmaps for the software renderer.
+        /// Like with `@image-url`, a raster image with a valid header but broken contents leaves a gap instead.
+        /// So does a PNG, JPEG, GIF, or WebP image that's removed after a build that didn't embed it.
+        ///
         /// Block quotes are indented, with a bar for each nesting level.
         /// When fonts are embedded as bitmaps for the software renderer, a quote shows as a `> ` prefix instead.
         ///
@@ -1345,7 +1353,6 @@ fn build(l: &mut Loader) {
         /// Feature          |
         /// -----------------|
         /// Headings         |
-        /// Images           |
         /// Tables           |
         /// Subscripts       |
         /// Superscripts     |

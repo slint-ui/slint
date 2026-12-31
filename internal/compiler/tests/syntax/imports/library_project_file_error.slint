@@ -13,4 +13,6 @@ import { C } from "@test-no-main-project-lib";
 export component Test {
     Image { source: @image-url("@test-broken-project-lib/logo.png"); }
 //                  >                                             <error{Use what "@test-broken-project-lib" exports instead: "@test-broken-project-lib/logo.png" is private to a library with a project file}
+    property <styled-text> md: @markdown("text ![a](@test-broken-project-lib/logo.png) text");
+//                                             >                                     <error{Use what "@test-broken-project-lib" exports instead: "@test-broken-project-lib/logo.png" is private to a library with a project file}
 }

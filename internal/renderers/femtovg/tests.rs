@@ -102,9 +102,23 @@ slint::slint! {
     }
 }
 
-// #15346
-#[test]
-fn destroy_element_after_context_loss() {
+slint::slint! {
+    #[edition = "1.20"]
+    export component ImageText inherits Window {
+        in property <bool> at-end;
+        in property <bool> shown: true;
+        // The window is 10px high, so only one of the two images is in view.
+        if shown: StyledText {
+            y: root.at-end ? 10px - self.height : 0px;
+            width: 100px;
+            height: self.preferred-height;
+            text: @markdown("![a](../../../tests/screenshots/cases/text/styled-images.png)\n\na\n\nb\n\nc\n\nd\n\n![b](../../../tests/screenshots/cases/image/border-image-rect.png)");
+        }
+    }
+}
+
+/// A test window that renders without a graphics context.
+fn test_window() -> Rc<TestWindow> {
     let renderer = FemtoVGRenderer::<TestBackend>::new_suspended();
     *renderer.canvas.borrow_mut() =
         Some(Rc::new(RefCell::new(femtovg::Canvas::new(Void).unwrap())));
@@ -113,6 +127,33 @@ fn destroy_element_after_context_loss() {
         renderer,
     });
     i_slint_core::platform::set_platform(Box::new(TestPlatform(window.clone()))).unwrap();
+    window
+}
+
+/// A text keeps the textures of its images from frame to frame, also of those scrolled out of
+/// view, and lets go of them when it goes.
+#[test]
+fn a_text_keeps_the_textures_of_its_images() {
+    let window = test_window();
+    let ui = ImageText::new().unwrap();
+    ui.show().unwrap();
+    let textures_after_a_frame = || {
+        window.renderer.render().unwrap();
+        window.renderer.texture_cache.borrow().len()
+    };
+    assert_eq!(textures_after_a_frame(), 1);
+    assert_eq!(textures_after_a_frame(), 1);
+    ui.set_at_end(true);
+    assert_eq!(textures_after_a_frame(), 2);
+    assert_eq!(textures_after_a_frame(), 2);
+    ui.set_shown(false);
+    assert_eq!(textures_after_a_frame(), 0);
+}
+
+// #15346
+#[test]
+fn destroy_element_after_context_loss() {
+    let window = test_window();
     let ui = TestCase::new().unwrap();
     ui.set_source(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::new(2, 2)));
     ui.show().unwrap();

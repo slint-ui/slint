@@ -772,6 +772,40 @@ pub struct GlyphBrush {
 impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
     type PlatformBrush = GlyphBrush;
 
+    fn draw_inline_image(&mut self, image: &i_slint_core::graphics::Image, rect: PhysicalRect) {
+        let [a, b, c, d, _, _] = self.current_state.transform.as_coeffs();
+        let target_size = rect.size.cast::<f32>() / self.scale_factor;
+        let Some(image_data) = load_image(
+            image.clone(),
+            &|| target_size,
+            ImageFit::Fill,
+            self.scale_factor,
+            i_slint_core::graphics::transform_max_scale(a as f32, b as f32, c as f32, d as f32),
+            self.texture_importer,
+            &self.image_cache,
+        ) else {
+            return;
+        };
+        let shape = kurbo::Rect::new(0., 0., image_data.width as f64, image_data.height as f64);
+        let transform = self
+            .current_state
+            .transform
+            .pre_translate(kurbo::Vec2::new(rect.origin.x as f64, rect.origin.y as f64))
+            .pre_scale_non_uniform(
+                rect.size.width as f64 / shape.width(),
+                rect.size.height as f64 / shape.height(),
+            );
+        let image_brush = peniko::ImageBrush::new((*image_data).clone());
+        self.scene.fill(
+            peniko::Fill::default(),
+            transform,
+            peniko::BrushRef::Image(image_brush.as_ref()),
+            None,
+            &shape,
+            anyrender::AntiAliasing::Enabled,
+        );
+    }
+
     fn platform_text_fill_brush(
         &mut self,
         brush: Brush,
