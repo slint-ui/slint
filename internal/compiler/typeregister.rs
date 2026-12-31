@@ -107,7 +107,7 @@ macro_rules! declare_enums {
                 }
             }
             #[cfg(any(feature = "std", feature = "serde"))]
-            pub(crate) fn all(&self) -> impl Iterator<Item = &Arc<Enumeration>> {
+            pub fn all(&self) -> impl Iterator<Item = &Arc<Enumeration>> {
                 [$(&self.$Name),*].into_iter()
             }
             #[cfg(feature = "std")]

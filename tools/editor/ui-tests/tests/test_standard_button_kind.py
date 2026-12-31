@@ -25,7 +25,7 @@ STANDARD_BUTTON_SOURCE = "StandardButtonCases.slint"
     [
         (
             "default-standard-button",
-            "OK",
+            "Ok",
             "help",
             "Help",
             b"        x: 32px;\n        y: 32px;\n",

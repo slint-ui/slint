@@ -3,23 +3,10 @@
 
 import { InspectorComboOption, Properties, PropertyValueType } from "../../../properties.slint";
 
-// cspell:ignore nesw
 export global InspectorEnumOptions {
-    out property <[InspectorComboOption]> image-fit-options: [
-        { value: "fill", label: "fill" },
-        { value: "preserve", label: "preserve" },
-        { value: "contain", label: "contain" },
-        { value: "cover", label: "cover" },
-    ];
-    out property <[InspectorComboOption]> image-rendering-options: [
-        { value: "smooth", label: "smooth" },
-        { value: "pixelated", label: "pixelated" },
-    ];
-    out property <[InspectorComboOption]> image-tiling-options: [
-        { value: "none", label: "none" },
-        { value: "repeat", label: "repeat" },
-        { value: "round", label: "round" },
-    ];
+    out property <[InspectorComboOption]> image-fit-options: Properties.enum-options("ImageFit");
+    out property <[InspectorComboOption]> image-rendering-options: Properties.enum-options("ImageRendering");
+    out property <[InspectorComboOption]> image-tiling-options: Properties.enum-options("ImageTiling");
     out property <[InspectorComboOption]> text-font-weight-options: [
         { value: "100", label: @tr("Thin") },
         { value: "200", label: @tr("Extra Light") },
@@ -31,18 +18,8 @@ export global InspectorEnumOptions {
         { value: "800", label: @tr("Extra Bold") },
         { value: "900", label: @tr("Black") },
     ];
-    out property <[InspectorComboOption]> text-horizontal-alignment-options: [
-        { value: "start", label: @tr("Start") },
-        { value: "end", label: @tr("End") },
-        { value: "left", label: @tr("Left") },
-        { value: "center", label: @tr("Center") },
-        { value: "right", label: @tr("Right") },
-    ];
-    out property <[InspectorComboOption]> text-vertical-alignment-options: [
-        { value: "top", label: @tr("Top") },
-        { value: "center", label: @tr("Center") },
-        { value: "bottom", label: @tr("Bottom") },
-    ];
+    out property <[InspectorComboOption]> text-horizontal-alignment-options: Properties.enum-options("TextHorizontalAlignment");
+    out property <[InspectorComboOption]> text-vertical-alignment-options: Properties.enum-options("TextVerticalAlignment");
     out property <[InspectorComboOption]> image-horizontal-alignment-options: [
         { value: "left", label: @tr("Left") },
         { value: "center", label: @tr("Center") },
@@ -53,91 +30,15 @@ export global InspectorEnumOptions {
         { value: "center", label: @tr("Center") },
         { value: "bottom", label: @tr("Bottom") },
     ];
-    out property <[InspectorComboOption]> text-word-wrap-options: [
-        { value: "no-wrap", label: @tr("No wrap") },
-        { value: "word-wrap", label: @tr("Word wrap") },
-        { value: "char-wrap", label: @tr("Character wrap") },
-    ];
-    out property <[InspectorComboOption]> text-overflow-options: [
-        { value: "clip", label: @tr("Clip") },
-        { value: "elide", label: @tr("Elide") },
-    ];
-    out property <[InspectorComboOption]> orientation-options: [
-        { value: "horizontal", label: @tr("Horizontal") },
-        { value: "vertical", label: @tr("Vertical") },
-    ];
-    out property <[InspectorComboOption]> scrollbar-policy-options: [
-        { value: "as-needed", label: @tr("As needed") },
-        { value: "always-on", label: @tr("Always on") },
-        { value: "always-off", label: @tr("Always off") },
-    ];
-    out property <[InspectorComboOption]> layout-alignment-options: [
-        { value: "stretch", label: @tr("Stretch") },
-        { value: "center", label: @tr("Center") },
-        { value: "start", label: @tr("Start") },
-        { value: "end", label: @tr("End") },
-        { value: "space-between", label: @tr("Space between") },
-        { value: "space-around", label: @tr("Space around") },
-        { value: "space-evenly", label: @tr("Space evenly") },
-    ];
-    out property <[InspectorComboOption]> flex-direction-options: [
-        { value: "row", label: @tr("Row") },
-        { value: "row-reverse", label: @tr("Row reverse") },
-        { value: "column", label: @tr("Column") },
-        { value: "column-reverse", label: @tr("Column reverse") },
-    ];
-    out property <[InspectorComboOption]> input-type-options: [
-        { value: "text", label: @tr("Text") },
-        { value: "password", label: @tr("Password") },
-        { value: "number", label: @tr("Number") },
-        { value: "decimal", label: @tr("Decimal") },
-        { value: "search", label: @tr("Search") },
-        { value: "email", label: @tr("Email") },
-    ];
-    out property <[InspectorComboOption]> mouse-cursor-options: [
-        { value: "default", label: @tr("Default") },
-        { value: "none", label: @tr("None") },
-        { value: "help", label: @tr("Help") },
-        { value: "pointer", label: @tr("Pointer") },
-        { value: "progress", label: @tr("Progress") },
-        { value: "wait", label: @tr("Wait") },
-        { value: "crosshair", label: @tr("Crosshair") },
-        { value: "text", label: @tr("Text") },
-        { value: "alias", label: @tr("Alias") },
-        { value: "copy", label: @tr("Copy") },
-        { value: "move", label: @tr("Move") },
-        { value: "no-drop", label: @tr("No drop") },
-        { value: "not-allowed", label: @tr("Not allowed") },
-        { value: "grab", label: @tr("Grab") },
-        { value: "grabbing", label: @tr("Grabbing") },
-        { value: "col-resize", label: @tr("Column resize") },
-        { value: "row-resize", label: @tr("Row resize") },
-        { value: "n-resize", label: @tr("North resize") },
-        { value: "e-resize", label: @tr("East resize") },
-        { value: "s-resize", label: @tr("South resize") },
-        { value: "w-resize", label: @tr("West resize") },
-        { value: "ne-resize", label: @tr("North-east resize") },
-        { value: "nw-resize", label: @tr("North-west resize") },
-        { value: "se-resize", label: @tr("South-east resize") },
-        { value: "sw-resize", label: @tr("South-west resize") },
-        { value: "ew-resize", label: @tr("East-west resize") },
-        { value: "ns-resize", label: @tr("North-south resize") },
-        { value: "nesw-resize", label: @tr("North-east-south-west resize") },
-        { value: "nwse-resize", label: @tr("North-west-south-east resize") },
-    ];
-    out property <[InspectorComboOption]> standard-button-kind-options: [
-        { value: "ok", label: @tr("OK") },
-        { value: "cancel", label: @tr("Cancel") },
-        { value: "apply", label: @tr("Apply") },
-        { value: "close", label: @tr("Close") },
-        { value: "reset", label: @tr("Reset") },
-        { value: "help", label: @tr("Help") },
-        { value: "yes", label: @tr("Yes") },
-        { value: "no", label: @tr("No") },
-        { value: "abort", label: @tr("Abort") },
-        { value: "retry", label: @tr("Retry") },
-        { value: "ignore", label: @tr("Ignore") },
-    ];
+    out property <[InspectorComboOption]> text-word-wrap-options: Properties.enum-options("TextWrap");
+    out property <[InspectorComboOption]> text-overflow-options: Properties.enum-options("TextOverflow");
+    out property <[InspectorComboOption]> orientation-options: Properties.enum-options("Orientation");
+    out property <[InspectorComboOption]> scrollbar-policy-options: Properties.enum-options("ScrollBarPolicy");
+    out property <[InspectorComboOption]> layout-alignment-options: Properties.enum-options("LayoutAlignment");
+    out property <[InspectorComboOption]> flex-direction-options: Properties.enum-options("FlexboxLayoutDirection");
+    out property <[InspectorComboOption]> input-type-options: Properties.enum-options("InputType");
+    out property <[InspectorComboOption]> mouse-cursor-options: Properties.enum-options("BuiltInMouseCursor");
+    out property <[InspectorComboOption]> standard-button-kind-options: Properties.enum-options("StandardButtonKind");
 
     public pure function option-index(name: string, default: string, options: [InspectorComboOption]) -> int {
         let property = Properties.hooked-property-value-data(name, {});
