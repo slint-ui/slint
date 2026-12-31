@@ -33,8 +33,8 @@ impl Platform for FemtoVGPlatform {
 /// share it with each thread's [`FemtoVGPlatform`].
 pub struct SharedWgpu {
     instance: wgpu::Instance,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     pub is_warp: bool,
     pub is_llvmpipe: bool,
 }

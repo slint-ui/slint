@@ -1,0 +1,26 @@
+<!-- Copyright © SixtyFPS GmbH <info@slint.dev> -->
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 210" style="width: 100%; max-width: 280px; font-size: 13px">
+  <defs>
+    <marker id="shader-geometry-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="30" y="30" width="200" height="150" stroke-dasharray="5 4"/>
+    <rect x="65" y="65" width="130" height="80" fill="currentColor" fill-opacity="0.08"/>
+    <path d="M130 32V63" stroke-width="1" marker-start="url(#shader-geometry-arrow)" marker-end="url(#shader-geometry-arrow)"/>
+  </g>
+  <g fill="currentColor">
+    <circle cx="65" cy="65" r="3"/>
+    <circle cx="30" cy="30" r="3"/>
+    <circle cx="230" cy="180" r="3"/>
+    <text x="130" y="110" text-anchor="middle">ShaderEffect</text>
+    <text x="137" y="52">extend</text>
+    <g style="font-family: var(--sl-font-mono, monospace)">
+      <text x="30" y="20">uv (0, 0)</text>
+      <text x="230" y="198" text-anchor="end">uv (1, 1)</text>
+      <text x="70" y="82">pos (0, 0)</text>
+    </g>
+  </g>
+</svg>

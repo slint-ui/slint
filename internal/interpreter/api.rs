@@ -153,6 +153,8 @@ pub enum Value {
     #[doc(hidden)]
     /// A mouse cursor.
     MouseCursorInner(i_slint_core::cursor::MouseCursorInner) = 17,
+    #[doc(hidden)]
+    ArrayOfImage(SharedVector<Image>) = 18,
 }
 
 impl Value {
@@ -198,6 +200,7 @@ impl PartialEq for Value {
             }
             Value::ArrayOfCoord(lhs) => matches!(other, Value::ArrayOfCoord(rhs) if lhs == rhs),
             Value::ArrayOfU16(lhs) => matches!(other, Value::ArrayOfU16(rhs) if lhs == rhs),
+            Value::ArrayOfImage(lhs) => matches!(other, Value::ArrayOfImage(rhs) if lhs == rhs),
             Value::ComponentFactory(lhs) => {
                 matches!(other, Value::ComponentFactory(rhs) if lhs == rhs)
             }
@@ -238,6 +241,9 @@ impl core::fmt::Debug for Value {
             Value::ArrayOfCoord(v) => write!(f, "Value::ArrayOfCoord({v:?})"),
             Value::ComponentFactory(factory) => write!(f, "Value::ComponentFactory({factory:?})"),
             Value::StyledText(text) => write!(f, "Value::StyledText({text:?})"),
+            Value::ArrayOfImage(images) => {
+                write!(f, "Value::ArrayOfImage({} images)", images.len())
+            }
             Value::ArrayOfU16(data) => {
                 write!(f, "Value::ArrayOfU16({data:?})")
             }
@@ -288,6 +294,7 @@ declare_value_conversion!(ArrayOfCoord => [SharedVector<Coord>] );
 declare_value_conversion!(ComponentFactory => [ComponentFactory] );
 declare_value_conversion!(StyledText => [StyledText] );
 declare_value_conversion!(ArrayOfU16 => [SharedVector<u16>] );
+declare_value_conversion!(ArrayOfImage => [SharedVector<Image>] );
 declare_value_conversion!(Keys => [Keys]);
 declare_value_conversion!(DataTransfer => [DataTransfer]);
 declare_value_conversion!(MouseCursorInner => [i_slint_core::cursor::MouseCursorInner]);

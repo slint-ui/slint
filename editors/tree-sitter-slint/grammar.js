@@ -521,6 +521,8 @@ module.exports = grammar({
           $.gradient_call,
           $.image_call,
           $.from_json_call,
+          $.shader_url_call,
+          $.element_image_call,
           $.reference_identifier,
           $.simple_identifier,
           $.function_call,
@@ -887,6 +889,24 @@ module.exports = grammar({
         field("name", $.from_json_identifier),
         "(",
         field("path", $.string_value),
+        ")",
+      ),
+
+    shader_url_call: ($) =>
+      seq(
+        field("name", "@shader-url"),
+        "(",
+        field("shader", $.string_value),
+        optional(","),
+        ")",
+      ),
+
+    element_image_call: ($) =>
+      seq(
+        field("name", "@element-image"),
+        "(",
+        field("element", $.expression),
+        optional(","),
         ")",
       ),
 

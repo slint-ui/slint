@@ -256,6 +256,7 @@ impl Snapshotter {
             json_files: type_loader.json_files.clone(),
             library_projects: type_loader.library_projects.clone(),
             application_projects: type_loader.application_projects.clone(),
+            shader_sources: type_loader.shader_sources.clone(),
         })
     }
 
@@ -848,6 +849,10 @@ impl Snapshotter {
             Expression::ElementReference(el) => {
                 Expression::ElementReference(self.use_element_weak(el))
             }
+            Expression::ElementImage { element, source_location } => Expression::ElementImage {
+                element: Box::new(self.snapshot_expression(element)),
+                source_location: source_location.clone(),
+            },
             Expression::RepeaterIndexReference { element } => {
                 Expression::RepeaterIndexReference { element: self.use_element_weak(element) }
             }
@@ -1138,6 +1143,8 @@ pub struct TypeLoader {
     library_projects: HashMap<SourcePath, Result<Rc<LibraryProject>, Diagnostic>>,
     /// The fonts of each of the application's project files that loaded.
     application_projects: HashMap<SourcePath, ProjectFonts>,
+    /// The contents of the files that `@shader-url` refers to, or why they failed to load.
+    pub shader_sources: HashMap<SourcePath, Result<Rc<str>, String>>,
 }
 
 struct BorrowedTypeLoader<'a> {
@@ -1169,6 +1176,7 @@ impl TypeLoader {
             json_files: Default::default(),
             library_projects: HashMap::new(),
             application_projects: HashMap::new(),
+            shader_sources: HashMap::new(),
         };
 
         let mut known_styles = fileaccess::styles();
@@ -1313,6 +1321,7 @@ impl TypeLoader {
         import_stack: &'b HashSet<SourcePath>,
     ) -> (Vec<ImportedTypes>, Exports) {
         Self::load_json_files(state, doc).await;
+        Self::load_shader_sources(state, doc).await;
 
         let mut imports = Vec::new();
         let mut dependencies_futures = Vec::new();
@@ -1798,6 +1807,50 @@ impl TypeLoader {
             }
         }
         resolved
+    }
+
+    /// The file that `path`, the string of an `@image-url` or `@shader-url` in `node`, refers to.
+    pub fn resolve_resource_path(&self, node: &parser::SyntaxNode, path: &str) -> SourcePath {
+        let resolved = if crate::source_path::is_absolute(path) {
+            None
+        } else {
+            self.resolve_import_path(Some(&node.clone().into()), path)
+        };
+        resolved.unwrap_or_else(|| {
+            node.source_file.path().parent().join(path).unwrap_or_else(|| SourcePath::new(path))
+        })
+    }
+
+    /// Reads the files that the `@shader-url` expressions of `doc` refer to into [`Self::shader_sources`].
+    async fn load_shader_sources<'a>(
+        state: &'a RefCell<BorrowedTypeLoader<'a>>,
+        doc: &syntax_nodes::Document,
+    ) {
+        let paths = {
+            let tl = &state.borrow().tl;
+            doc.descendants()
+                .filter(|node| node.kind() == SyntaxKind::AtShaderUrl)
+                .filter_map(|node| {
+                    let token = node.child_token(SyntaxKind::StringLiteral)?;
+                    let path = crate::literals::unescape_string(token.text())?;
+                    Some(tl.resolve_resource_path(&node, &path))
+                })
+                .unique()
+                .collect::<Vec<_>>()
+        };
+        for path in paths {
+            let source = match Self::read_import(state, &path).await {
+                Ok(source) => {
+                    state.borrow_mut().diag.all_loaded_files.insert(path.clone());
+                    Ok(Rc::from(source))
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    Err(format!("Cannot find shader file '{path}'"))
+                }
+                Err(err) => Err(format!("Cannot load shader file '{path}': {err}")),
+            };
+            state.borrow_mut().tl.shader_sources.insert(path, source);
+        }
     }
 
     /// Returns whether the file was successfully loaded.
@@ -3337,6 +3390,37 @@ export component Main inherits Window {
 }
 
 #[test]
+fn test_load_file_tracks_missing_shader_sources() {
+    let mut compiler_config =
+        CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    compiler_config.style = Some("fluent".into());
+    compiler_config.experimental_features = crate::ExperimentalFeatures::all();
+    let mut build_diagnostics = BuildDiagnostics::default();
+    let main_path = SourcePath::new(std::env::temp_dir().join("main.slint"));
+    let shader_path = SourcePath::new(std::env::temp_dir().join("effect.wgsl"));
+
+    let mut loader = TypeLoader::new(compiler_config, &mut build_diagnostics);
+    crate::poll_ready(
+        loader.load_file(
+            &main_path,
+            r#"
+export component Main inherits Window {
+    ShaderEffect {
+        fragment-shader: @shader-url("effect.wgsl");
+    }
+}
+"#
+            .into(),
+            false,
+            &mut build_diagnostics,
+        ),
+    );
+
+    let watch_files = loader.all_files_to_watch();
+    assert!(watch_files.contains(&shader_path), "watch paths: {watch_files:?}");
+}
+
+#[test]
 fn test_manual_import() {
     let mut compiler_config =
         CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
@@ -4255,6 +4339,56 @@ fn test_snapshotting_popup_with_children() {
             r#"
         import { Menu } from "popup-children-library.slint";
         export component Host inherits Window { Menu { Text { text: "x"; } } }
+        "#
+            .into(),
+            false,
+            &mut diag,
+        ),
+    );
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+    let doc = copy.get_document(&application_path).unwrap();
+    crate::llr::lower_to_item_tree::lower_to_item_tree(doc, &config);
+}
+
+/// Compiling a component from a snapshot finds the element of its `@element-image` in the snapshot,
+/// after the original is gone.
+#[cfg(feature = "shader-effects")]
+#[test]
+fn test_snapshotting_element_image() {
+    let mut config = crate::CompilerConfiguration::new(crate::generator::OutputFormat::Interpreter);
+    config.inline_all_elements = false;
+    config.experimental_features = crate::ExperimentalFeatures::all();
+    let mut type_loader = TypeLoader::new(config.clone(), &mut BuildDiagnostics::default());
+    let library_path = SourcePath::new("/tmp/element-image-library.slint");
+    let mut diag = BuildDiagnostics::default();
+    crate::poll_ready(
+        type_loader.load_file(
+            &library_path,
+            r#"
+        export component Effect {
+            photo := Rectangle { }
+            ShaderEffect {
+                in property <image> source: @element-image(photo);
+                fragment-shader: "@group(0) @binding(1) var source: texture_2d<f32>; @fragment fn main() -> @location(0) vec4<f32> { return textureLoad(source, vec2(0), 0); }";
+            }
+        }
+        "#
+            .into(),
+            false,
+            &mut diag,
+        ),
+    );
+    assert!(!diag.has_errors(), "{:?}", diag.to_string_vec());
+
+    let mut copy = snapshot(&type_loader).unwrap();
+    drop(type_loader);
+    let application_path = SourcePath::new("/tmp/element-image-application.slint");
+    crate::poll_ready(
+        copy.load_root_file(
+            &application_path,
+            r#"
+        import { Effect } from "element-image-library.slint";
+        export component Host inherits Window { Effect { } }
         "#
             .into(),
             false,

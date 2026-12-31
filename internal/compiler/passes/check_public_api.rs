@@ -136,7 +136,7 @@ fn check_public_api_component(root_component: &Rc<Component>, diag: &mut BuildDi
                     pa.entry(n.clone()).or_default().is_set = true;
                 }
             }
-        } else {
+        } else if d.visibility != PropertyVisibility::Private {
             diag.push_diagnostic(
                  format!("Properties of type {} are not supported yet for public API. The property will not be exposed", d.property_type),
                  &d.type_node(),

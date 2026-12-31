@@ -48,7 +48,7 @@ export default defineSlintDocsConfig({
                 "@slint/common-files/src/styles/starlight-slint-custom.css",
                 "@slint/common-files/src/styles/starlight-slint-theme.css",
                 "@slint/common-files/src/styles/sls-ids.css",
-                "./src/styles/pele.css",
+                "@slint/common-files/src/styles/pele.css",
             ],
             components: {
                 Footer: "./src/components/Footer.astro",

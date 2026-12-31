@@ -3,6 +3,7 @@
 // @ts-check
 import { defineSlintDocsConfig } from "@slint/common-files/src/utils/astro-config";
 import starlight from "@astrojs/starlight";
+import { starlightPele } from "starlight-pele";
 import starlightSidebarTopics from "starlight-sidebar-topics";
 import { slintStarlightFaviconHead } from "@slint/common-files/src/utils/starlight-favicon-head";
 import {
@@ -79,6 +80,7 @@ export default defineSlintDocsConfig({
                 "@slint/common-files/src/styles/starlight-slint-custom.css",
                 "@slint/common-files/src/styles/starlight-slint-theme.css",
                 "@slint/common-files/src/styles/sls-ids.css",
+                "@slint/common-files/src/styles/pele.css",
             ],
 
             components: {
@@ -90,6 +92,7 @@ export default defineSlintDocsConfig({
                     "@slint/common-files/src/components/MarkdownContent.astro",
             },
             plugins: [
+                starlightPele(),
                 starlightSidebarTopics([
                     {
                         label: "Guide",
@@ -326,6 +329,10 @@ export default defineSlintDocsConfig({
                                               {
                                                   label: "Custom Mouse Cursor",
                                                   slug: "guide/experimental/custom-mouse-cursor",
+                                              },
+                                              {
+                                                  label: "Shader Effects",
+                                                  slug: "guide/experimental/shader-effect",
                                               },
                                           ],
                                       },

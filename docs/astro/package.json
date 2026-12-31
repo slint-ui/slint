@@ -24,6 +24,7 @@
     "astro": "catalog:",
     "@astro-community/astro-embed-youtube": "catalog:",
     "sharp": "catalog:",
+    "starlight-pele": "0.1.3",
     "starlight-sidebar-topics": "0.9.0",
     "typescript": "catalog:",
     "@slint/common-files": "workspace:*"

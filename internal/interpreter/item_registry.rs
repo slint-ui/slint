@@ -67,6 +67,8 @@ impl ItemRegistry {
             Transform,
             Opacity,
             Layer,
+            ShaderEffect,
+            ShaderEffectSource,
             DragArea,
             DropArea,
             WindowMoveArea,

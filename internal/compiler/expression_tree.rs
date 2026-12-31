@@ -158,6 +158,7 @@ fn builtin_function_is_const(
         }
         BuiltinFunction::ScrollTo | BuiltinFunction::EnsureVisible => false,
         BuiltinFunction::ListViewEnsureRowVisible => false,
+        BuiltinFunction::ShaderEffectSetSource => false,
     }
 }
 
@@ -510,6 +511,26 @@ pub enum Expression {
 
     /// A pre-parsed `Path.stroke-dash-array`, packed for `Type::ArrayOfCoord`.
     DashArray(Vec<f32>),
+
+    /// The values, each a number, packed for `Type::ArrayOfCoord`.
+    PackedFloats(Vec<Expression>),
+
+    /// The values, each an image, packed for `Type::ArrayOfImage`.
+    PackedImages(Vec<Expression>),
+
+    /// `@shader-url("...")`, which `lower_shader_effects` replaces with the file's contents.
+    ShaderReference {
+        path: crate::source_path::SourcePath,
+        source_location: SourceLocation,
+    },
+
+    /// `@element-image(element)`, an image of the element and its children.
+    /// `lower_shader_effects` turns it into a texture of a `ShaderEffect`.
+    ElementImage {
+        /// An `Expression::ElementReference`
+        element: Box<Expression>,
+        source_location: SourceLocation,
+    },
 }
 
 /// The type of a binary expression with the given operator and operand types
@@ -668,6 +689,10 @@ impl Expression {
             Expression::DebugHook { expression, .. } => expression.ty(),
             Expression::Closure { .. } => Type::Closure,
             Expression::DashArray(_) => Type::ArrayOfCoord,
+            Expression::PackedFloats(_) => Type::ArrayOfCoord,
+            Expression::PackedImages(_) => Type::ArrayOfImage,
+            Expression::ShaderReference { .. } => Type::Shader,
+            Expression::ElementImage { .. } => Type::Image,
         }
     }
 
@@ -816,6 +841,11 @@ impl Expression {
             Expression::DebugHook { expression, .. } => visitor(expression),
             Expression::Closure { expression, .. } => visitor(expression),
             Expression::DashArray(_) => {}
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+                values.iter().for_each(visitor)
+            }
+            Expression::ShaderReference { .. } => {}
+            Expression::ElementImage { element, .. } => visitor(element),
         }
     }
 
@@ -966,6 +996,11 @@ impl Expression {
             Expression::DebugHook { expression, .. } => visitor(expression),
             Expression::Closure { expression, .. } => visitor(expression),
             Expression::DashArray(_) => {}
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+                values.iter_mut().for_each(visitor)
+            }
+            Expression::ShaderReference { .. } => {}
+            Expression::ElementImage { element, .. } => visitor(element),
         }
     }
 
@@ -1093,6 +1128,11 @@ impl Expression {
             Expression::DebugHook { .. } => false,
             Expression::Closure { expression, .. } => expression.is_constant(ga),
             Expression::DashArray(_) => true,
+            Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+                values.iter().all(|v| v.is_constant(ga))
+            }
+            Expression::ShaderReference { .. } => true,
+            Expression::ElementImage { .. } => false,
         }
     }
 
@@ -1412,11 +1452,12 @@ impl Expression {
             | Type::InferredCallback
             | Type::ElementReference
             | Type::ArrayOfCoord
+            | Type::ArrayOfImage
             | Type::ArrayOfU16 => Expression::Invalid,
             Type::Void => Expression::CodeBlock(Vec::new()),
             Type::DataTransfer => Expression::EmptyDataTransfer,
             Type::Float32 => Expression::NumberLiteral(0., Unit::None),
-            Type::String => Expression::StringLiteral(SmolStr::default()),
+            Type::String | Type::Shader => Expression::StringLiteral(SmolStr::default()),
             Type::Int32 | Type::Color | Type::UnitProduct(_) => Expression::Cast {
                 from: Box::new(Expression::NumberLiteral(0., Unit::None)),
                 to: ty.clone(),
@@ -2224,6 +2265,24 @@ pub fn pretty_print(f: &mut dyn std::fmt::Write, expression: &Expression) -> std
             pretty_print(f, expression)
         }
         Expression::DashArray(v) => write!(f, "dash-array({v:?})"),
+        Expression::PackedFloats(values) | Expression::PackedImages(values) => {
+            let name =
+                if matches!(expression, Expression::PackedFloats(_)) { "floats" } else { "images" };
+            write!(f, "packed-{name}(")?;
+            for (i, value) in values.iter().enumerate() {
+                if i > 0 {
+                    write!(f, ", ")?;
+                }
+                pretty_print(f, value)?;
+            }
+            write!(f, ")")
+        }
+        Expression::ShaderReference { path, .. } => write!(f, "@shader-url({path:?})"),
+        Expression::ElementImage { element, .. } => {
+            write!(f, "@element-image(")?;
+            pretty_print(f, element)?;
+            write!(f, ")")
+        }
     }
 }
 
