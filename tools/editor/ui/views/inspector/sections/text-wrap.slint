@@ -16,6 +16,7 @@ export component InspectorTextWrapSection inherits InspectorSection {
 
     if InspectorContext.is-text-selection(): VerticalLayout {
         padding-left: root.style.padding;
+        padding-right: root.style.padding;
         spacing: Metrics.space-compact;
 
         InspectorBindingGuard {
