@@ -552,12 +552,11 @@ fn try_inline_builtin_function(
             })
         }
         BuiltinFunction::ImageSize => {
-            let Some(Expression::ImageReference {
-                resource_ref:
-                    ImageReference::Source { header: Some(header), .. }
-                    | ImageReference::EmbeddedData { header: Some(header), .. },
-                ..
-            }) = args.first()
+            let Some(Expression::ImageReference { resource_ref, .. }) = args.first() else {
+                return None;
+            };
+            let (ImageReference::Source { header: Some(header), .. }
+            | ImageReference::EmbeddedData { header: Some(header), .. }) = resource_ref.as_ref()
             else {
                 return None;
             };

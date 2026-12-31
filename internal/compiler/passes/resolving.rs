@@ -418,10 +418,8 @@ pub fn resolve_expressions(
         );
         visit_all_expressions(component, |expression, _| {
             expression.visit_recursive(&mut |expression| {
-                if let Expression::ImageReference {
-                    resource_ref: ImageReference::Source { path, .. },
-                    ..
-                } = expression
+                if let Expression::ImageReference { resource_ref, .. } = expression
+                    && let ImageReference::Source { path, .. } = resource_ref.as_ref()
                 {
                     doc.referenced_file_resources.borrow_mut().insert(path.clone());
                 }
@@ -877,7 +875,7 @@ impl Expression {
 
         if s.is_empty() {
             return Expression::ImageReference {
-                resource_ref: ImageReference::None,
+                resource_ref: Box::new(ImageReference::None),
                 source_location: Some(node.to_source_location()),
                 nine_slice: None,
             };
@@ -958,7 +956,7 @@ impl Expression {
         }
 
         Expression::ImageReference {
-            resource_ref,
+            resource_ref: Box::new(resource_ref),
             source_location: Some(node.to_source_location()),
             nine_slice,
         }

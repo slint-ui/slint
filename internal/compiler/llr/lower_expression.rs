@@ -139,7 +139,7 @@ pub fn lower_expression(
         }
         tree_Expression::ImageReference { resource_ref, nine_slice, .. } => {
             llr_Expression::ImageReference {
-                resource_ref: resource_ref.clone(),
+                resource_ref: resource_ref.as_ref().clone(),
                 nine_slice: *nine_slice,
             }
         }
@@ -205,7 +205,7 @@ pub fn lower_expression(
         tree_Expression::EmptyDataTransfer => llr_Expression::EmptyDataTransfer,
         tree_Expression::DebugHook { expression, id, .. } => llr_Expression::DebugHook {
             expression: Box::new(lower_expression(expression, ctx)),
-            id: id.clone(),
+            id: id.as_ref().clone(),
         },
         tree_Expression::Closure { arg_name, expression } => llr_Expression::Closure {
             arg_name: arg_name.clone(),

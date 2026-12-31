@@ -736,7 +736,7 @@ fn compile_expression(expr: &Expression, ctx: &Ctx) -> TokenStream {
             // An unbound property has its type's default value.
             compile_property_reference(nr, ctx).unwrap_or_else(|| default_value(&nr.ty()))
         }
-        Expression::ImageReference { resource_ref, .. } => match resource_ref {
+        Expression::ImageReference { resource_ref, .. } => match resource_ref.as_ref() {
             ImageReference::None => quote!(slint_sc::Image::None),
             ImageReference::EmbeddedTexture { resource_id } => {
                 ctx.images.image_expression(*resource_id)

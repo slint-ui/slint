@@ -28,7 +28,7 @@ pub fn lower_dialog_layout(
     let element_name = if is_dialog_layout { "DialogLayout" } else { "Dialog" };
     let mut grid = GridLayout {
         elems: Default::default(),
-        geometry: LayoutGeometry::new(dialog_element),
+        geometry: Box::new(LayoutGeometry::new(dialog_element)),
         dialog_button_roles: None,
         uses_auto: true,
         column_count: None,

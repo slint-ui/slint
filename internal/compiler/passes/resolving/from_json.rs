@@ -520,7 +520,7 @@ fn image_expression(
         ImageReference::Source { path, header: None }
     };
     Expression::ImageReference {
-        resource_ref,
+        resource_ref: Box::new(resource_ref),
         source_location: Some(node.to_source_location()),
         nine_slice: None,
     }

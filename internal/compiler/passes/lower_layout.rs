@@ -442,7 +442,7 @@ fn lower_grid_layout(
 ) {
     let mut grid = GridLayout {
         elems: Default::default(),
-        geometry: LayoutGeometry::new(grid_layout_element),
+        geometry: Box::new(LayoutGeometry::new(grid_layout_element)),
         dialog_button_roles: None,
         uses_auto: false,
         column_count: crate::layout::set_property_reference(grid_layout_element, "column-count"),
@@ -1586,7 +1586,7 @@ fn lower_box_layout(
     let mut layout = BoxLayout {
         orientation,
         elems: Default::default(),
-        geometry: LayoutGeometry::new(layout_element),
+        geometry: Box::new(LayoutGeometry::new(layout_element)),
         cross_alignment: binding_reference(layout_element, "cross-axis-alignment"),
         is_synthesized_repeated_merge: false,
     };
@@ -1767,7 +1767,7 @@ fn lower_flexbox_layout(layout_element: &ElementRc, diag: &mut BuildDiagnostics)
 
     let mut layout = crate::layout::FlexboxLayout {
         elems: Default::default(),
-        geometry: LayoutGeometry::new(layout_element),
+        geometry: Box::new(LayoutGeometry::new(layout_element)),
         direction,
         cross_axis_line_alignment,
         cross_axis_alignment,

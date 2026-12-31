@@ -346,7 +346,7 @@ pub enum Expression {
     },
 
     ImageReference {
-        resource_ref: ImageReference,
+        resource_ref: Box<ImageReference>,
         source_location: Option<SourceLocation>,
         nine_slice: Option<[u16; 4]>,
     },
@@ -495,7 +495,7 @@ pub enum Expression {
 
     DebugHook {
         expression: Box<Expression>,
-        id: ElementProperty,
+        id: Box<ElementProperty>,
         /// True if this hook was materialized for a property that had no binding in the source.
         /// Passes should treat a synthetic hook as "no binding" — the same as `Expression::Invalid`.
         synthetic: bool,
@@ -1428,7 +1428,7 @@ impl Expression {
             Type::Rem => Expression::NumberLiteral(0., Unit::Rem),
             Type::Percent => Expression::NumberLiteral(100., Unit::Percent),
             Type::Image => Expression::ImageReference {
-                resource_ref: ImageReference::None,
+                resource_ref: Box::new(ImageReference::None),
                 source_location: None,
                 nine_slice: None,
             },
