@@ -1,14 +1,79 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
+#[cfg(all(
+    feature = "std",
+    feature = "image-decoders",
+    any(not(target_arch = "wasm32"), target_os = "emscripten")
+))]
+mod image_loader;
+
+pub(crate) type Paragraph =
+    i_slint_common::styled_text::StyledTextParagraph<crate::graphics::Image>;
+
 /// Styled text that has been parsed and separated into paragraphs
 ///
 /// Clones of a StyledText share the same underlying data, so cloning is cheap.
+///
+/// On the web (`wasm32` without `emscripten`), `StyledText` is not `Send` or `Sync`,
+/// because an image it holds is not.
 #[repr(transparent)]
 #[derive(Debug, PartialEq, Clone, Default)]
 pub struct StyledText {
     /// Paragraphs of styled text
-    pub(crate) paragraphs: crate::SharedVector<i_slint_common::styled_text::StyledTextParagraph>,
+    pub(crate) paragraphs: crate::SharedVector<Paragraph>,
+}
+
+/// The image and the size that `inline_image` takes in a text layout,
+/// or `None` when its alt text shows instead.
+#[cfg(feature = "shared-parley")]
+pub(crate) fn inline_image_box(
+    inline_image: &i_slint_common::styled_text::InlineImage<crate::graphics::Image>,
+) -> Option<(&crate::graphics::Image, crate::graphics::IntSize)> {
+    let image = inline_image.image.as_ref()?;
+    // An SVG has a size before the browser loaded it, or failed to.
+    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+    if let crate::graphics::ImageInner::HTMLImage(html_image) =
+        <&crate::graphics::ImageInner>::from(image)
+        && !html_image.is_loaded()
+    {
+        return None;
+    }
+    let size = image.size();
+    (!size.is_empty()).then_some((image, size))
+}
+
+/// The alt texts, in the paragraph's text, of the images that are laid out as boxes.
+#[cfg(feature = "shared-parley")]
+pub(crate) fn boxed_alt_ranges(
+    paragraph: &Paragraph,
+) -> impl Iterator<Item = core::ops::Range<usize>> {
+    paragraph
+        .images
+        .iter()
+        .filter(|image| inline_image_box(image).is_some())
+        .map(|image| image.range.clone())
+}
+
+/// `range` of the raw text, widened so that it takes each image whole or not at all.
+#[cfg(feature = "shared-parley")]
+pub(crate) fn widen_to_images(
+    styled_text: &StyledText,
+    mut range: core::ops::Range<usize>,
+) -> core::ops::Range<usize> {
+    let around = |offset| {
+        let (paragraph, in_text) = paragraph_at(styled_text, offset)?;
+        let local = offset.checked_sub(in_text.start)?;
+        let alt = boxed_alt_ranges(paragraph).find(|alt| alt.start < local && local < alt.end)?;
+        Some(in_text.start + alt.start..in_text.start + alt.end)
+    };
+    if let Some(alt) = around(range.start) {
+        range.start = alt.start;
+    }
+    if let Some(alt) = around(range.end) {
+        range.end = alt.end;
+    }
+    range
 }
 
 /// Error returned when [`StyledText::from_markdown`] cannot parse the provided markdown input.
@@ -52,10 +117,68 @@ impl StyledText {
     }
 
     /// Parses markdown into styled text.
+    ///
+    /// An image shows its alt text, and no file is read.
+    /// Use [`Self::from_markdown_with_images`] to load images.
     pub fn from_markdown(markdown: &str) -> Result<Self, StyledTextFromMarkdownError> {
-        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<
-            &[i_slint_common::styled_text::StyledTextParagraph],
-        >(markdown, &[]);
+        Self::parse_with_images(markdown, &mut |_| None)
+    }
+
+    /// Parses markdown into styled text, and loads its images from files under `base_dir`.
+    ///
+    /// The source of `![alt text](source)` is a path relative to `base_dir`.
+    /// Markdown escapes and `<...>` apply to it, and there is no percent-decoding.
+    ///
+    /// An image shows its alt text instead when:
+    ///
+    /// * the source is empty, absolute, or has a URL scheme, `data:` included,
+    /// * the source leaves `base_dir` through `..`, even if it comes back in,
+    /// * the file is not inside `base_dir`, after following symbolic links,
+    /// * the file can't be decoded as a raster image,
+    /// * the file is an SVG image,
+    /// * the image needs more than 512 MiB at four bytes per pixel.
+    ///
+    /// Every image shows its alt text without the `image-decoders` feature, and on the web.
+    ///
+    /// This function reads and decodes the files on the calling thread.
+    /// It reads each file completely, and limits neither their size nor their number.
+    /// Limit the size and the number of files from a source that you don't trust before you call it.
+    /// A very large file can end the app.
+    /// A hard link in the folder loads the file that it points to, wherever that file is.
+    /// So don't use a folder where people you don't trust can create files.
+    /// A file that they swap during the call can also reach outside the folder, or block the app.
+    /// If files come from strangers, copy their contents into a folder that only your app can change.
+    ///
+    /// It returns an error when [`Self::from_markdown`] does, and never because of an image.
+    pub fn from_markdown_with_images(
+        markdown: &str,
+        base_dir: &std::path::Path,
+    ) -> Result<Self, StyledTextFromMarkdownError> {
+        cfg_select! {
+            all(
+                feature = "image-decoders",
+                any(not(target_arch = "wasm32"), target_os = "emscripten")
+            ) => {
+                let mut loader = image_loader::ImageLoader::new(base_dir);
+                Self::parse_with_images(markdown, &mut |src| loader.load(src))
+            }
+            _ => {
+                let _ = base_dir;
+                Self::from_markdown(markdown)
+            }
+        }
+    }
+
+    /// Parses markdown, and takes each image from `load`, which gets its source.
+    fn parse_with_images(
+        markdown: &str,
+        load: &mut dyn FnMut(&str) -> Option<crate::graphics::Image>,
+    ) -> Result<Self, StyledTextFromMarkdownError> {
+        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated::<_, &[Paragraph]>(
+            markdown,
+            &[],
+            &mut |_, src, _| load(src),
+        );
 
         if errors.is_empty() {
             Ok(Self { paragraphs: paragraphs.as_slice().into() })
@@ -114,7 +237,7 @@ pub fn raw_text_len(styled_text: &StyledText) -> usize {
 pub(crate) fn paragraph_at(
     styled_text: &StyledText,
     offset: usize,
-) -> Option<(&i_slint_common::styled_text::StyledTextParagraph, core::ops::Range<usize>)> {
+) -> Option<(&Paragraph, core::ops::Range<usize>)> {
     styled_text
         .paragraphs
         .iter()
@@ -234,9 +357,36 @@ pub mod ffi {
             Err(_) => false,
         }
     }
+
+    #[cfg(feature = "std")]
+    #[unsafe(no_mangle)]
+    /// Parse markdown into styled text, and load its images from under `base_dir`.
+    /// Returns true on success. On failure, `out` keeps its value.
+    pub extern "C" fn slint_styled_text_from_markdown_with_images(
+        markdown: crate::slice::Slice<u8>,
+        base_dir: crate::slice::Slice<u8>,
+        out: &mut StyledText,
+    ) -> bool {
+        // A lossy conversion could name another directory. An empty path names none.
+        let base_dir = core::str::from_utf8(base_dir.as_slice()).unwrap_or_default();
+        match StyledText::from_markdown_with_images(
+            &String::from_utf8_lossy(markdown.as_slice()),
+            std::path::Path::new(base_dir),
+        ) {
+            Ok(styled) => {
+                *out = styled;
+                true
+            }
+            Err(_) => false,
+        }
+    }
 }
 
-pub fn parse_markdown(_format_string: &str, _args: &[StyledText]) -> StyledText {
+pub fn parse_markdown(
+    _format_string: &str,
+    _args: &[StyledText],
+    _images: &[crate::graphics::Image],
+) -> StyledText {
     #[cfg(feature = "std")]
     {
         let paragraph_slices = _args
@@ -244,8 +394,16 @@ pub fn parse_markdown(_format_string: &str, _args: &[StyledText]) -> StyledText 
             .map(|styled_text| styled_text.paragraphs.as_slice())
             .collect::<alloc::vec::Vec<_>>();
 
-        let (paragraphs, errors) =
-            i_slint_common::styled_text::parse_interpolated(_format_string, &paragraph_slices);
+        let (paragraphs, errors) = i_slint_common::styled_text::parse_interpolated(
+            _format_string,
+            &paragraph_slices,
+            &mut |index, _, _| {
+                _images
+                    .get(index)
+                    .filter(|image| !matches!((*image).into(), &crate::graphics::ImageInner::None))
+                    .cloned()
+            },
+        );
 
         for e in &errors {
             crate::debug_log!("@markdown: {e}");
@@ -304,5 +462,52 @@ mod tests {
         assert_eq!(clamp_byte_offset(&text, 5), 8);
         let text = StyledText::from_markdown("> a").unwrap();
         assert_eq!(get_raw_text(&text), "> a");
+    }
+
+    /// An image in Markdown shows its alt text, whether `from_markdown` or `parse_markdown` parses it.
+    #[test]
+    fn markdown_image_shows_its_alt_text() {
+        let text = StyledText::from_markdown("a ![alt *text*](x.png \"title\") b").unwrap();
+        assert_eq!(get_raw_text(&text), "a alt text b");
+        let text = StyledText::from_markdown("![alt]()").unwrap();
+        assert_eq!(get_raw_text(&text), "alt");
+        let text = parse_markdown("![alt](x.png)", &[], &[]);
+        assert_eq!(get_raw_text(&text), "alt");
+    }
+
+    /// `from_markdown` loads no image, so every image entry is empty.
+    #[test]
+    fn markdown_images_are_not_loaded() {
+        // The last source is a file that exists.
+        let text = StyledText::from_markdown(
+            "![a](x.png) b ![](y.png)\n\n![c]() ![d](../../demos/printerdemo/ui/images/cat.jpg)",
+        )
+        .unwrap();
+        let images =
+            text.paragraphs.iter().flat_map(|p| p.images.iter()).collect::<alloc::vec::Vec<_>>();
+        assert_eq!(images.len(), 4);
+        assert!(images.iter().all(|image| image.image.is_none()));
+        assert_eq!(text.paragraphs[0].images[0].range, 0..1);
+    }
+
+    /// Each Markdown image takes the image at its position in the array.
+    /// An image without one, or with one that failed to load, is left empty.
+    #[test]
+    fn parse_markdown_assigns_images_in_order() {
+        let image = |width| {
+            crate::graphics::Image::from_rgba8(crate::graphics::SharedPixelBuffer::new(width, 1))
+        };
+        let text = parse_markdown(
+            "![a](x) ![b](y)\n\n![c ![d](nested)](z) ![e](w)",
+            &[],
+            &[image(1), crate::graphics::Image::default(), image(3)],
+        );
+        let loaded = text
+            .paragraphs
+            .iter()
+            .flat_map(|p| p.images.iter())
+            .map(|i| i.image.as_ref().map(|image| image.size().width))
+            .collect::<alloc::vec::Vec<_>>();
+        assert_eq!(loaded, [Some(1), None, Some(3), None]);
     }
 }

@@ -2530,7 +2530,19 @@ fn call_builtin_function(
             } else {
                 Vec::new()
             };
-            Value::StyledText(i_slint_core::styled_text::parse_markdown(&format_string, &args))
+            let images = eval_expression(ctx, &arguments[2]);
+            let images: Vec<i_slint_core::graphics::Image> = if let Value::Model(m) = images {
+                (0..m.row_count())
+                    .map(|i| m.row_data(i).and_then(|v| v.try_into().ok()).unwrap_or_default())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Value::StyledText(i_slint_core::styled_text::parse_markdown(
+                &format_string,
+                &args,
+                &images,
+            ))
         })(),
         BuiltinFunction::Translate => (|| {
             let original: SharedString = to_string(ctx, &arguments[0]);

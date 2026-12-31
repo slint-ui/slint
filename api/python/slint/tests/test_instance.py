@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -206,6 +207,28 @@ def test_callbacks() -> None:
 
     instance.set_callback("void-callback", lambda: None)
     instance.invoke("void-callback")
+
+
+def test_styled_text_with_images(tmp_path: Path) -> None:
+    """Images load from below the base directory only, and any other shows its alt text."""
+    image = Path(__file__).parents[4] / "logo" / "slint-logo-square-light-128x128.png"
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    shutil.copy(image, base_dir / "a.png")
+    shutil.copy(image, tmp_path / "outside.png")
+
+    # A loaded image makes the text differ from the one that shows its alt text.
+    def shows_alt(markdown: str, base: os.PathLike[str] | str = base_dir) -> bool:
+        text = StyledText.from_markdown_with_images(markdown, base)
+        return text == StyledText.from_markdown(markdown)
+
+    assert not shows_alt("![a](a.png)")
+    assert not shows_alt("![a](a.png)", str(base_dir))
+    assert shows_alt("![a](missing.png)")
+    # The file exists, but outside of the base directory.
+    assert shows_alt("![a](../outside.png)")
+    with pytest.raises(ValueError):
+        StyledText.from_markdown_with_images("# heading", base_dir)
 
 
 if __name__ == "__main__":

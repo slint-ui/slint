@@ -254,6 +254,7 @@ const _: () = {
     assert_send_sync::<SharedPixelBuffer<Rgba8Pixel>>();
     assert_send_sync::<SharedString>();
     assert_send_sync::<SharedVector<SharedString>>();
+    #[cfg(not(all(target_arch = "wasm32", not(target_os = "emscripten"))))]
     assert_send_sync::<StyledText>();
     assert_send_sync::<Brush>();
     assert_send_sync::<Color>();

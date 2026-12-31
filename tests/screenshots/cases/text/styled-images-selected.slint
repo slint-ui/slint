@@ -1,0 +1,23 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//SIZE=104x40
+// The first two images are selected, the third one isn't.
+
+export component TestCase inherits Window {
+    width: 104px;
+    height: 40px;
+    background: white;
+
+    StyledText {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        selectable: true;
+        selection-background-color: #0040ff;
+        text: @markdown("![A](styled-images.svg)![B](styled-images.png)![C](../image/border-image-rect.png)");
+        init => {
+            self.set-selection-offsets(0, 2);
+        }
+    }
+}

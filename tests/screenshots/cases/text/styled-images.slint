@@ -1,0 +1,32 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Inline images on the baseline, wrapped, shrunk in a quote, in a link, and with text styles.
+// An image without a source shows its alt text, as every image does with bitmap fonts.
+
+// Skia font rendering is not consistent across platforms.
+//ignore: skia
+//SIZE=200x270
+
+export component TestCase inherits Window {
+    width: 200px;
+    height: 270px;
+    default-font-family: "Noto Sans";
+    default-font-size: 14px;
+    background: white;
+
+    StyledText {
+        x: 5px;
+        y: 5px;
+        width: 190px;
+        default-color: black;
+        text: @markdown("Text ![tall](../image/border-image-rect.png) on the ![flag](styled-images.svg) baseline, which wraps ![big](styled-images.png) here\n\n<font color='red'><u>~~struck ![flag](styled-images.svg) through~~</u></font> and *![flag](styled-images.svg)*\n\n[a ![flag](styled-images.svg) link](u), [![flag](styled-images.svg)](u) and ![**no** source]()");
+    }
+    StyledText {
+        x: 5px;
+        y: 170px;
+        width: 50px;
+        default-color: black;
+        text: @markdown("> > ![big](styled-images.png)");
+    }
+}

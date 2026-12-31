@@ -1,0 +1,24 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+export component Foo inherits Rectangle {
+    // Accepted sources
+    property <styled-text> a1: @markdown("![a](x.png) ![b](./my:file.png) ![c](data:image/png;base64,) ![d]() ![e](@test-lib/x.png)");
+    // A placeholder outside the source is accepted
+    property <styled-text> a2: @markdown("![\{"alt"}](x.png \"\{"title"}\")");
+    // So is an unused definition
+    property <styled-text> a3: @markdown("text\n\n[unused]: \{"x"}.png");
+
+    property <styled-text> e1: @markdown("![a](DATA:image/png;base64,)");
+//                                        >                          <error{The URL scheme 'DATA:' is not supported in an image source. Use lowercase 'data:'}
+    property <styled-text> e2: @markdown("![a](https://slint.dev/x.png)");
+//                                        >                           <error{The URL scheme 'https:' is not supported in an image source. Write './' before a relative path that contains ':'}
+    property <styled-text> e3: @markdown("text ![a](my:file.png) text");
+//                                             >               <error{The URL scheme 'my:' is not supported in an image source. Write './' before a relative path that contains ':'}
+    property <styled-text> e4: @markdown("![a](\{"x.png"})");
+//                                        >              <error{Interpolation is not allowed in an image source}
+    property <styled-text> e5: @markdown("![a](images/\{"x"}.png)");
+//                                        >                     <error{Interpolation is not allowed in an image source}
+    property <styled-text> e6: @markdown("![a][logo]\n\n[logo]: \{"x"}.png");
+//                                        >        <error{Interpolation is not allowed in an image source}
+}

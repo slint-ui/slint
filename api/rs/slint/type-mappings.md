@@ -19,7 +19,7 @@ The following table summarizes the mapping:
 | `Point` | [`LogicalPosition`] | A struct with `x` and `y` fields, representing logical coordinates. |
 | `relative-font-size` | `f32` | Relative font size factor that is multiplied with the `Window.default-font-size` and can be converted to a `length`. |
 | `string` | [`SharedString`] | A reference-counted string type that converts easily to a `&str`. |
-| `styled-text` | [`StyledText`] | To create values in Rust, use [`StyledText::from_markdown`](crate::StyledText::from_markdown) or [`StyledText::from_plain_text`](crate::StyledText::from_plain_text). |
+| `styled-text` | [`StyledText`] | To create values in Rust, use [`StyledText::from_markdown`](crate::StyledText::from_markdown), [`StyledText::from_markdown_with_images`](crate::StyledText::from_markdown_with_images), or [`StyledText::from_plain_text`](crate::StyledText::from_plain_text). |
 | anonymous struct | tuple | The fields are in alphabetical order. |
 | enumeration | `enum` of the same name | The values are converted to CamelCase. |
 | structure | `struct` of the same name | |

@@ -503,6 +503,27 @@ TEST_CASE("StyledText public API")
         REQUIRE(!result.has_value());
     }
 
+    SECTION("from_markdown_with_images")
+    {
+        // Images load from below the base directory only, and any other shows its alt text.
+        // A loaded image makes the text differ from that one.
+        auto alt_only = [](std::string_view markdown) {
+            return *StyledText::from_markdown(markdown);
+        };
+        auto load = [](std::string_view markdown) {
+            return *StyledText::from_markdown_with_images(markdown, SOURCE_DIR);
+        };
+
+        REQUIRE(load("![a](redpixel.png)") != alt_only("![a](redpixel.png)"));
+        REQUIRE(load("![a](missing.png)") == alt_only("![a](missing.png)"));
+        // The file exists, but outside of the base directory.
+        auto outside = "![a](../../../logo/slint-logo-square-light-128x128.png)";
+        REQUIRE(load(outside) == alt_only(outside));
+        REQUIRE(StyledText::from_markdown_with_images("![a](redpixel.png)", "\xff")
+                == alt_only("![a](redpixel.png)"));
+        REQUIRE(!StyledText::from_markdown_with_images("# heading", SOURCE_DIR).has_value());
+    }
+
     SECTION("from_plain_text vs from_markdown")
     {
         auto plain = StyledText::from_plain_text("plain text");

@@ -261,8 +261,8 @@ private:
 
 /// Styled text that has been parsed and separated into paragraphs.
 ///
-/// Use `StyledText::from_markdown()` to parse a markdown string, or
-/// `StyledText::from_plain_text()` to wrap plain text without formatting.
+/// Use `StyledText::from_markdown()` or `StyledText::from_markdown_with_images()` to parse a
+/// markdown string, or `StyledText::from_plain_text()` to wrap plain text without formatting.
 ///
 /// Assign the result to a `styled-text` property in a Slint component to display it.
 ///
@@ -310,6 +310,7 @@ public:
     }
 
     /// Parses markdown into styled text.
+    /// An image shows its alt text.
     ///
     /// Returns `std::nullopt` if the markdown contains unsupported syntax.
     static std::optional<StyledText> from_markdown(std::string_view markdown)
@@ -317,6 +318,44 @@ public:
         StyledText result;
         if (cbindgen_private::slint_styled_text_from_markdown(
                     private_api::string_to_slice(markdown), &result)) {
+            return result;
+        }
+        return std::nullopt;
+    }
+
+    /// Parses markdown into styled text, and loads its images from files under \a base_dir,
+    /// which is UTF-8 encoded.
+    ///
+    /// The source of `![alt text](source)` is a path relative to \a base_dir.
+    /// Markdown escapes and `<...>` apply to it, and there is no percent-decoding.
+    ///
+    /// An image shows its alt text instead when:
+    ///
+    /// * the source is empty, absolute, or has a URL scheme, `data:` included,
+    /// * the source leaves \a base_dir through `..`, even if it comes back in,
+    /// * the file is not inside \a base_dir, after following symbolic links,
+    /// * the file can't be decoded as a raster image,
+    /// * the file is an SVG image,
+    /// * the image needs more than 512 MiB at four bytes per pixel.
+    ///
+    /// This function reads and decodes the files on the calling thread.
+    /// It reads each file completely, and limits neither their size nor their number.
+    /// Limit the size and the number of files from a source that you don't trust before you call
+    /// it. A very large file can end the app. A hard link in the folder loads the file that it
+    /// points to, wherever that file is. So don't use a folder where people you don't trust can
+    /// create files. A file that they swap during the call can also reach outside the folder, or
+    /// block the app. If files come from strangers, copy their contents into a folder that only
+    /// your app can change.
+    ///
+    /// Returns `std::nullopt` if the markdown contains unsupported syntax, and never because of an
+    /// image.
+    static std::optional<StyledText> from_markdown_with_images(std::string_view markdown,
+                                                               std::string_view base_dir)
+    {
+        StyledText result;
+        if (cbindgen_private::slint_styled_text_from_markdown_with_images(
+                    private_api::string_to_slice(markdown), private_api::string_to_slice(base_dir),
+                    &result)) {
             return result;
         }
         return std::nullopt;

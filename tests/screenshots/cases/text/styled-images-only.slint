@@ -1,0 +1,21 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Inline images without text, so that Skia has a reference too.
+// The scale factor checks that the SVG is rasterized at the size of its box.
+// SLINT_SCALE_FACTOR=2
+//SIZE=112x80
+
+export component TestCase inherits Window {
+    width: 56px;
+    height: 40px;
+    background: white;
+
+    StyledText {
+        x: 0;
+        y: 0;
+        width: 100%;
+        default-color: black;
+        text: @markdown("![A](styled-images.svg)![B](../image/border-image-rect.png)");
+    }
+}
