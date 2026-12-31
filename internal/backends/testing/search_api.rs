@@ -9,7 +9,13 @@ use i_slint_core::api::{ComponentHandle, LogicalPosition};
 use i_slint_core::item_rendering::clip_content_box;
 use i_slint_core::item_tree::{ItemTreeRc, ItemWeak, ParentItemTraversalMode};
 #[cfg(feature = "system-testing")]
+use i_slint_core::item_tree::{
+    ItemVisitor, ItemVisitorVTable, TraversalOrder, VisitChildrenResult,
+};
+#[cfg(feature = "system-testing")]
 use i_slint_core::items::Clip;
+#[cfg(feature = "system-testing")]
+use i_slint_core::items::ItemRef;
 use i_slint_core::items::{ItemRc, Opacity, PointerEventButton};
 use i_slint_core::lengths::LogicalPoint;
 #[cfg(feature = "system-testing")]
@@ -18,6 +24,8 @@ use i_slint_core::platform::WindowEvent;
 #[cfg(feature = "system-testing")]
 use i_slint_core::window::WindowAdapter;
 use i_slint_core::window::WindowInner;
+#[cfg(feature = "system-testing")]
+use std::pin::Pin;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -557,16 +565,23 @@ impl ElementHandle {
             && let Some(children_position) =
                 item.map_to_children(position, supports_transformations)
         {
-            let mut child = item.last_child();
-            while let Some(current) = child {
+            let mut visit_child = |item_tree: &ItemTreeRc, index: u32, _: Pin<ItemRef>| {
                 Self::collect_elements_at(
-                    &current,
+                    &ItemRc::new(item_tree.clone(), index),
                     children_position,
                     supports_transformations,
                     elements,
                 );
-                child = current.previous_sibling();
-            }
+                VisitChildrenResult::CONTINUE
+            };
+            vtable::new_vref!(
+                let mut visitor: VRefMut<ItemVisitorVTable> for ItemVisitor = &mut visit_child
+            );
+            ItemTreeRc::borrow_pin(item.item_tree()).as_ref().visit_children_item(
+                item.index() as isize,
+                TraversalOrder::FrontToBack,
+                visitor,
+            );
         }
         if contains && item.has_element_info() {
             elements.push(ElementHandle { item: item.downgrade(), element_index: 0 });
