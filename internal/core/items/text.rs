@@ -1551,6 +1551,12 @@ impl Item for TextInput {
                         ('\u{f700}'..='\u{f7ff}').contains(&ch) || (ch.is_control() && ch != '\n')
                     })
                 {
+                    if event.is_menu_key() {
+                        let caret = self.cursor_rect(window_adapter, self_rc);
+                        WindowInner::from_pub(window_adapter.window())
+                            .menu_key_position
+                            .set(Some(LogicalPoint::new(caret.min_x(), caret.max_y())));
+                    }
                     return KeyEventResult::EventIgnored;
                 }
 
@@ -1671,10 +1677,6 @@ impl Item for TextInput {
                 self.show_cursor(window_adapter);
                 let window_inner = WindowInner::from_pub(window_adapter.window());
                 window_inner.set_text_input_focused(true);
-                window_inner.text_cursor_rect.set(Some(|item, window_adapter| {
-                    let text_input = item.downcast::<TextInput>()?;
-                    Some(text_input.as_pin_ref().cursor_rect(window_adapter, item))
-                }));
                 // Keep the IME cursor rectangle in sync when the TextInput moves, e.g. in a Flickable
                 window_inner.track_focus_item_position(self_rc, |item, window_adapter| {
                     if let Some(text_input) = item.downcast::<TextInput>() {

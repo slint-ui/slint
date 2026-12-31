@@ -1254,6 +1254,16 @@ pub struct InternalKeyEvent {
 }
 
 impl InternalKeyEvent {
+    /// Returns true if this is the key that opens the context menu.
+    pub(crate) fn is_menu_key(&self) -> bool {
+        let text = &self.key_event.text;
+        // Windows maps Shift + F10 to open the context menu
+        text.contains(key_codes::Menu)
+            || (cfg!(target_os = "windows")
+                && text.contains(key_codes::F10)
+                && self.key_event.modifiers.shift)
+    }
+
     /// If a shortcut was pressed, this function returns `Some(StandardShortcut)`.
     /// Otherwise it returns None.
     pub fn shortcut(&self) -> Option<StandardShortcut> {
