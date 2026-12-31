@@ -22,7 +22,7 @@ use i_slint_editor_preview::preview_log_message_to_string;
 use i_slint_editor_preview::remote_authentication::{
     self, PairingAnswer, PairingInputFuture, PairingPrompt,
 };
-use i_slint_editor_preview::remote_client::{self, CONNECT_TIMEOUT, PING_INTERVAL, PONG_TIMEOUT};
+use i_slint_editor_preview::remote_client::{CONNECT_TIMEOUT, PING_INTERVAL, PONG_TIMEOUT};
 use i_slint_live_preview::file_watcher::{FileChangeKind, FileWatcher, WatchEvent};
 use i_slint_live_preview::protocol::lsp_types::{self, Url};
 use i_slint_live_preview::protocol::{
