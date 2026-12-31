@@ -44,6 +44,8 @@ allowBuilds:
 overrides:
   # Astro's checker requires runtime 1.x to match its core dependency.
   '@napi-rs/wasm-runtime@1.2.4>@emnapi/runtime': 1.11.3
+  'svgo@4.1.0>css-select': 7.0.0
+  'svgo@4.1.0>css-what': 8.1.0
 
 catalog:
   '@astro-community/astro-embed-youtube': 0.5.10
