@@ -154,4 +154,36 @@ slint_testing::mock_elapsed_time(1000);
 assert!(instance.get_content_y() < released_y - 100., "Received: {}, released at: {}", instance.get_content_y(), released_y);
 ```
 
+```rust wheel_gesture_keeps_the_clock_it_started_with
+// A swipe still flings when only some of its events carry a platform time,
+// because the platform's clock is unrelated to the animation clock.
+use slint::platform::WindowEvent;
+use slint_testing::{BackendMouseEvent, EventTime, InternalEvent, LogicalPoint, TouchPhase};
+use std::time::Duration;
+
+for (swipe_has_times, platform_start_ms) in [(true, 0), (false, 3_600_000)] {
+    let instance = TestCase::new().unwrap();
+    let window = instance.window();
+    slint_testing::mock_elapsed_time(1000);
+
+    let wheel = |delta_y: f32, phase: TouchPhase, time_ms: Option<u64>| {
+        window.dispatch_event(WindowEvent::internal(InternalEvent::Mouse {
+            event: BackendMouseEvent::Wheel { position: LogicalPoint::new(0., 0.), delta_x: 0., delta_y, phase },
+            event_time: time_ms.map(|ms| EventTime::from_duration_since_origin(Duration::from_millis(ms))),
+        }));
+    };
+
+    wheel(0., TouchPhase::Started, swipe_has_times.then_some(platform_start_ms));
+    for elapsed_ms in [8, 16, 24, 32] {
+        slint_testing::mock_elapsed_time(8);
+        wheel(-30., TouchPhase::Moved, swipe_has_times.then_some(platform_start_ms + elapsed_ms));
+    }
+    wheel(0., TouchPhase::Ended, (!swipe_has_times).then_some(platform_start_ms + 32));
+    let released_y = instance.get_content_y();
+    slint_testing::mock_elapsed_time(1000);
+    let after = instance.get_content_y();
+    assert!(after < released_y - 100., "swipe_has_times: {swipe_has_times}, released at: {released_y}, after: {after}");
+}
+```
+
 */

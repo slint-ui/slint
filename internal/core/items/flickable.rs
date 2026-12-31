@@ -570,8 +570,9 @@ struct FlickableDataInner {
     /// Ringbuffer to store the last move deltas. From those data the velocity can be
     /// calculated required for the animation after the release event
     velocity_rb: VelocityTracker,
-    /// Whether the current gesture's sample times come from the platform rather than `current_tick()`.
-    platform_times: bool,
+    /// The platform's time for the start of the current gesture.
+    /// `None` if the gesture's sample times come from `current_tick()` instead.
+    platform_start_time: Option<EventTime>,
 
     /// The animation details of the currently running animation for smooth mouse wheel, touchpad and touch screen scrolling.
     /// This allows us to add the missing delta of the animation to the next scroll event if the user scrolls again
@@ -651,10 +652,15 @@ impl FlickableDataInner {
 
     fn track_press(&mut self, event_time: Option<EventTime>) {
         self.last_mouse_position = None;
-        self.velocity_rb = VelocityTracker::default();
-        self.platform_times = event_time.is_some();
+        self.start_tracking(event_time);
         let time = self.sample_time(event_time);
         self.velocity_rb.push(time, LogicalVector::default());
+    }
+
+    /// Discards the previous gesture's samples and selects the clock for the new gesture.
+    fn start_tracking(&mut self, event_time: Option<EventTime>) {
+        self.velocity_rb = VelocityTracker::default();
+        self.platform_start_time = event_time;
     }
 
     /// Returns the current tick as the sample time, for gestures without platform times.
@@ -665,10 +671,9 @@ impl FlickableDataInner {
     /// Returns the time of a pointer sample on the clock the gesture started with.
     /// An event without a time counts as sampled together with the previous one.
     fn sample_time(&self, event_time: Option<EventTime>) -> EventTime {
-        if self.platform_times {
-            event_time.or(self.velocity_rb.last_time()).unwrap_or_default()
-        } else {
-            Self::delivery_time()
+        match self.platform_start_time {
+            Some(start_time) => event_time.or(self.velocity_rb.last_time()).unwrap_or(start_time),
+            None => Self::delivery_time(),
         }
     }
 
@@ -683,7 +688,8 @@ impl FlickableDataInner {
         else {
             return;
         };
-        let history = if self.platform_times { history.history.as_slice() } else { &[] };
+        let history =
+            if self.platform_start_time.is_some() { history.history.as_slice() } else { &[] };
         let mut last_time = self.velocity_rb.last_time().unwrap_or_default();
         for (sample_position, sample_time) in history
             .iter()
@@ -736,7 +742,7 @@ impl FlickableDataInner {
         mut delta: LogicalVector,
         position: LogicalPoint,
         phase: TouchPhase,
-        event_time: EventTime,
+        event_time: Option<EventTime>,
         flick_rc: &ItemRc,
     ) -> InputEventResult {
         let content_x = (Flickable::FIELD_OFFSETS.content_x()).apply_pin(flick);
@@ -788,12 +794,12 @@ impl FlickableDataInner {
         let mut flicked = false;
         match phase {
             TouchPhase::Cancelled => {
-                self.track_delta(event_time, delta);
+                self.track_delta(self.sample_time(event_time), delta);
                 flicked =
                     self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
             }
             TouchPhase::Started => {
-                self.velocity_rb = VelocityTracker::default();
+                self.start_tracking(event_time);
                 self.capture_events = Some(CaptureEvents::WheelStart);
                 self.last_scroll_event = Some((crate::animations::current_tick(), position));
             }
@@ -807,7 +813,7 @@ impl FlickableDataInner {
                         delta.y = Self::subtract_distance_threshold(delta.y);
                     }
 
-                    self.track_delta(event_time, delta);
+                    self.track_delta(self.sample_time(event_time), delta);
                     // Touchpad case with different phases
                     flicked =
                         self.scroll_move(flick, flick_rc, position, delta, &content_x, &content_y);
@@ -855,7 +861,7 @@ impl FlickableDataInner {
                 let moved =
                     self.capture_events.is_some_and(|capture| capture == CaptureEvents::WheelMove);
                 if moved {
-                    self.animate(flick, flick_rc, event_time);
+                    self.animate(flick, flick_rc, self.sample_time(event_time));
                 }
                 self.capture_events = None;
                 if !moved {
@@ -1568,8 +1574,7 @@ impl FlickableData {
             }
             MouseEvent::Wheel { delta_x, delta_y, position, phase, event_time } => {
                 let delta = Self::scroll_delta(window_adapter, *delta_x, *delta_y);
-                let event_time = event_time.unwrap_or_else(FlickableDataInner::delivery_time);
-                inner.process_wheel_event(flick, delta, *position, *phase, event_time, flick_rc)
+                inner.process_wheel_event(flick, delta, *position, *phase, *event_time, flick_rc)
             }
             MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. } => {
                 InputEventResult::EventIgnored
