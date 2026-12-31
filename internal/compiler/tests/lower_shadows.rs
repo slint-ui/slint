@@ -9,6 +9,7 @@ use i_slint_compiler::object_tree::{ElementRc, recurse_elem};
 use i_slint_compiler::parser::parse;
 use i_slint_compiler::{CompilerConfiguration, compile_syntax_node};
 use smol_str::ToSmolStr;
+use std::rc::Rc;
 
 fn compile_with_diagnostics(source: &str) -> (ElementRc, BuildDiagnostics) {
     let mut diagnostics = BuildDiagnostics::default();
@@ -234,4 +235,95 @@ export component TestCase inherits Window {
     let box_shadow = find_by_base_type(&root, "BoxShadow");
     let box_shadow = box_shadow.borrow();
     assert!(box_shadow.is_binding_set("background", false));
+}
+
+/// The shadow follows a paint that no binding sets, and still omits the paint that's never set.
+#[test]
+fn box_shadow_tracks_an_assigned_paint() {
+    let paints = ["background", "border-color", "border-width"];
+    for (assigned, alias, expected) in [
+        ("rect.background = green;", "", &paints[..1]),
+        ("rect.border-color = green; rect.border-width = 1px;", "", &paints[1..]),
+        ("", "in-out property <brush> fill <=> rect.background;", &paints[..1]),
+    ] {
+        let root = compile(&format!(
+            r#"
+export component TestCase inherits Window {{
+    {alias}
+    public function assign() {{ {assigned} }}
+
+    rect := Rectangle {{
+        drop-shadow-blur: 8px;
+        drop-shadow-color: red;
+    }}
+}}
+"#
+        ));
+
+        let box_shadow = find_by_base_type(&root, "BoxShadow");
+        let bound = paints
+            .into_iter()
+            .filter(|name| box_shadow.borrow().is_binding_set(name, false))
+            .collect::<Vec<_>>();
+        assert_eq!(bound, expected, "{assigned}{alias}");
+    }
+}
+
+/// The shadow follows a radius that no binding sets, but that changes at run time.
+#[test]
+fn box_shadow_tracks_an_assigned_border_radius() {
+    for (assigned, alias, top_left, top_right) in [
+        ("rect.border-radius = 20px;", "", Some("border-radius"), Some("border-radius")),
+        ("rect.border-top-left-radius = 20px;", "", Some("border-top-left-radius"), None),
+        (
+            "rect.border-radius = 20px; rect.border-top-left-radius = 4px;",
+            "",
+            Some("border-top-left-radius"),
+            Some("border-top-right-radius"),
+        ),
+        (
+            "",
+            "in-out property <length> radius <=> rect.border-radius;",
+            Some("border-radius"),
+            Some("border-radius"),
+        ),
+    ] {
+        let root = compile(&format!(
+            r#"
+export component TestCase inherits Window {{
+    {alias}
+    public function assign() {{ {assigned} }}
+
+    rect := Rectangle {{
+        background: green;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: red;
+    }}
+}}
+"#
+        ));
+
+        let box_shadow = find_by_base_type(&root, "BoxShadow");
+        let rectangle = find_by_base_type(&root, "Rectangle");
+        let source_property = |corner: &str| {
+            let box_shadow = box_shadow.borrow();
+            let binding = box_shadow.binding(corner)?;
+            let Expression::PropertyReference(source) = binding.expression.ignore_debug_hooks()
+            else {
+                panic!("{corner}: {:?}", binding.expression);
+            };
+            assert!(Rc::ptr_eq(&source.element(), &rectangle), "{assigned}{alias}");
+            Some(source.name().to_string())
+        };
+        assert_eq!(
+            source_property("border-top-left-radius").as_deref(),
+            top_left,
+            "{assigned}{alias}"
+        );
+        assert_eq!(
+            source_property("border-top-right-radius").as_deref(),
+            top_right,
+            "{assigned}{alias}"
+        );
+    }
 }

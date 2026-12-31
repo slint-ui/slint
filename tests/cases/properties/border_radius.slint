@@ -26,6 +26,25 @@ export component TestCase {
         border-top-left-radius: 5px;
     }
 
+    // A radius that no binding sets
+    assigned-with-bound-corner := Rectangle {
+        border-top-left-radius: 7px;
+    }
+    both-assigned := Rectangle { }
+    b3 := Box { }
+    linked := Rectangle {
+        border-top-left-radius: 7px;
+    }
+    in-out property <length> linked-radius <=> linked.border-radius;
+
+    init => {
+        assigned-with-bound-corner.border-radius = 30px;
+        both-assigned.border-radius = 31px;
+        both-assigned.border-top-left-radius = 8px;
+        b3.border-radius = 32px;
+        root.linked-radius = 33px;
+    }
+
     out property<bool> tl_ok: rect.border-top-left-radius == 98px;
     out property<bool> tr_ok: rect.border-top-right-radius == 45px;
     out property<bool> br_ok: rect.border-bottom-right-radius == 45px;
@@ -36,7 +55,15 @@ export component TestCase {
     out property<bool> instances_ok: b1.top-left == 10px && b1.bottom-right == 10px
         && b2.top-left == 5px && b2.bottom-right == 0;
 
-    out property<bool> test: tl_ok && tr_ok && br_ok && bl_ok && only_radius_ok && instances_ok;
+    out property<bool> assigned_ok: assigned-with-bound-corner.border-top-left-radius == 7px
+        && assigned-with-bound-corner.border-bottom-right-radius == 30px
+        && both-assigned.border-top-left-radius == 8px
+        && both-assigned.border-bottom-right-radius == 31px
+        && b3.top-left == 32px && b3.bottom-right == 32px
+        && linked.border-top-left-radius == 7px && linked.border-bottom-right-radius == 33px;
+
+    out property<bool> test: tl_ok && tr_ok && br_ok && bl_ok && only_radius_ok && instances_ok
+        && assigned_ok;
 }
 
 /*
