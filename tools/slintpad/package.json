@@ -45,7 +45,7 @@
         "typescript": "catalog:",
         "vite": "catalog:",
         "vscode": "npm:@codingame/monaco-vscode-api@8.0.4",
-        "vscode-languageclient": "10.0.1",
+        "vscode-languageclient": "12.0.0",
         "vscode-languageserver": "10.0.1",
         "vscode-languageserver-protocol": "3.18.7",
         "vscode-languageserver-types": "3.18.6"
