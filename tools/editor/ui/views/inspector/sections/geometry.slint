@@ -30,12 +30,14 @@ export component InspectorGeometrySection inherits InspectorSection {
         label: @tr("Position");
         if root.x-bound: InspectorExpressionField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Position X"); prefix: "X";
+            accessible-name: @tr("Position X");
+            prefix: "X";
             property-name: "x";
         }
         if !root.x-bound: InspectorValueField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Position X"); prefix: "X";
+            accessible-name: @tr("Position X");
+            prefix: "X";
             enabled: root.resizable; muted-value: !root.resizable;
             value: InspectorContext.selected-x-label(); commit-key: InspectorContext.field-key("x");
             scrubbable: root.resizable; scrub-value: InspectorContext.selected-x() / 1px;
@@ -46,12 +48,14 @@ export component InspectorGeometrySection inherits InspectorSection {
         }
         if root.y-bound: InspectorExpressionField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Position Y"); prefix: "Y";
+            accessible-name: @tr("Position Y");
+            prefix: "Y";
             property-name: "y";
         }
         if !root.y-bound: InspectorValueField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Position Y"); prefix: "Y";
+            accessible-name: @tr("Position Y");
+            prefix: "Y";
             enabled: root.resizable; muted-value: !root.resizable;
             value: InspectorContext.selected-y-label(); commit-key: InspectorContext.field-key("y");
             scrubbable: root.resizable; scrub-value: InspectorContext.selected-y() / 1px;
@@ -65,12 +69,14 @@ export component InspectorGeometrySection inherits InspectorSection {
         label: @tr("Size");
         if root.width-bound: InspectorExpressionField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Width"); prefix: "W";
+            accessible-name: @tr("Width");
+            prefix: "W";
             property-name: "width";
         }
         if !root.width-bound: InspectorValueField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Width"); prefix: "W";
+            accessible-name: @tr("Width");
+            prefix: "W";
             value: InspectorContext.selected-width-label(); commit-key: InspectorContext.field-key("width");
             scrubbable: root.resizable; scrub-value: InspectorContext.selected-width() / 1px;
             scrub-has-minimum: true; scrub-minimum: 1;
@@ -81,12 +87,14 @@ export component InspectorGeometrySection inherits InspectorSection {
         }
         if root.height-bound: InspectorExpressionField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Height"); prefix: "H";
+            accessible-name: @tr("Height");
+            prefix: "H";
             property-name: "height";
         }
         if !root.height-bound: InspectorValueField {
             width: root.half-width(parent.width);
-            accessible-name: @tr("Height"); prefix: "H";
+            accessible-name: @tr("Height");
+            prefix: "H";
             value: InspectorContext.selected-height-label(); commit-key: InspectorContext.field-key("height");
             scrubbable: root.resizable; scrub-value: InspectorContext.selected-height() / 1px;
             scrub-has-minimum: true; scrub-minimum: 1;
@@ -118,7 +126,8 @@ export component InspectorGeometrySection inherits InspectorSection {
             }
             InspectorValueField {
                 width: parent.width - root.style.row-gap - dial.width;
-                accessible-name: @tr("Rotation"); prefix: "°";
+                accessible-name: @tr("Rotation");
+                prefix: "°";
                 value: "\{EditorAngles.normalize(dial.visual-value) / 1deg}";
                 commit-key: InspectorContext.inspector-key;
                 scrubbable: true; scrub-value: dial.visual-value / 1deg;
@@ -133,12 +142,14 @@ export component InspectorGeometrySection inherits InspectorSection {
         label: @tr("Order");
         if root.z-bound: InspectorExpressionField {
             width: root.full-width(parent.width);
-            accessible-name: @tr("Z order"); prefix: "Z";
+            accessible-name: @tr("Z order");
+            prefix: "Z";
             property-name: "z";
         }
         if !root.z-bound: InspectorValueField {
             width: root.full-width(parent.width);
-            accessible-name: @tr("Z order"); prefix: "Z";
+            accessible-name: @tr("Z order");
+            prefix: "Z";
             value: "\{Properties.editor-number-property("z", 0)}";
             commit-key: InspectorContext.field-key("z");
             scrubbable: true; scrub-value: Properties.editor-number-property("z", 0);

@@ -77,7 +77,12 @@ export component GalleryControls inherits Rectangle {
                 VerticalLayout {
                     width: Style.inspector-layout.content-width; spacing: 20px; alignment: start;
                     HorizontalLayout { spacing: 8px;
-                        InspectorValueField { accessible-name: "Sample numeric field"; prefix: "X"; value: root.number; accepted(v) => { if !v.is-float() { return false; } root.number = v.to-float(); return true; } }
+                        InspectorValueField {
+                            accessible-name: "Sample numeric field";
+                            prefix: "X";
+                            value: root.number;
+                            accepted(v) => { if !v.is-float() { return false; } root.number = v.to-float(); return true; }
+                        }
                         InspectorEditableField { accessible-name: "Sample editable field"; value: root.text; accepted(v) => { root.text = v; return true; } }
                     }
                     InspectorCodeField { accessible-name: "Sample expression"; value: root.expression; accepted(v) => { root.expression = v; return true; } }
