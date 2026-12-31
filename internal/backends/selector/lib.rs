@@ -210,15 +210,12 @@ pub fn init_testing_backends() {
 
 /// Returns true if the system-testing or MCP server starts with the platform.
 pub fn testing_backends_requested() -> bool {
+    let requested = false;
     #[cfg(feature = "system-testing")]
-    if i_slint_backend_testing::systest::requested() {
-        return true;
-    }
+    let requested = requested || i_slint_backend_testing::systest::requested();
     #[cfg(feature = "mcp")]
-    if i_slint_backend_testing::mcp_server::requested() {
-        return true;
-    }
-    false
+    let requested = requested || i_slint_backend_testing::mcp_server::requested();
+    requested
 }
 
 /// Run the callback with the platform abstraction.

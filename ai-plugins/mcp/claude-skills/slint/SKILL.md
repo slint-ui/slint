@@ -1,6 +1,6 @@
 ---
 name: slint
-description: Write, edit, debug, or review Slint UIs and host-language integration in Claude Code. Use for Slint docs, development guidance, compiler diagnostics, and first-frame screenshots.
+description: Load before using check_slint or live_preview, and before writing Slint code. Write, edit, debug, or review Slint UIs and host-language integration in Claude Code. Use for Slint docs, development guidance, compiler diagnostics, first-frame screenshots, and live previews.
 ---
 
 # Slint Skill for Claude Code
@@ -29,9 +29,9 @@ If the documentation tools are unavailable, open the matching release at
 
 Use the `slint-lsp` language server for hover, go-to-definition, and source diagnostics when it is installed.
 
-## Check Slint and Inspect the First Frame
+## Check and Preview
 
-1. Call `slint-preview`'s `check_slint` with the saved file's absolute `path`.
+1. Call `preview`'s `check_slint` with the saved file's absolute `path`.
    If a `slint-project.json` applies, pass its containing directory as the absolute `projectRoot`.
    For a self-contained snippet, pass `source` instead of `path`.
    Pass `style` if the project uses a specific standard widget style.
@@ -42,8 +42,11 @@ Use the `slint-lsp` language server for hover, go-to-definition, and source diag
 2. Inspect the compiler diagnostics and the first-frame PNG.
    Check that layout children align as expected.
    Fix issues and run the check again.
+3. If `live_preview` is available, show the user a live preview.
+   Pass `prepare_preview: true` to the check, then call `live_preview` with the returned `previewId`.
+   The user can switch the preview between light and dark, so publish it only once.
 
-Use the returned PNG when sharing a screenshot.
+Share the PNG only if the user asks for a screenshot or there's no live preview.
 Use the running app or its tests to verify host-language callbacks, models, and application state.
 
 ## `.slint` in 30 Seconds

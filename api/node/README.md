@@ -1,18 +1,14 @@
-# Slint-node (Beta)
+# Slint-node
 
 [![npm](https://img.shields.io/npm/v/slint-ui)](https://www.npmjs.com/package/slint-ui)
 
-[Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device,
-with JavaScript, Rust, C++, or Python.
+[Slint](https://slint.dev/) is a GUI toolkit to build native user interfaces for any device.
 Slint-node is the JavaScript and TypeScript API for Node.js, Deno, and Bun.
-Describe your UI in the `.slint` language and connect it to your JavaScript code.
+Describe your UI in the `.slint` language and connect it to your JavaScript or TypeScript code.
 Slint renders the UI itself, so desktop and embedded Linux apps don't need a webview or a bundled Chromium.
 
 To get started, follow the [walk-through tutorial](https://slint.dev/docs/slint/tutorial/quickstart),
 or start from the [Getting Started Template](https://github.com/slint-ui/slint-nodejs-template), a minimal app.
-
-**Warning: Beta**
-Slint-node is still in the early stages of development: APIs will change and important features are still being developed.
 
 ## Slint Language Manual
 

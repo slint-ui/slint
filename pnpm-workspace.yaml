@@ -62,6 +62,8 @@ catalog:
   rehype-external-links: 3.0.0
   sharp: 0.35.6
   starlight-links-validator: 0.27.2
+  remark-directive: 4.0.0
+  remark-mdx: 3.1.1
   remark-parse: 11.0.0
   typescript: 6.0.3
   unified: 11.0.5

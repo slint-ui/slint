@@ -88,9 +88,9 @@ test("reports the plugin version", async () => {
     );
 });
 
-test("lists check_slint, publish_preview with its view, and app-only tools", async () => {
+test("lists check_slint, live_preview with its view, and app-only tools", async () => {
     const { result } = await request("tools/list");
-    const preview = result.tools.find((t) => t.name === "publish_preview");
+    const preview = result.tools.find((t) => t.name === "live_preview");
     assert.equal(
         result.tools.find((tool) => tool.name === "check_slint")._meta,
         undefined,
@@ -99,8 +99,9 @@ test("lists check_slint, publish_preview with its view, and app-only tools", asy
     for (const name of [
         "read_slint_file",
         "read_binary_file",
+        "read_preview_files",
         "poll_preview_capture",
-        "publish_preview_capture",
+        "live_preview_capture",
     ]) {
         const tool = result.tools.find((t) => t.name === name);
         assert.deepEqual(tool._meta.ui.visibility, ["app"], name);
@@ -166,7 +167,7 @@ test("offers Claude Code the preview only when it shows MCP Apps", () => {
         return responses.find(({ id }) => id === 1).result.tools.map((tool) => tool.name);
     };
     assert.deepEqual(toolNames({}), ["check_slint"]);
-    assert.ok(toolNames({ extensions: { "io.modelcontextprotocol/ui": {} } }).includes("publish_preview"));
+    assert.ok(toolNames({ extensions: { "io.modelcontextprotocol/ui": {} } }).includes("live_preview"));
 });
 
 test("all tools declare their annotations", async () => {
@@ -280,7 +281,7 @@ test("checks a render before publishing with text only", async () => {
     assert.equal(checked.content[1].mimeType, "image/png");
     const { version } = readManifest("slint-preview/checker/package.json");
     assert.equal(checked.structuredContent.runtime, `Slint ${version}`);
-    const result = await callTool("publish_preview", {
+    const result = await callTool("live_preview", {
         previewId: checked.structuredContent.previewId,
     });
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
@@ -410,6 +411,39 @@ test("reads Slint, image, and font files for the view", async () => {
     }
 });
 
+// Hosts save the published result with the chat, so only a small preview's files go into it.
+// They go into `_meta`, which the model doesn't see, and only in Claude, which is known to accept them.
+test("attaches the files of a small preview to the published result", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slint-preview-"));
+    const connect = (name) => request("initialize", {
+        clientInfo: { name },
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+    });
+    try {
+        await connect("claude-code");
+        const path = join(dir, "main.slint");
+        const image = join(dir, "dot.svg");
+        writeFileSync(path, 'export component Main inherits Window { Image { source: @image-url("dot.svg"); } }');
+        const publish = async (comment) => {
+            writeFileSync(image, `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><!--${comment}--></svg>`);
+            const { structuredContent } = await callTool("check_slint", { path, prepare_preview: true });
+            return callTool("live_preview", { previewId: structuredContent.previewId });
+        };
+        const small = await publish("small");
+        assert.deepEqual(Object.keys(small._meta["slint/files"]).sort(), [image, path].sort());
+        assert.doesNotMatch(JSON.stringify([small.content, small.structuredContent]), /svg/);
+
+        const large = await publish("x".repeat(1024 * 1024));
+        assert.equal(large._meta, undefined);
+
+        await connect("another-host");
+        assert.equal((await publish("small"))._meta, undefined);
+    } finally {
+        await connect("another-host");
+        rmSync(dir, { recursive: true });
+    }
+});
+
 test("reports a file it can't read as a tool error", async () => {
     for (const name of ["read_slint_file", "read_binary_file"]) {
         const result = await callTool(name, {
@@ -435,9 +469,7 @@ test("rejects unknown tools, resources, and methods", async () => {
 });
 
 test("the plugin manifests configure the preview server", () => {
-    const claude = readManifest(".claude-plugin/plugin.json").mcpServers[
-        "slint-preview"
-    ];
+    const claude = readManifest(".claude-plugin/plugin.json").mcpServers.preview;
     assert.deepEqual(claude.args, [
         "${CLAUDE_PLUGIN_ROOT}/slint-preview/server.mjs",
     ]);
@@ -475,7 +507,7 @@ async function startPreview(args) {
     });
     assert.equal(checked.structuredContent?.ok, true, JSON.stringify(checked));
     const previewId = checked.structuredContent.previewId;
-    const result = await callTool("publish_preview", { previewId });
+    const result = await callTool("live_preview", { previewId });
     assert.equal(result.structuredContent.previewId, previewId);
     assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     return previewId;
@@ -491,9 +523,9 @@ test("gives every preview its own ID", async () => {
 test("returns the capture the view publishes for the latest preview", async () => {
     const previewId = await startPreview({ source: "export component A inherits Rectangle { width: 20px; height: 20px; }" });
     const screenshot = callTool("get_preview_screenshot", {});
-    await callTool("publish_preview_capture", { previewId, stage: "started" });
-    await callTool("publish_preview_capture", { previewId, stage: "ready" });
-    await callTool("publish_preview_capture", {
+    await callTool("live_preview_capture", { previewId, stage: "started" });
+    await callTool("live_preview_capture", { previewId, stage: "ready" });
+    await callTool("live_preview_capture", {
         previewId,
         captureId: await captureRequestId(previewId),
         png: "iVBORw0K",
@@ -516,7 +548,7 @@ test("returns the capture the view publishes for the latest preview", async () =
     const firstRefresh = callTool("get_preview_screenshot", {});
     const secondRefresh = callTool("get_preview_screenshot", {});
     const captureId = await captureRequestId(previewId);
-    await callTool("publish_preview_capture", { previewId, captureId, png: "ZnJlc2g=" });
+    await callTool("live_preview_capture", { previewId, captureId, png: "ZnJlc2g=" });
     for (const refreshed of await Promise.all([firstRefresh, secondRefresh])) {
         assert.equal(refreshed.content[0].data, "ZnJlc2g=");
     }
@@ -528,7 +560,7 @@ test("returns the capture the view publishes for the latest preview", async () =
 
 test("times out a fresh capture and ignores its late response", async () => {
     const previewId = await startPreview({ source: "export component A inherits Rectangle { width: 20px; height: 20px; }" });
-    await callTool("publish_preview_capture", { previewId, stage: "ready" });
+    await callTool("live_preview_capture", { previewId, stage: "ready" });
     const screenshot = callTool("get_preview_screenshot", {});
     const expiredCaptureId = await captureRequestId(previewId);
     const timeout = await screenshot;
@@ -538,18 +570,18 @@ test("times out a fresh capture and ignores its late response", async () => {
     const retry = callTool("get_preview_screenshot", {});
     const captureId = await captureRequestId(previewId);
     assert.notEqual(captureId, expiredCaptureId);
-    const late = await callTool("publish_preview_capture", {
+    const late = await callTool("live_preview_capture", {
         previewId, captureId: expiredCaptureId, png: "bGF0ZQ==",
     });
     assert.match(late.content[0].text, /no longer active/);
-    await callTool("publish_preview_capture", { previewId, captureId, png: "ZnJlc2g=" });
+    await callTool("live_preview_capture", { previewId, captureId, png: "ZnJlc2g=" });
     assert.equal((await retry).content[0].data, "ZnJlc2g=");
 });
 
 test("reports why a restored preview has no screenshot", async () => {
     const previewId = "restored-preview";
-    await callTool("publish_preview_capture", { previewId, stage: "started" });
-    await callTool("publish_preview_capture", {
+    await callTool("live_preview_capture", { previewId, stage: "started" });
+    await callTool("live_preview_capture", {
         previewId,
         error: "main.slint:1:23: error: Unknown property colour",
     });
@@ -565,9 +597,9 @@ test("reports why a restored preview has no screenshot", async () => {
 test("keeps a failed preview's error until its card restarts", async () => {
     for (const polls of [false, true]) {
         const previewId = `failed-preview-${polls}`;
-        await callTool("publish_preview_capture", { previewId, stage: "started" });
+        await callTool("live_preview_capture", { previewId, stage: "started" });
         if (polls) await callTool("poll_preview_capture", { previewId });
-        await callTool("publish_preview_capture", { previewId, error: "Unknown property colour" });
+        await callTool("live_preview_capture", { previewId, error: "Unknown property colour" });
     }
     await new Promise((resolve) => setTimeout(resolve, 6100));
     for (const polls of [false, true]) {
@@ -575,10 +607,10 @@ test("keeps a failed preview's error until its card restarts", async () => {
         const failed = await callTool("get_preview_screenshot", { previewId });
         assert.match(failed.content[0].text, /Unknown property colour/);
 
-        await callTool("publish_preview_capture", { previewId, stage: "started" });
-        await callTool("publish_preview_capture", { previewId, stage: "ready" });
+        await callTool("live_preview_capture", { previewId, stage: "started" });
+        await callTool("live_preview_capture", { previewId, stage: "ready" });
         const screenshot = callTool("get_preview_screenshot", { previewId });
-        await callTool("publish_preview_capture", {
+        await callTool("live_preview_capture", {
             previewId, captureId: await captureRequestId(previewId), png: "iVBORw0K",
         });
         assert.equal((await screenshot).structuredContent.status, "ready");
@@ -587,16 +619,16 @@ test("keeps a failed preview's error until its card restarts", async () => {
 
 test("reports a crash while a screenshot is pending and ignores a late capture", async () => {
     const previewId = await startPreview({ source: "export component A inherits Rectangle { width: 20px; height: 20px; }" });
-    await callTool("publish_preview_capture", { previewId, stage: "ready" });
+    await callTool("live_preview_capture", { previewId, stage: "ready" });
     const screenshot = callTool("get_preview_screenshot", {});
     const captureId = await captureRequestId(previewId);
-    await callTool("publish_preview_capture", {
+    await callTool("live_preview_capture", {
         previewId,
         error: "The Slint interpreter crashed",
     });
     assert.equal((await screenshot).structuredContent.status, "error");
     for (const update of [{ stage: "ready" }, { captureId, png: "iVBORw0K" }]) {
-        await callTool("publish_preview_capture", { previewId, ...update });
+        await callTool("live_preview_capture", { previewId, ...update });
         const result = await callTool("get_preview_screenshot", {});
         assert.equal(result.isError, true);
         assert.equal(result.structuredContent.status, "error");
@@ -619,8 +651,8 @@ test("captures multiple previews independently while defaulting to the latest op
         [latestPreviewId, "bGF0ZXN0", callTool("get_preview_screenshot", {})],
     ];
     for (const [previewId, png, screenshot] of screenshots) {
-        await callTool("publish_preview_capture", { previewId, stage: "ready" });
-        await callTool("publish_preview_capture", {
+        await callTool("live_preview_capture", { previewId, stage: "ready" });
+        await callTool("live_preview_capture", {
             previewId, captureId: await captureRequestId(previewId), png,
         });
         const result = await screenshot;
@@ -628,7 +660,7 @@ test("captures multiple previews independently while defaulting to the latest op
         assert.equal(result.content[0].data, png);
     }
     const screenshot = callTool("get_preview_screenshot", { previewId: firstPreviewId });
-    await callTool("publish_preview_capture", {
+    await callTool("live_preview_capture", {
         previewId: firstPreviewId,
         captureId: await captureRequestId(firstPreviewId),
         png: "cmVmcmVzaA==",
@@ -652,7 +684,7 @@ test("evicts previews that stop polling and reactivates them without changing th
     const previewId = await startPreview({ source: "export component A inherits Rectangle { width: 20px; height: 20px; }" });
     await callTool("poll_preview_capture", { previewId });
     const latestPreviewId = await startPreview({ source: "export component B inherits Rectangle { width: 20px; height: 20px; }" });
-    await callTool("publish_preview_capture", { previewId: latestPreviewId, stage: "ready" });
+    await callTool("live_preview_capture", { previewId: latestPreviewId, stage: "ready" });
     const keepPolling = setInterval(() => {
         callTool("poll_preview_capture", { previewId: latestPreviewId });
     }, 500);
@@ -661,7 +693,7 @@ test("evicts previews that stop polling and reactivates them without changing th
         const expired = await callTool("get_preview_screenshot", { previewId });
         assert.equal(expired.isError, true);
         assert.match(expired.content[0].text, /unknown or inactive/);
-        const late = await callTool("publish_preview_capture", { previewId, stage: "ready" });
+        const late = await callTool("live_preview_capture", { previewId, stage: "ready" });
         assert.match(late.content[0].text, /unknown or inactive/);
 
         assert.deepEqual(
@@ -670,7 +702,7 @@ test("evicts previews that stop polling and reactivates them without changing th
         );
         for (const [args, expectedId] of [[{ previewId }, previewId], [{}, latestPreviewId]]) {
             const screenshot = callTool("get_preview_screenshot", args);
-            await callTool("publish_preview_capture", {
+            await callTool("live_preview_capture", {
                 previewId: expectedId,
                 captureId: await captureRequestId(expectedId),
                 png: "cmVzdW1lZA==",
@@ -697,42 +729,50 @@ test("asks the user to open the chat when startup is unconfirmed, then accepts a
     const again = await callTool("get_preview_screenshot", {});
     assert.equal(again.isError, true);
 
-    await callTool("publish_preview_capture", { previewId, stage: "started" });
+    await callTool("live_preview_capture", { previewId, stage: "started" });
     const screenshot = callTool("get_preview_screenshot", {});
-    await callTool("publish_preview_capture", { previewId, stage: "ready" });
+    await callTool("live_preview_capture", { previewId, stage: "ready" });
     const captureId = await captureRequestId(previewId);
-    await callTool("publish_preview_capture", { previewId, captureId, png: "iVBORw0K" });
+    await callTool("live_preview_capture", { previewId, captureId, png: "iVBORw0K" });
     assert.equal((await screenshot).structuredContent.status, "ready");
 });
 
 // The agent can't bring a preview on screen, so it must not keep asking for one.
 test("tells the agent not to retry while a preview isn't drawn", async () => {
     const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
-    await callTool("publish_preview_capture", { previewId, stage: "rendering" });
+    await callTool("live_preview_capture", { previewId, stage: "rendering" });
     const { content, isError } = await callTool("get_preview_screenshot", {});
     assert.match(content[0].text, /Don't retry/);
     assert.ok(!isError);
 });
 
+// Hosts can relay one request at a time, so the view's request for its files arrives before its first report.
+test("counts the request for a preview's files as its start", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "slint-preview-"));
+    try {
+        const path = join(dir, "main.slint");
+        writeFileSync(path, "export component Main inherits Window { width: 20px; height: 20px; }");
+        const previewId = await startPreview({ path });
+        await callTool("read_preview_files", { path, previewId });
+        const { content, structuredContent } = await callTool("get_preview_screenshot", { previewId });
+        assert.match(content[0].text, /pending \(started\)/);
+        assert.equal(structuredContent.status, "pending");
+    } finally {
+        rmSync(dir, { recursive: true });
+    }
+});
+
 test("reports the current stage and timings while rendering remains pending", async () => {
     const previewId = await startPreview({ source: "export component C inherits Rectangle { width: 20px; height: 20px; }" });
-    await callTool("publish_preview_capture", { previewId, stage: "started" });
+    await callTool("live_preview_capture", { previewId, stage: "started" });
     const screenshot = callTool("get_preview_screenshot", {});
-    const stages = ["started", "reading", "loading", "compiling"];
-    for (const stage of stages.slice(1)) {
-        await callTool("publish_preview_capture", { previewId, stage });
-    }
     const { content, structuredContent } = await screenshot;
-    assert.match(content[0].text, /pending \(compiling\)/);
+    assert.match(content[0].text, /pending \(started\)/);
     assert.equal(structuredContent.status, "pending");
-    assert.equal(structuredContent.stage, "compiling");
-    assert.deepEqual(Object.keys(structuredContent.timings), stages);
-    let previous = 0;
-    for (const elapsed of Object.values(structuredContent.timings)) {
-        assert.ok(elapsed >= previous && elapsed <= structuredContent.elapsedMs);
-        previous = elapsed;
-    }
+    assert.equal(structuredContent.stage, "started");
+    assert.deepEqual(Object.keys(structuredContent.timings), ["started"]);
+    assert.ok(structuredContent.timings.started <= structuredContent.elapsedMs);
     const timeout = await callTool("get_preview_screenshot", {});
     assert.equal(timeout.structuredContent.status, "timeout");
-    assert.equal(timeout.structuredContent.stage, "compiling");
+    assert.equal(timeout.structuredContent.stage, "started");
 });

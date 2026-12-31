@@ -44,7 +44,7 @@ don't favor one over another. Slint currently supports four:
 
 - Rust, our implementation language.
 - C++, another systems programming language we have a lot of experience with.
-- JavaScript, a popular dynamically typed language.
+- JavaScript and TypeScript, popular for web and desktop apps.
 - Python, widely used for tooling, scripting, and data science.
 
 This choice builds the foundation that allows us to create bindings for most

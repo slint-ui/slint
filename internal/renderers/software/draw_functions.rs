@@ -7,6 +7,7 @@
 //! This is the module for the functions that are drawing the pixels
 //! on the line buffer
 
+use super::scene::texture_offset;
 use super::{Fixed, PhysicalLength, PhysicalRect};
 use crate::scene::{
     GradientFactor, GradientPosition, LinearGradientPosition, PremultipliedGradientStop,
@@ -46,18 +47,14 @@ pub(super) fn draw_texture_line(
     let len = line_buffer.len();
     let y = line - span.origin.y_length();
     let y = if rotation.mirror_width() { span.size.height - y.get() - 1 } else { y.get() } as i32;
-
-    let off_y = Fixed::<i32, 8>::from_fixed(off_y);
-    let dx = Fixed::<i32, 8>::from_fixed(dx);
-    let dy = Fixed::<i32, 8>::from_fixed(dy);
-    let off_x = Fixed::<i32, 8>::from_fixed(off_x);
     let bpp = format.bpp();
+    let sdf_delta = Fixed::<i32, 8>::from_fixed(dy).max(Fixed(1));
 
     if !rotation.is_transpose() {
         let mut delta = dx;
-        let row = off_y + dy * y;
+        let row = texture_offset(off_y, dy, y, source_size.height);
         // The position where to start in the image array for a this row
-        let row_offset = (row.truncate() % source_size.height) as usize * pixel_stride as usize;
+        let row_offset = row.truncate() as usize * pixel_stride as usize;
         let mut tile_start = 0;
 
         // the size of the tile in physical pixels in the target
@@ -71,8 +68,12 @@ pub(super) fn draw_texture_line(
         // the accumulated error in image pixels
         let mut acc_err;
         if rotation.mirror_height() {
-            let o = (off_x + (delta * (extra_clip_end as i32 + len as i32 - 1)))
-                % Fixed::from_integer(source_size.width);
+            let o = texture_offset(
+                off_x,
+                delta,
+                extra_clip_end as i32 + len as i32 - 1,
+                source_size.width,
+            );
             pos = o;
             tile_start = source_size.width;
             end = (o / delta) as usize + 1;
@@ -80,8 +81,7 @@ pub(super) fn draw_texture_line(
             delta = -delta;
             remainder = -remainder;
         } else {
-            let o =
-                (off_x + delta * extra_clip_begin as i32) % Fixed::from_integer(source_size.width);
+            let o = texture_offset(off_x, delta, extra_clip_begin as i32, source_size.width);
             pos = o;
             end = ((Fixed::from_integer(source_size.width) - o) / delta) as usize;
             acc_err = (Fixed::from_integer(source_size.width) - o) % delta;
@@ -121,7 +121,7 @@ pub(super) fn draw_texture_line(
                     data,
                     alpha,
                     colorize,
-                    (pixel_stride as usize, dy),
+                    (pixel_stride as usize, sdf_delta),
                     #[inline(always)]
                     |bpp| {
                         let p =
@@ -149,9 +149,9 @@ pub(super) fn draw_texture_line(
             end = end.min(len);
         }
     } else {
-        let col = off_x + dx * y;
+        let col = texture_offset(off_x, dx, y, source_size.width);
         let col_fract = col.fract();
-        let col = (col.truncate() % source_size.width) as usize * bpp;
+        let col = col.truncate() as usize * bpp;
         let stride = pixel_stride as usize * bpp;
         let mut row_delta = dy;
         let tile_len = (Fixed::from_integer(source_size.height) / row_delta) as usize;
@@ -162,15 +162,18 @@ pub(super) fn draw_texture_line(
         let mut acc_err;
         if rotation.mirror_height() {
             row_init = Fixed::from_integer(source_size.height);
-            row = (off_y + (row_delta * (extra_clip_end as i32 + len as i32 - 1)))
-                % Fixed::from_integer(source_size.height);
+            row = texture_offset(
+                off_y,
+                row_delta,
+                extra_clip_end as i32 + len as i32 - 1,
+                source_size.height,
+            );
             end = (row / row_delta) as usize + 1;
             acc_err = -row_delta + row % row_delta;
             row_delta = -row_delta;
             remainder = -remainder;
         } else {
-            row = (off_y + row_delta * extra_clip_begin as i32)
-                % Fixed::from_integer(source_size.height);
+            row = texture_offset(off_y, row_delta, extra_clip_begin as i32, source_size.height);
             end = ((Fixed::from_integer(source_size.height) - row) / row_delta) as usize;
             acc_err = (Fixed::from_integer(source_size.height) - row) % row_delta;
             if acc_err != Fixed::default() {
@@ -187,7 +190,7 @@ pub(super) fn draw_texture_line(
                 data,
                 alpha,
                 colorize,
-                (stride, dy),
+                (stride, sdf_delta),
                 #[inline(always)]
                 |_| {
                     let pos = (row.truncate() as usize * stride + col, col_fract, row.fract());
@@ -2195,7 +2198,7 @@ fn unscaled_texture_line_wraps_into_next_tile() {
             extra: TextureExtra {
                 dx: Fixed::from_integer(1),
                 dy: Fixed::from_integer(1),
-                off_x: Fixed(24),
+                off_x: Fixed::from_fraction(3, 2),
                 off_y: Fixed(0),
                 colorize: Color::default(),
                 alpha: 0xff,

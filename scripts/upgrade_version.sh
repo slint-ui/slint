@@ -47,7 +47,7 @@ sed -i 's/^version = "[0-9]*\.[0-9]*\.[0-9]*\(.*\)"/version = "'"$version"'\1"/'
 sed -i 's/slint-dev==[0-9]*\.[0-9]*\.[0-9]*\(.*\)"/slint-dev=='"$version"'\1"/' api/python/slint/pyproject.toml
 
 # Version in package.json files, the Node.js binary package config, and the AI plugins
-# (cursor, claude, ...) mirrored to the ai-plugins repo
+# (Grok Build, Claude, ...) mirrored to the ai-plugins repo
 {
     git ls-files '*package.json' 'ai-plugins/*plugin.json' 'ai-plugins/*marketplace.json'
     echo api/node/binaries.json api/node/binaries-dev.json

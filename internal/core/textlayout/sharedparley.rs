@@ -577,15 +577,21 @@ pub fn draw_text_input(
                     &mut selection_spans,
                 );
 
-                if !visual_representation.preedit_range.is_empty() {
-                    let preedit_spans = layout.selection_geometry(
-                        visual_representation.preedit_range.clone(),
+                // The input method composes either a preedit or, as on Android, a range of the text.
+                let composed_range = if visual_representation.preedit_range.is_empty() {
+                    text_input.composed_range()
+                } else {
+                    visual_representation.preedit_range.clone()
+                };
+                if !composed_range.is_empty() {
+                    let composed_spans = layout.selection_geometry(
+                        composed_range,
                         &draw::visible_band(item_renderer),
                         |x| item_renderer.snap_selection_x(x),
                     );
                     layout.draw_preedit_underline(
                         item_renderer,
-                        &preedit_spans,
+                        &composed_spans,
                         &platform_fill_brush,
                     );
                 }
