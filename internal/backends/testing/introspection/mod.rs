@@ -1023,6 +1023,20 @@ pub(crate) fn convert_pointer_event_button(
     }
 }
 
+#[cfg(feature = "system-testing")]
+pub(crate) fn checked_elements_at(
+    adapter: &Rc<dyn WindowAdapter>,
+    position: i_slint_core::api::LogicalPosition,
+) -> Result<Vec<ElementHandle>, String> {
+    let root = WindowInner::from_pub(adapter.window())
+        .try_component()
+        .ok_or_else(|| NO_COMPONENT_MESSAGE.to_string())?;
+    if !RootWrapper(&root).root_element().has_debug_info() {
+        return Err(crate::search_api::MISSING_DEBUG_INFO_MESSAGE.into());
+    }
+    Ok(ElementHandle::elements_at_position(adapter, position))
+}
+
 // ============================================================================
 // Index ↔ handle conversion
 // ============================================================================
@@ -1123,19 +1137,12 @@ pub(crate) mod dispatch {
         window: ArenaIndex,
         position: proto::LogicalPosition,
     ) -> Result<proto::ElementsAtPositionResponse, String> {
-        use super::{ElementHandle, ElementRoot, NO_COMPONENT_MESSAGE, RootWrapper, WindowInner};
         state.ensure_windows_instantiated();
         let adapter = state.window_adapter(window)?;
-        let root = WindowInner::from_pub(adapter.window())
-            .try_component()
-            .ok_or_else(|| NO_COMPONENT_MESSAGE.to_string())?;
-        if !RootWrapper(&root).root_element().has_debug_info() {
-            return Err(crate::search_api::MISSING_DEBUG_INFO_MESSAGE.into());
-        }
-        let elements = ElementHandle::elements_at_position(
+        let elements = super::checked_elements_at(
             &adapter,
             i_slint_core::api::LogicalPosition::new(position.x, position.y),
-        );
+        )?;
         let limit = state.handles_per_response();
         Ok(proto::ElementsAtPositionResponse {
             truncated: elements.len() > limit,
@@ -1884,6 +1891,8 @@ mod elements_at_position_tests {
                 popup-text := Text { x: 0; y: 0; width: 30px; height: 30px; text: "popup"; }
             }
             public function show-popup() { popup.show(); }
+            in property <bool> show-late;
+            if show-late: late := Rectangle { x: 50px; y: 0; width: 10px; height: 10px; }
         }
     }
 
@@ -2057,6 +2066,39 @@ mod elements_at_position_tests {
         )
         .unwrap_err();
         assert_eq!(error, "Attempting to access deleted window");
+    }
+
+    /// `element_at` gives the topmost element as a stable handle that `item` resolves.
+    #[test]
+    fn element_at_gives_a_handle_to_the_topmost_element() {
+        let (app, _state, _window) = app_with_state();
+        let adapter = window_adapter_for_test(&app);
+        let position = i_slint_core::api::LogicalPosition::new(30., 30.);
+        let handle = crate::systest::element_at(&adapter, position).unwrap().unwrap();
+        let above = ElementHandle::find_by_element_id(&app, "App::above").next().unwrap();
+        assert_eq!(crate::systest::item(handle).unwrap(), above.item().unwrap());
+        assert_eq!(crate::systest::element_at(&adapter, position).unwrap(), Some(handle));
+    }
+
+    /// `element_at` sees an element that a changed condition added since the last event.
+    #[test]
+    fn element_at_instantiates_the_tree() {
+        let (app, _state, _window) = app_with_state();
+        let adapter = window_adapter_for_test(&app);
+        let position = i_slint_core::api::LogicalPosition::new(55., 5.);
+        app.set_show_late(true);
+        let handle = crate::systest::element_at(&adapter, position).unwrap().unwrap();
+        let late = ElementHandle::find_by_element_id(&app, "App::late").next().unwrap();
+        assert_eq!(crate::systest::item(handle).unwrap(), late.item().unwrap());
+    }
+
+    /// A position outside the window isn't an error.
+    #[test]
+    fn element_at_gives_none_outside_the_window() {
+        let (app, _state, _window) = app_with_state();
+        let position = i_slint_core::api::LogicalPosition::new(101., 50.);
+        let element = crate::systest::element_at(&window_adapter_for_test(&app), position);
+        assert_eq!(element, Ok(None));
     }
 }
 
