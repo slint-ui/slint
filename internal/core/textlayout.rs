@@ -28,7 +28,6 @@
 use alloc::vec::Vec;
 
 use euclid::num::{One, Zero};
-use unicode_segmentation::GraphemeCursor;
 
 use crate::items::{
     TextCursorAffinity, TextHorizontalAlignment, TextOverflow, TextVerticalAlignment, TextWrap,
@@ -49,6 +48,20 @@ pub(crate) use linebreak_unicode::{BreakOpportunity, LineBreakIterator, is_line_
 mod linebreak_simple;
 #[cfg(not(feature = "unicode-linebreak"))]
 pub(crate) use linebreak_simple::{BreakOpportunity, LineBreakIterator, is_line_break};
+
+/// Returns whether the character at `offset` starts a new grapheme cluster of `text`.
+#[cfg(feature = "unicode-linebreak")]
+fn is_grapheme_boundary(text: &str, offset: usize) -> bool {
+    unicode_segmentation::GraphemeCursor::new(offset, text.len(), true)
+        .is_boundary(text, 0)
+        .unwrap_or(true)
+}
+
+/// Without the Unicode tables, every character counts as a grapheme cluster of its own.
+#[cfg(not(feature = "unicode-linebreak"))]
+fn is_grapheme_boundary(_text: &str, _offset: usize) -> bool {
+    true
+}
 
 mod fragments;
 mod glyphclusters;
@@ -537,9 +550,7 @@ impl<Font: AbstractFont> TextParagraphLayout<'_, Font> {
             // The glyphs of a cluster share its offset. The glyphs of a right-to-left run are in
             // visual order, so the offset of the character that follows in the text is the larger.
             offset != previous_offset
-                && GraphemeCursor::new(offset.max(previous_offset), self.string.len(), true)
-                    .is_boundary(self.string, 0)
-                    .unwrap_or(true)
+                && is_grapheme_boundary(self.string, offset.max(previous_offset))
         }));
         edges.push(glyph_range.end);
 
