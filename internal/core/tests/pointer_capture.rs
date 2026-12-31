@@ -335,20 +335,23 @@ fn cursor(window: &slint::Window) -> i_slint_core::cursor::MouseCursorInner {
 }
 
 #[test]
-fn the_app_keeps_its_hover_press_and_cursor_while_captured() {
+fn the_app_keeps_its_hover_and_press_while_captured() {
     testing::init_no_event_loop();
     let app = frozen_app();
     move_to(app.window(), 50., 50.);
     press(app.window(), 50., 50.);
     assert!(app.get_hover() && app.get_pressed());
-    let app_cursor = cursor(app.window());
 
     let _recorder = capture();
     move_to(app.window(), 250., 50.);
     release(app.window(), 250., 50.);
     move_to(app.window(), 150., 150.);
     assert!(app.get_hover() && app.get_pressed());
-    assert_eq!(cursor(app.window()), app_cursor);
+    assert_eq!(
+        cursor(app.window()),
+        i_slint_core::cursor::MouseCursorInner::default(),
+        "the capture's cursor"
+    );
 
     set_pointer_capture(None).unwrap();
     assert!(!app.get_pressed(), "ending the capture cancels the held press");
@@ -356,6 +359,7 @@ fn the_app_keeps_its_hover_press_and_cursor_while_captured() {
     assert_eq!(app.get_clicks(), 0);
     move_to(app.window(), 50., 50.);
     assert!(app.get_hover(), "hover follows the next move");
+    assert_eq!(cursor(app.window()), built_in(i_slint_core::items::BuiltInMouseCursor::Pointer));
 }
 
 #[test]
@@ -540,4 +544,231 @@ fn a_cancelled_pinch_leaves_no_hover() {
 
     move_to(app.window(), 50., 50.);
     assert!(app.get_hover());
+}
+
+/// Shows `cursor`, and ends the capture on a press when `clear_on_press` is set.
+struct CursorCapture {
+    cursor: i_slint_core::cursor::MouseCursorInner,
+    clear_on_press: bool,
+}
+
+impl PointerCapture for CursorCapture {
+    fn pointer_event(&self, _: &WindowAdapterRc, event: &MouseEvent) {
+        if self.clear_on_press && matches!(event, MouseEvent::Pressed { .. }) {
+            set_pointer_capture(None).unwrap();
+        }
+    }
+
+    fn cursor(&self) -> i_slint_core::cursor::MouseCursorInner {
+        self.cursor.clone()
+    }
+}
+
+fn built_in(
+    cursor: i_slint_core::items::BuiltInMouseCursor,
+) -> i_slint_core::cursor::MouseCursorInner {
+    i_slint_core::cursor::MouseCursorInner::BuiltIn(cursor)
+}
+
+#[test]
+fn a_captured_window_shows_the_capture_cursor() {
+    use i_slint_core::items::BuiltInMouseCursor as MouseCursor;
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    move_to(app.window(), 50., 50.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Pointer));
+
+    set_pointer_capture(Some(Rc::new(CursorCapture {
+        cursor: built_in(MouseCursor::Crosshair),
+        clear_on_press: false,
+    })))
+    .unwrap();
+    move_to(app.window(), 60., 60.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
+
+    set_pointer_capture(None).unwrap();
+    move_to(app.window(), 50., 50.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Pointer));
+}
+
+/// On Wayland, hiding a window destroys its native window, and the one shown next has the default cursor.
+#[test]
+fn a_window_shown_again_shows_the_capture_cursor() {
+    use i_slint_core::items::BuiltInMouseCursor as MouseCursor;
+    use i_slint_core::window::WindowAdapterInternal as _;
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    app.show().unwrap();
+    set_pointer_capture(Some(Rc::new(CursorCapture {
+        cursor: built_in(MouseCursor::Crosshair),
+        clear_on_press: false,
+    })))
+    .unwrap();
+    move_to(app.window(), 60., 60.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
+
+    app.hide().unwrap();
+    testing::access_testing_window(app.window(), |window| {
+        window.set_mouse_cursor(built_in(MouseCursor::Default));
+    });
+    app.show().unwrap();
+    move_to(app.window(), 60., 60.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
+    set_pointer_capture(None).unwrap();
+}
+
+#[test]
+fn a_capture_that_ends_itself_leaves_the_app_cursor() {
+    use i_slint_core::items::BuiltInMouseCursor as MouseCursor;
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    set_pointer_capture(Some(Rc::new(CursorCapture {
+        cursor: built_in(MouseCursor::Crosshair),
+        clear_on_press: true,
+    })))
+    .unwrap();
+    move_to(app.window(), 60., 60.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
+
+    press(app.window(), 60., 60.);
+    assert_eq!(
+        cursor(app.window()),
+        built_in(MouseCursor::Default),
+        "the app's cursor after the exit"
+    );
+    move_to(app.window(), 50., 50.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Pointer));
+}
+
+/// A window whose renderer draws the mouse cursor, as on a display without a windowing system.
+struct RenderedCursorWindow {
+    window: slint::Window,
+    renderer: slint::platform::software_renderer::SoftwareRenderer,
+    size: std::cell::Cell<slint::PhysicalSize>,
+}
+
+impl WindowAdapter for RenderedCursorWindow {
+    fn window(&self) -> &slint::Window {
+        &self.window
+    }
+
+    fn renderer(&self) -> &dyn slint::platform::Renderer {
+        &self.renderer
+    }
+
+    fn size(&self) -> slint::PhysicalSize {
+        self.size.get()
+    }
+
+    fn set_size(&self, size: slint::WindowSize) {
+        let scale_factor = self.window.scale_factor();
+        self.size.set(size.to_physical(scale_factor));
+        self.window.dispatch_event(WindowEvent::Resized { size: size.to_logical(scale_factor) });
+    }
+
+    fn internal(
+        &self,
+        _: i_slint_core::InternalToken,
+    ) -> Option<&dyn i_slint_core::window::WindowAdapterInternal> {
+        Some(self)
+    }
+}
+
+impl i_slint_core::window::WindowAdapterInternal for RenderedCursorWindow {
+    fn set_mouse_cursor(
+        &self,
+        cursor: i_slint_core::cursor::MouseCursorInner,
+    ) -> i_slint_core::cursor::MouseCursorHandling {
+        i_slint_core::cursor::MouseCursorHandling::render_with_default_image(&cursor, || {
+            square(slint::Rgba8Pixel::new(0, 0, 255, 255))
+        })
+    }
+}
+
+struct RenderedCursorPlatform;
+
+impl slint::platform::Platform for RenderedCursorPlatform {
+    fn create_window_adapter(&self) -> Result<WindowAdapterRc, slint::PlatformError> {
+        Ok(Rc::new_cyclic(|weak: &Weak<RenderedCursorWindow>| RenderedCursorWindow {
+            window: slint::Window::new(weak.clone()),
+            renderer:
+                slint::platform::software_renderer::SoftwareRenderer::new_with_repaint_buffer_type(
+                    slint::platform::software_renderer::RepaintBufferType::NewBuffer,
+                ),
+            size: Default::default(),
+        }))
+    }
+}
+
+fn square(color: slint::Rgba8Pixel) -> slint::Image {
+    let mut buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(4, 4);
+    buffer.make_mut_slice().fill(color);
+    slint::Image::from_rgba8(buffer)
+}
+
+const RED: slint::Rgb8Pixel = slint::Rgb8Pixel { r: 255, g: 0, b: 0 };
+
+fn render(app: &frozen::Frozen) -> Vec<slint::Rgb8Pixel> {
+    let mut pixels = vec![slint::Rgb8Pixel::default(); 300 * 300];
+    let adapter = WindowInner::from_pub(app.window()).window_adapter();
+    let internal = adapter.internal(i_slint_core::InternalToken).unwrap();
+    let window = (internal as &dyn std::any::Any).downcast_ref::<RenderedCursorWindow>().unwrap();
+    window.renderer.render(&mut pixels, 300);
+    pixels
+}
+
+#[test]
+fn a_renderer_drawn_cursor_shows_the_capture_cursor_at_the_pointer() {
+    slint::platform::set_platform(Box::new(RenderedCursorPlatform)).unwrap();
+    let app = frozen_app();
+    app.window().set_size(slint::PhysicalSize::new(300, 300));
+    app.show().unwrap();
+    set_pointer_capture(Some(Rc::new(CursorCapture {
+        cursor: i_slint_core::cursor::MouseCursorInner::CustomMouseCursor {
+            image: square(slint::Rgba8Pixel::new(255, 0, 0, 255)),
+            hotspot_x: 0,
+            hotspot_y: 0,
+        },
+        clear_on_press: false,
+    })))
+    .unwrap();
+
+    move_to(app.window(), 10., 10.);
+    let pixels = render(&app);
+    assert_eq!(pixels[10 * 300 + 10], RED);
+
+    move_to(app.window(), 40., 40.);
+    let pixels = render(&app);
+    assert_eq!(pixels[40 * 300 + 40], RED);
+    assert_ne!(pixels[10 * 300 + 10], RED);
+    set_pointer_capture(None).unwrap();
+}
+
+/// Replaces itself with `next` on a press.
+struct ReplaceOnPress {
+    next: Rc<dyn PointerCapture>,
+}
+
+impl PointerCapture for ReplaceOnPress {
+    fn pointer_event(&self, _: &WindowAdapterRc, event: &MouseEvent) {
+        if matches!(event, MouseEvent::Pressed { .. }) {
+            set_pointer_capture(None).unwrap();
+            set_pointer_capture(Some(self.next.clone())).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_capture_set_inside_pointer_event_restores_the_app_cursor_when_it_ends() {
+    use i_slint_core::items::BuiltInMouseCursor as MouseCursor;
+    testing::init_no_event_loop();
+    let app = frozen_app();
+    let next =
+        Rc::new(CursorCapture { cursor: built_in(MouseCursor::Crosshair), clear_on_press: false });
+    set_pointer_capture(Some(Rc::new(ReplaceOnPress { next }))).unwrap();
+    press(app.window(), 60., 60.);
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Crosshair));
+
+    set_pointer_capture(None).unwrap();
+    assert_eq!(cursor(app.window()), built_in(MouseCursor::Default));
 }
