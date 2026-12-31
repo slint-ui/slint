@@ -64,12 +64,12 @@ assert!(after < at_cancel - 100.0, "the content keeps moving after the cancel: {
 ```rust
 // Touch drag with platform times, a pause, then the system cancels the touch
 use slint::platform::WindowEvent;
-use slint_testing::{InternalEvent, LogicalPoint, TouchPhase};
+use slint_testing::{EventTime, InternalEvent, LogicalPoint, TouchPhase};
 use std::time::Duration;
 let instance = TestCase::new().unwrap();
 
 let touch = |y: f32, phase: TouchPhase, ms: u64| {
-    instance.window().dispatch_event(WindowEvent::internal(InternalEvent::Touch { id: 0, position: LogicalPoint::new(100.0, y), phase, event_time: Some(Duration::from_millis(ms).into()), history: Default::default() }));
+    instance.window().dispatch_event(WindowEvent::internal(InternalEvent::Touch { id: 0, position: LogicalPoint::new(100.0, y), phase, event_time: Some(EventTime::from_duration_since_origin(Duration::from_millis(ms))), history: Default::default() }));
 };
 
 let mut ms = 1000;

@@ -817,7 +817,9 @@ fn pointer_logical_position(
 
 /// Android event times are nanoseconds on the `System.nanoTime()` clock.
 fn input_timestamp(event_nanos: i64) -> EventTime {
-    std::time::Duration::from_nanos(event_nanos.max(0) as u64).into()
+    EventTime::from_duration_since_origin(
+        std::time::Duration::from_nanos(event_nanos.max(0) as u64),
+    )
 }
 
 /// Convert the scroll axes of a mouse wheel event to the content displacement in logical pixels.

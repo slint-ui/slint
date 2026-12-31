@@ -261,10 +261,10 @@ impl MouseEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct EventTime(Duration);
 
-impl From<Duration> for EventTime {
+impl EventTime {
     /// Creates an event time from the platform's timestamp, measured from any fixed origin.
-    fn from(time_since_origin: Duration) -> Self {
-        Self(time_since_origin)
+    pub fn from_duration_since_origin(duration: Duration) -> Self {
+        Self(duration)
     }
 }
 
@@ -3045,7 +3045,7 @@ mod touch_tests {
                 id,
                 pt(0., 0.),
                 phase,
-                Some(Duration::from_nanos(nanos).into()),
+                Some(EventTime::from_duration_since_origin(Duration::from_nanos(nanos))),
                 TouchHistory::default(),
             );
             let times: Vec<_> = events
@@ -3058,7 +3058,9 @@ mod touch_tests {
                 .collect();
             let expected: Vec<_> = expected_time
                 .into_iter()
-                .map(|nanos| Some(Duration::from_nanos(nanos).into()))
+                .map(|nanos| {
+                    Some(EventTime::from_duration_since_origin(Duration::from_nanos(nanos)))
+                })
                 .collect();
             assert_eq!(times, expected);
         }

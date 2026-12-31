@@ -659,7 +659,7 @@ impl FlickableDataInner {
 
     /// Returns the current tick as the sample time, for gestures without platform times.
     fn delivery_time() -> EventTime {
-        Duration::from(crate::animations::current_tick()).into()
+        EventTime::from_duration_since_origin(crate::animations::current_tick().into())
     }
 
     /// Returns the time of a pointer sample on the clock the gesture started with.
@@ -1640,7 +1640,7 @@ mod velocity_history_tests {
     use super::*;
 
     fn ms(millis: u64) -> EventTime {
-        Duration::from_millis(millis).into()
+        EventTime::from_duration_since_origin(Duration::from_millis(millis))
     }
 
     #[test]
@@ -1827,7 +1827,10 @@ mod velocity_history_tests {
         let history =
             TouchHistory { history: alloc::vec![(LogicalPoint::new(50., 150.), ms(3_600_010))] };
         inner.track_move(Some(ms(3_600_020)), LogicalPoint::new(50., 220.), &history);
-        assert_eq!(inner.velocity_rb.last_time(), Some(Duration::from(start).into()));
+        assert_eq!(
+            inner.velocity_rb.last_time(),
+            Some(EventTime::from_duration_since_origin(start.into()))
+        );
         assert_eq!(inner.last_mouse_position, Some(LogicalPoint::new(50., 220.)));
     }
 }

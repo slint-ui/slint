@@ -248,8 +248,10 @@ impl<'a> calloop::EventSource for LibInputHandler<'a> {
         let window = adapter.window();
         let screen_size = window.size().to_logical(window.scale_factor());
         // libinput timestamps are microseconds on CLOCK_MONOTONIC.
-        let input_timestamp = |event_micros: u64| -> i_slint_core::input::EventTime {
-            core::time::Duration::from_micros(event_micros).into()
+        let input_timestamp = |event_micros: u64| {
+            i_slint_core::input::EventTime::from_duration_since_origin(
+                core::time::Duration::from_micros(event_micros),
+            )
         };
 
         for event in &mut self.libinput {
