@@ -1675,32 +1675,17 @@ impl Item for ContextMenu {
             return KeyEventResult::EventIgnored;
         }
 
-        fn is_menu_key(event: &InternalKeyEvent) -> bool {
-            #[allow(unused_mut)]
-            let mut is_menu_key = event.key_event.text.contains(crate::input::key_codes::Menu);
-            #[cfg(target_os = "windows")]
-            {
-                // Windows maps Shift + F10 to open the context menu
-                is_menu_key |= event.key_event.text.contains(crate::input::key_codes::F10)
-                    && event.key_event.modifiers.shift;
-            }
-            is_menu_key
-        }
-
-        if event.event_type == KeyEventType::KeyPressed && is_menu_key(event) {
+        if event.event_type == KeyEventType::KeyPressed && event.is_menu_key() {
             let mut position = LogicalPoint::default();
             let window_inner = WindowInner::from_pub(window_adapter.window());
             let focus_item = window_inner.focus_item.borrow().upgrade();
-            if let Some(item) = focus_item
-                && let Some(text_cursor_rect) = window_inner.text_cursor_rect.get()
-                && let Some(caret) = text_cursor_rect(&item, window_adapter)
+            if let Some(below_caret) = window_inner.menu_key_position.get()
+                && let Some(item) = focus_item
             {
-                let below_caret =
-                    item.geometry().origin + euclid::vec2(caret.min_x(), caret.max_y());
                 let bottom_right = self_rc.geometry().size.to_vector().to_point();
                 // The text input may be scrolled out of view
                 position = item
-                    .map_to_ancestor(below_caret, self_rc)
+                    .map_to_ancestor(item.geometry().origin + below_caret.to_vector(), self_rc)
                     .clamp(LogicalPoint::default(), bottom_right);
             }
             self.show.call(&(LogicalPosition::from_euclid(position),));

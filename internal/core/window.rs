@@ -946,13 +946,9 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     /// True while the focus moves between items.
     focus_changing: Cell<bool>,
-    /// Returns the rectangle of the text cursor, or `None` if the item isn't a text input.
-    /// Set by a text input when it gets the focus, and never reset.
-    ///
-    /// Other items use this instead of downcasting the focus item to `TextInput`,
-    /// which would link the text editing code into every microcontroller application.
-    pub(crate) text_cursor_rect:
-        Cell<Option<fn(&ItemRc, &Rc<dyn WindowAdapter>) -> Option<LogicalRect>>>,
+    /// The position below the text cursor of the focused text input, in that item's coordinates.
+    /// The text input sets it when it gets the menu key, for the context menu around it.
+    pub(crate) menu_key_position: Cell<Option<LogicalPoint>>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
     pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
@@ -1094,7 +1090,7 @@ impl WindowInner {
             click_state: ClickState::default(),
             prevent_focus_change: Default::default(),
             focus_changing: Default::default(),
-            text_cursor_rect: Default::default(),
+            menu_key_position: Default::default(),
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
@@ -1817,6 +1813,7 @@ impl WindowInner {
         mut internal_key_event: InternalKeyEvent,
     ) -> crate::input::KeyEventResult {
         self.ensure_tree_instantiated();
+        self.menu_key_position.set(None);
         // NFC-normalize the event text so that shortcut matching works consistently
         // regardless of the composed/decomposed form the backend provides
         // (e.g. é as U+00E9 vs e + U+0301).
