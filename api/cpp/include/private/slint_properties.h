@@ -91,16 +91,17 @@ struct Property
         cbindgen_private::slint_property_register_as_dependency(&inner);
     }
 
-    template<typename F>
-    void set_binding(F binding) const
+    template<typename Functor>
+    void set_binding(Functor binding) const
     {
         cbindgen_private::slint_property_set_binding(
                 &inner,
                 [](void *user_data, void *value) {
-                    *reinterpret_cast<T *>(value) = (*reinterpret_cast<F *>(user_data))();
+                    *reinterpret_cast<T *>(value) = (*reinterpret_cast<Functor *>(user_data))();
                 },
-                new F(binding), [](void *user_data) { delete reinterpret_cast<F *>(user_data); },
-                nullptr, nullptr);
+                new Functor(binding),
+                [](void *user_data) { delete reinterpret_cast<Functor *>(user_data); }, nullptr,
+                nullptr);
     }
 
     inline void set_animated_value(const T &value,
@@ -372,13 +373,14 @@ Property<Color>::set_animated_value(const Color &new_value,
                                                               &animation_data);
 }
 
-template<typename F>
-void set_state_binding(const Property<StateInfo> &property, F binding)
+template<typename Functor>
+void set_state_binding(const Property<StateInfo> &property, Functor binding)
 {
     cbindgen_private::slint_property_set_state_binding(
             &property.inner,
-            [](void *user_data) -> int32_t { return (*reinterpret_cast<F *>(user_data))(); },
-            new F(binding), [](void *user_data) { delete reinterpret_cast<F *>(user_data); });
+            [](void *user_data) -> int32_t { return (*reinterpret_cast<Functor *>(user_data))(); },
+            new Functor(binding),
+            [](void *user_data) { delete reinterpret_cast<Functor *>(user_data); });
 }
 
 /// \private

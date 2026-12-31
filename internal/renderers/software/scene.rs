@@ -452,15 +452,42 @@ impl<'a> Texture<'a> {
     }
 }
 
+// i16 texture bounds make Q16 fit in i32, including negated steps.
+pub(super) type TextureStep = Fixed<i32, 16>;
+
+/// The position in a tiled source of `source_size` pixels, `index` steps after `offset`.
+pub(super) fn texture_offset(
+    offset: TextureStep,
+    step: TextureStep,
+    index: i32,
+    source_size: i32,
+) -> TextureStep {
+    let position = offset.0 as i64 + step.0 as i64 * index as i64;
+    let modulus = (source_size as i64) << TextureStep::SHIFT;
+    // A 64-bit remainder is slow on 32-bit MCUs.
+    let wrapped =
+        if (0..modulus).contains(&position) { position } else { position.rem_euclid(modulus) };
+    Fixed(wrapped as i32)
+}
+
+fn texture_step(source_size: i32, destination_size: i32) -> TextureStep {
+    let step = TextureStep::from_fraction(source_size, destination_size);
+    let last = step.0 as i64 * (destination_size - 1) as i64;
+    let last_pixel = ((source_size - 1) as i64) << TextureStep::SHIFT;
+    let step =
+        if source_size < destination_size && last < last_pixel { Fixed(step.0 + 1) } else { step };
+    step.max(Fixed(1))
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct TextureExtra {
     /// Delta x: the amount of "image pixel" that we need to skip for each physical pixel in the target buffer
-    pub dx: Fixed<u16, 8>,
-    pub dy: Fixed<u16, 8>,
-    /// Offset which is the coordinate of the "image pixel" which going to be drawn
+    pub dx: TextureStep,
+    pub dy: TextureStep,
+    /// Q16 offset in source pixels for the destination pixel which is going to be drawn
     /// at the origin of the command's geometry
-    pub off_x: Fixed<u16, 4>,
-    pub off_y: Fixed<u16, 4>,
+    pub off_x: TextureStep,
+    pub off_y: TextureStep,
     /// Color to colorize. When not transparent, consider that the image is an alpha map and always use that color.
     /// The alpha of this color is ignored. (it is supposed to be mixed in `Self::alpha`)
     pub colorize: Color,
@@ -503,28 +530,35 @@ impl TextureExtra {
             let _ = tiling.gap_x;
             let _ = tiling.gap_y;
 
-            (Fixed::from_f32(tiling.scale_x)?, Fixed::from_f32(tiling.scale_y)?)
+            let step = |scale| {
+                Some(TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(scale)?).max(Fixed(1)))
+            };
+            (step(tiling.scale_x)?, step(tiling.scale_y)?)
         } else {
             let (dst_w, dst_h) = if texture.rotation.is_transpose() {
                 (texture.dst_height as i32, texture.dst_width as i32)
             } else {
                 (texture.dst_width as i32, texture.dst_height as i32)
             };
-            // Ensure at least 1/256 to avoid division by zero in draw_texture_line
-            let dx = Fixed::<i32, 8>::from_fraction(source_size.width, dst_w).max(Fixed(1));
-            let dy = Fixed::<i32, 8>::from_fraction(source_size.height, dst_h).max(Fixed(1));
-            (dx, dy)
+            (texture_step(source_size.width, dst_w), texture_step(source_size.height, dst_h))
         };
+        let max_step = TextureStep::from_integer(256);
+        if dx >= max_step || dy >= max_step {
+            return None;
+        }
+
+        let off_x = texture_offset(Fixed::default(), dx, offset.x, source_size.width);
+        let off_y = texture_offset(Fixed::default(), dy, offset.y, source_size.height);
 
         Some((
             Self {
                 colorize: texture.colorize.unwrap_or_default(),
                 alpha: texture.alpha,
                 rotation: texture.rotation,
-                dx: Fixed::try_from_fixed(dx).ok()?,
-                dy: Fixed::try_from_fixed(dy).ok()?,
-                off_x: Fixed::try_from_fixed(dx * offset.x).ok()?,
-                off_y: Fixed::try_from_fixed(dy * offset.y).ok()?,
+                dx,
+                dy,
+                off_x,
+                off_y,
             },
             clipped_geometry.to_rect().cast(),
         ))
@@ -1016,4 +1050,33 @@ fn touches_corner() {
     assert!(!clip(all, 4, 4, 4, 4).touches_corner(PhysicalSize::new(2, 2)));
     // Zero radii have no corner at all.
     assert!(!clip(PhysicalBorderRadius::default(), 0, 0, 0, 0).touches_corner(size));
+}
+
+#[test]
+fn texture_positions_cover_upscaled_source_edges() {
+    for source_size in 1..=64 {
+        for destination_size in source_size..=4096 {
+            let step = texture_step(source_size, destination_size);
+            let first = texture_offset(Fixed(0), step, 0, source_size);
+            let last = texture_offset(Fixed(0), step, destination_size - 1, source_size);
+
+            assert_eq!(first.truncate(), 0, "{source_size} → {destination_size}");
+            assert_eq!(last.truncate(), source_size - 1, "{source_size} → {destination_size}");
+            assert!(last < Fixed::from_integer(source_size));
+        }
+    }
+
+    let last = texture_offset(Fixed(0), texture_step(32_766, 32_767), 32_766, 32_766);
+    assert_eq!(last.truncate(), 32_765);
+    assert!(last < Fixed::from_integer(32_766));
+
+    let max_dimension = texture_offset(Fixed(0), texture_step(32_767, 32_767), 32_766, 32_767);
+    assert_eq!(max_dimension.truncate(), 32_766);
+    assert!(max_dimension < Fixed::from_integer(32_767));
+
+    let max_accepted_step = texture_step(32_767, 128);
+    assert!(max_accepted_step < TextureStep::from_integer(256));
+    assert!((-max_accepted_step).0 > i32::MIN);
+    let downscaled_position = texture_offset(Fixed(0), max_accepted_step, 127, 32_767);
+    assert!(downscaled_position < Fixed::from_integer(32_767));
 }

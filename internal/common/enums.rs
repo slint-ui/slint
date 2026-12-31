@@ -631,12 +631,12 @@ macro_rules! for_each_enums {
             #[non_exhaustive]
             #[since("1.6")]
             pub enum ColorScheme {
-                /// The scheme is not known and a system wide setting configures this. This could mean that
-                /// the widgets are shown in a dark or light scheme, but it could also be a custom color scheme.
+                /// The color scheme isn't known.
+                /// Set `Palette.color-scheme` to this value to follow the system's color scheme.
                 Unknown,
-                /// The style chooses light colors for the background and dark for the foreground.
-                Dark,
                 /// The style chooses dark colors for the background and light for the foreground.
+                Dark,
+                /// The style chooses light colors for the background and dark for the foreground.
                 Light,
             }
 

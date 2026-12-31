@@ -348,7 +348,7 @@ test("retry replaces a late crash with a new preview and clears the panel", {
                 calls.push(args.source);
                 return { structuredContent: { previewId: "retry-preview" } };
             }
-            if (name === "publish_preview")
+            if (name === "live_preview")
                 return {
                     structuredContent: {
                         previewId: "retry-preview",
@@ -421,7 +421,7 @@ test("shows the message of a refused tool call", {
     const view = startView({
         toolCallError: {
             code: -32000,
-            message: "Tool 'publish_preview_capture' is not permitted",
+            message: "Tool 'live_preview_capture' is not permitted",
         },
     });
     await view.preview();
@@ -430,7 +430,7 @@ test("shows the message of a refused tool call", {
     }
     assert.equal(
         view.status.textContent,
-        "Couldn't capture the preview: Tool 'publish_preview_capture' is not permitted",
+        "Couldn't capture the preview: Tool 'live_preview_capture' is not permitted",
     );
 });
 

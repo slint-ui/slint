@@ -26,6 +26,8 @@ const PREVIEW_TIMEOUT_MS = Number(
     process.env.SLINT_PREVIEW_TIMEOUT_MS ?? 60000,
 );
 const PREVIEW_POLL_TIMEOUT_MS = 5000;
+const MAX_PREVIEW_FILES_SIZE = 16 * 1024 * 1024;
+const MAX_ATTACHED_FILES_SIZE = 1024 * 1024;
 
 const pluginVersion = JSON.parse(
     readFileSync(
@@ -86,9 +88,6 @@ const headlessTools = () => [
             "Inspect all diagnostics and the returned PNG" +
             (session.headless ? ". " : " before publishing. ") +
             "Pass path for a saved file with imports, images, and optional projectRoot, or source for a snippet. " +
-            (session.headless
-                ? ""
-                : "Set prepare_preview to retain a successful check for 15 minutes; publish_preview accepts its previewId. ") +
             "The MCP checker supports PNG, JPEG, SVG, and SVGZ images.",
         inputSchema: {
             type: "object",
@@ -98,7 +97,7 @@ const headlessTools = () => [
                         type: "boolean",
                         default: false,
                         description:
-                            "Retain successful checked inputs for publish_preview.",
+                            "On success, return a previewId for live_preview.",
                     },
                 }),
                 path: {
@@ -142,14 +141,14 @@ const headlessTools = () => [
 
 const mcpAppTools = [
     {
-        name: "publish_preview",
-        title: "Publish Slint Preview",
+        name: "live_preview",
+        title: "Slint Live Preview",
         icons,
         description:
             "Open a successful prepared Slint check as a live browser preview. " +
             "Call check_slint with prepare_preview first and inspect its diagnostics and image. " +
-            "Pass only its previewId. Use the PNG returned by check_slint for the initial visual review; no additional screenshot is needed after publication. " +
-            "Preparations are consumed on publication; expired or used IDs require a new check.",
+            "Pass only its previewId. Use the PNG returned by check_slint for the initial visual review; no additional screenshot is needed after opening it. " +
+            "A preparation is used up once its preview opens; unknown or used IDs require a new check.",
         inputSchema: {
             type: "object",
             properties: { previewId: { type: "string" } },
@@ -168,7 +167,7 @@ const mcpAppTools = [
         title: "Get Slint Preview Screenshot",
         icons,
         description:
-            "Capture the current state of a publish_preview preview as a PNG, with the Slint version it ran on. " +
+            "Capture the current state of a live_preview card as a PNG, with the Slint version it ran on. " +
             "Pass its previewId to select a preview, or omit it for the latest opened preview. " +
             "Waits for the first render if the preview is still starting, or returns pending with its current stage. " +
             "If pending, call again with the same previewId to keep waiting, unless the stage is rendering: " +
@@ -192,6 +191,22 @@ const mcpAppTools = [
         _meta: { ui: { visibility: ["app"] } },
     })),
     {
+        name: "read_preview_files",
+        description: "Read the local source, image, and font files that a preview uses.",
+        annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+        inputSchema: {
+            type: "object",
+            properties: {
+                previewId: { type: "string" },
+                path: { type: "string" },
+                projectRoot: { type: "string" },
+                style: { type: "string" },
+            },
+            required: ["previewId", "path"],
+        },
+        _meta: { ui: { visibility: ["app"] } },
+    },
+    {
         name: "poll_preview_capture",
         title: "Check for a Slint Preview Capture Request",
         description: "Check whether this open preview should capture a fresh screenshot.",
@@ -204,7 +219,7 @@ const mcpAppTools = [
         _meta: { ui: { visibility: ["app"] } },
     },
     {
-        name: "publish_preview_capture",
+        name: "live_preview_capture",
         title: "Publish Slint Preview Capture",
         description:
             "Report preview startup and progress, or hand the server the preview's PNG capture or why there is none.",
@@ -216,7 +231,7 @@ const mcpAppTools = [
                 captureId: { type: "string" },
                 stage: {
                     type: "string",
-                    enum: ["started", "reading", "loading", "compiling", "rendering", "ready"],
+                    enum: ["started", "rendering", "ready"],
                 },
                 png: { type: "string" },
                 width: { type: "integer" },
@@ -233,15 +248,9 @@ const mcpAppTools = [
 const tools = () => session.headless ? headlessTools() : [...headlessTools(), ...mcpAppTools];
 
 const preparations = new Map();
-const PREPARATION_TTL_MS = 15 * 60 * 1000;
 const MAX_PREPARATIONS = 16;
 const previews = new Map();
 let latestPreviewId = null;
-
-function removePreparation(id) {
-    clearTimeout(preparations.get(id)?.timer);
-    preparations.delete(id);
-}
 
 function registerPreview(id, stage = "waiting") {
     const preview = {
@@ -255,6 +264,15 @@ function registerPreview(id, stage = "waiting") {
         listeners: [],
     };
     previews.set(id, preview);
+    return preview;
+}
+
+// A reopened card starts again with the same ID.
+function startPreview(id) {
+    let preview = previews.get(id);
+    if (!preview || preview.failure) preview = registerPreview(id);
+    if (preview.stage === "waiting") preview.stage = "started";
+    notify(preview);
     return preview;
 }
 
@@ -328,6 +346,16 @@ function readPreviewFile(path, encoding) {
     }
 }
 
+async function readPreviewFiles(previewInput, maxSize) {
+    const encodings = new Map();
+    const { checkSlint } = await import("./checker.mjs");
+    await checkSlint(previewInput, encodings);
+    const files = Object.fromEntries(
+        [...encodings].map(([path, encoding]) => [path, readPreviewFile(path, encoding)]),
+    );
+    return JSON.stringify(files).length <= maxSize ? files : undefined;
+}
+
 function textResult(text, isError = false) {
     return { content: [{ type: "text", text }], ...(isError && { isError }) };
 }
@@ -394,21 +422,11 @@ const toolCalls = {
                 height: image.height,
             });
         if (checked.ok && args.prepare_preview) {
-            for (const [id, preparation] of preparations) {
-                if (preparation.expiresAt <= Date.now()) removePreparation(id);
-            }
             while (preparations.size >= MAX_PREPARATIONS)
-                removePreparation(preparations.keys().next().value);
+                preparations.delete(preparations.keys().next().value);
             const previewId = randomUUID();
             const { prepare_preview, ...input } = args;
-            preparations.set(previewId, {
-                input,
-                expiresAt: Date.now() + PREPARATION_TTL_MS,
-                timer: setTimeout(
-                    () => preparations.delete(previewId),
-                    PREPARATION_TTL_MS,
-                ).unref(),
-            });
+            preparations.set(previewId, input);
             structuredContent.previewId = previewId;
         }
         const summary = [
@@ -443,7 +461,12 @@ const toolCalls = {
     },
     read_slint_file: (args) => readPreviewFile(args.path, "utf8"),
     read_binary_file: (args) => readPreviewFile(args.path, "base64"),
-    publish_preview: (args) => {
+    read_preview_files: async ({ previewId, ...previewInput }) => {
+        startPreview(previewId);
+        const files = await readPreviewFiles(previewInput, MAX_PREVIEW_FILES_SIZE);
+        return { content: [], structuredContent: { files } };
+    },
+    live_preview: async (args) => {
         if (
             typeof args.previewId !== "string" ||
             Object.keys(args).length !== 1
@@ -453,20 +476,21 @@ const toolCalls = {
                 "Pass only 'previewId' from a successful prepared check",
             );
         }
-        const preparation = preparations.get(args.previewId);
-        if (!preparation || preparation.expiresAt <= Date.now()) {
-            removePreparation(args.previewId);
+        const preview = preparations.get(args.previewId);
+        if (!preview) {
             return textResult(
-                "This preparation is unknown or expired. Run check_slint with prepare_preview: true, inspect its diagnostics and image, then publish the returned previewId.",
+                "This preparation is unknown or was already used. Run check_slint with prepare_preview: true, inspect its diagnostics and image, then pass the returned previewId to live_preview.",
                 true,
             );
         }
-        removePreparation(args.previewId);
+        preparations.delete(args.previewId);
+        const files = session.attachesFiles && preview.path &&
+            await readPreviewFiles(preview, MAX_ATTACHED_FILES_SIZE);
         if (!previews.has(args.previewId)) registerPreview(args.previewId);
         latestPreviewId = args.previewId;
         const structuredContent = {
             previewId: args.previewId,
-            preview: preparation.input,
+            preview,
         };
         // The view needs these inputs again whenever the host rebuilds the card.
         // Claude restores a saved card with only `content` and `isError`,
@@ -475,11 +499,11 @@ const toolCalls = {
         //
         // For Codex, we used to use the _meta key, which isn't presented to the model.
         // However, Claude does not present the _meta key to the preview again when reloading.
-        // So we have to use structuredContent anyhow for Claude, which makes the _meta key
-        // redundant.
+        // So we have to use structuredContent anyhow for Claude.
         return {
             content: [{ type: "text", text: JSON.stringify(structuredContent) }],
             structuredContent,
+            ...(files && { _meta: { "slint/files": files } }),
         };
     },
     get_preview_screenshot: async (args) => {
@@ -488,7 +512,7 @@ const toolCalls = {
         }
         const id = args.previewId ?? latestPreviewId;
         if (id === null) {
-            return textResult("Call check_slint with prepare_preview, then publish_preview first.", true);
+            return textResult("Call check_slint with prepare_preview, then live_preview first.", true);
         }
         const preview = previews.get(id);
         if (!preview) {
@@ -585,14 +609,12 @@ const toolCalls = {
             },
         };
     },
-    publish_preview_capture: (args) => {
+    live_preview_capture: (args) => {
         if (typeof args.previewId !== "string") {
             throw rpcError(-32602, "'previewId' must be a string");
         }
-        let preview = previews.get(args.previewId);
-        // A reopened card starts again with the same ID.
-        const restarted = args.stage === "started" && args.captureId === undefined;
-        if (restarted && (!preview || preview.failure)) preview = registerPreview(args.previewId);
+        const starts = args.stage === "started" && args.captureId === undefined;
+        const preview = starts ? startPreview(args.previewId) : previews.get(args.previewId);
         if (!preview) {
             return textResult("This preview is unknown or inactive.");
         }
@@ -632,8 +654,10 @@ const viewHtml = readFileSync(new URL("view.html.in", import.meta.url), "utf8")
 
 const handlers = {
     initialize: (params) => {
+        const isClaudeCode = params?.clientInfo?.name === "claude-code";
+        session.attachesFiles = isClaudeCode;
         session.headless ||=
-            params?.clientInfo?.name === "claude-code" &&
+            isClaudeCode &&
             !params.capabilities?.extensions?.["io.modelcontextprotocol/ui"];
         return {
             protocolVersion: params?.protocolVersion ?? "2025-06-18",
