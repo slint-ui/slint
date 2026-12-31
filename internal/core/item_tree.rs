@@ -1229,6 +1229,33 @@ impl ItemWeak {
     pub fn upgrade(&self) -> Option<ItemRc> {
         self.item_tree.upgrade().map(|c| ItemRc::new(c, self.index))
     }
+
+    /// Makes the calling binding re-evaluate when the app destroys this item.
+    /// [`Self::upgrade()`] then returns `None`.
+    pub fn track_existence(&self) {
+        fn holder(item_tree: &ItemTreeRc) -> Option<ItemRc> {
+            let root = ItemRc::new_root(item_tree.clone());
+            if let Some(window_adapter) = root.window_adapter() {
+                crate::window::WindowInner::from_pub(window_adapter.window())
+                    .sub_windows_generation();
+            }
+            root.parent_item(ParentItemTraversalMode::FindAllParents)
+        }
+
+        let mut next = self.upgrade().and_then(|item| holder(item.item_tree()));
+        while let Some(item) = next {
+            ensure_item_tree_instantiated(item.item_tree());
+            let mut visitor =
+                |_: &ItemTreeRc, _: u32, _: Pin<ItemRef>| VisitChildrenResult::CONTINUE;
+            vtable::new_vref!(let mut visitor : VRefMut<ItemVisitorVTable> for ItemVisitor = &mut visitor);
+            VRc::borrow_pin(item.item_tree()).as_ref().visit_children_item(
+                item.index() as isize,
+                TraversalOrder::BackToFront,
+                visitor,
+            );
+            next = holder(item.item_tree());
+        }
+    }
 }
 
 impl PartialEq for ItemWeak {

@@ -622,29 +622,9 @@ impl ElementHandle {
         }
     }
 
-    /// Makes the calling binding depend on the repeaters, conditionals and popups that hold
-    /// this element, and instantiates them, so that the binding re-evaluates and
-    /// [`Self::is_valid()`] turns false when they destroy the element.
     #[cfg(feature = "system-testing")]
     pub(crate) fn track_existence(&self) {
-        let Some(mut holder) = self.item.upgrade().and_then(|item| {
-            if let Some(window_adapter) = item.window_adapter() {
-                WindowInner::from_pub(window_adapter.window()).sub_windows_generation();
-            }
-            ItemRc::new_root(item.item_tree().clone())
-                .parent_item(ParentItemTraversalMode::FindAllParents)
-        }) else {
-            return;
-        };
-        loop {
-            i_slint_core::item_tree::ensure_item_tree_instantiated(holder.item_tree());
-            let Some(parent) = ItemRc::new_root(holder.item_tree().clone())
-                .parent_item(ParentItemTraversalMode::FindAllParents)
-            else {
-                return;
-            };
-            holder = parent;
-        }
+        self.item.track_existence();
     }
 
     /// Returns whether both handles refer to the same element of the same item.
