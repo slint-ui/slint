@@ -254,8 +254,9 @@ fn main() -> Result<()> {
                 std::process::exit(2);
             }
             // The remote viewer doesn't read the project file, it uses the paths sent here.
-            let (path, project_file) = i_slint_compiler::project_file::resolve_input(args.path())
-                .map_err(|diagnostic| Error(format!("{diagnostic}").into()))?;
+            let (path, project_file) =
+                i_slint_compiler::project_file::resolve_input(args.path())
+                    .map_err(|diagnostic| Error(format!("{diagnostic}").into()))?;
             let project = project_file.map(|file| file.resolved_data()).unwrap_or_default();
             connect::run(connect::Options {
                 target,
