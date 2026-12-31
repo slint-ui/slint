@@ -1296,9 +1296,48 @@ impl WindowInner {
     /// `Drop` (if a `DropArea` had previously accepted the matching `DragMove`) or an
     /// `Exit` (if not). The reported `accepted` reflects the rewritten event, so a
     /// `Released` that completes a drop on a non-accepting target reports `accepted = false`.
-    pub(crate) fn process_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {
+    ///
+    /// While a [pointer capture](crate::context::set_pointer_capture) is set, the event goes to
+    /// the capture instead, and the result is accepted with no drag action.
+    pub(crate) fn process_mouse_input(&self, event: MouseEvent) -> Option<MouseDispatchResult> {
         crate::animations::update_animations(crate::animations::Instant::now(self.context()));
 
+        self.try_component()?;
+
+        let platform_context = self.context().platform_context();
+        let capture = platform_context.pointer_capture.borrow().clone();
+        if let Some(capture) = capture {
+            let window_adapter = self.window_adapter();
+            platform_context.record_captured_window(&window_adapter);
+            capture.pointer_event(&window_adapter, &event);
+            self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
+            return Some(MouseDispatchResult { drag_action: None, accepted: true });
+        }
+
+        self.dispatch_mouse_input(event)
+    }
+
+    /// Resets the pointer state the app kept while a pointer capture was set,
+    /// as if the pointer left the window.
+    /// Cancels an active pinch or rotation.
+    pub(crate) fn end_pointer_capture(&self) {
+        self.dispatch_mouse_input(MouseEvent::Exit);
+
+        let mouse_input_state = self.mouse_input_state.take();
+        let grabber =
+            mouse_input_state.is_grabbed().then(|| mouse_input_state.top_item()).flatten();
+        self.mouse_input_state.set(mouse_input_state);
+        if let Some(grabber) = grabber {
+            self.dispatch_mouse_input(MouseEvent::PinchGesture {
+                position: grabber.map_to_native_window(grabber.geometry().center()),
+                delta: 0.,
+                phase: TouchPhase::Cancelled,
+            });
+            self.dispatch_mouse_input(MouseEvent::Exit);
+        }
+    }
+
+    fn dispatch_mouse_input(&self, mut event: MouseEvent) -> Option<MouseDispatchResult> {
         let item_tree = self.try_component()?;
         self.ensure_tree_instantiated();
 
@@ -1786,8 +1825,14 @@ impl WindowInner {
         aggregate
     }
 
-    /// Called by the input code's internal timer to send an event that was delayed
+    /// Called by the input code's internal timer to send an event that was delayed,
+    /// unless a pointer capture is set.
     pub(crate) fn process_delayed_event(&self) {
+        let platform_context = self.context().platform_context();
+        if platform_context.pointer_capture.borrow().is_some() {
+            platform_context.record_captured_window(&self.window_adapter());
+            return;
+        }
         let state = crate::input::process_delayed_event(
             &self.window_adapter(),
             self.mouse_input_state.take(),
