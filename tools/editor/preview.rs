@@ -2802,16 +2802,6 @@ pub fn set_remote_connection_state(
     });
 }
 
-fn bring_to_front(window: &slint::Window) -> Result<(), PlatformError> {
-    let window_inner = i_slint_core::window::WindowInner::from_pub(window);
-    if let Some(window_adapter_internal) =
-        window_inner.window_adapter().internal(i_slint_core::InternalToken)
-    {
-        window_adapter_internal.bring_to_front()?;
-    }
-    Ok(())
-}
-
 /// Selects the element at `position` in `url` and brings the editor to the front.
 /// Does nothing when the preview doesn't include `url`.
 #[cfg(feature = "debugger")]
@@ -2832,7 +2822,9 @@ pub fn show_source_position(url: Url, position: lsp_types::Position) {
     let editor_ui =
         PREVIEW_STATE.with_borrow(|state| state.editor_ui.as_ref().map(|ui| ui.clone_strong()));
     if let Some(editor_ui) = editor_ui
-        && let Err(err) = editor_ui.show().and_then(|_| bring_to_front(editor_ui.window()))
+        && let Err(err) = editor_ui.show().and_then(|_| {
+            i_slint_core::window::WindowInner::from_pub(editor_ui.window()).bring_to_front()
+        })
     {
         tracing::warn!("Failed to bring the editor to the front: {err}");
     }
@@ -3155,7 +3147,7 @@ fn update_preview_area(
 
     editor_ui.show().and_then(|_| {
         if matches!(behavior, LoadBehavior::BringWindowToFront) {
-            bring_to_front(editor_ui.window())?;
+            i_slint_core::window::WindowInner::from_pub(editor_ui.window()).bring_to_front()?;
         }
 
         Ok(())
