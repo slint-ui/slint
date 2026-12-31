@@ -53,6 +53,10 @@ pub struct Options {
     pub accept_unpaired: bool,
     pub auto_reload: bool,
     pub config: PreviewConfig,
+    /// The project's include paths, for resolving font imports and
+    /// bounding what the viewer may be sent.
+    pub include_paths: Vec<PathBuf>,
+    pub library_paths: std::collections::HashMap<String, PathBuf>,
 }
 
 pub fn run(options: Options) -> Result<()> {
@@ -88,9 +92,10 @@ async fn run_async(options: Options) -> Result<()> {
     let mut client = Client {
         sender,
         sealing: session.sealing,
-        access: FileAccess::new(&main_file, &options.config),
+        access: FileAccess::new(&main_file, &options.include_paths, &options.library_paths),
         preview: PreviewComponent { url: main_url, component: options.component.clone() },
         config: options.config,
+        include_paths: options.include_paths,
         main_file,
         sent: HashSet::new(),
         fonts_sent: HashSet::new(),
@@ -222,6 +227,7 @@ struct Client {
     access: FileAccess,
     preview: PreviewComponent,
     config: PreviewConfig,
+    include_paths: Vec<PathBuf>,
     main_file: PathBuf,
     /// Files the viewer holds a copy of, which a change on disk must reach.
     sent: HashSet<PathBuf>,
@@ -299,7 +305,7 @@ impl Client {
         match std::fs::read(&path) {
             Ok(contents) => {
                 let fonts = if is_slint_source(&path) {
-                    font_imports(&path, &contents, &self.config.include_paths)
+                    font_imports(&path, &contents, &self.include_paths)
                 } else {
                     Vec::new()
                 };
@@ -418,13 +424,17 @@ struct FileAccess {
 }
 
 impl FileAccess {
-    fn new(main_file: &Path, config: &PreviewConfig) -> Self {
+    fn new(
+        main_file: &Path,
+        include_paths: &[PathBuf],
+        library_paths: &std::collections::HashMap<String, PathBuf>,
+    ) -> Self {
         let roots = main_file
             .parent()
             .map(Path::to_path_buf)
             .into_iter()
-            .chain(config.include_paths.iter().cloned())
-            .chain(config.library_paths.values().cloned())
+            .chain(include_paths.iter().cloned())
+            .chain(library_paths.values().cloned())
             .filter_map(|path| {
                 // Canonical, so a request can't escape with `..` or a symlink.
                 let path = path.canonicalize().ok()?;
@@ -460,6 +470,7 @@ fn font_imports(path: &Path, source: &[u8], include_paths: &[PathBuf]) -> Vec<Pa
     let node = i_slint_compiler::parser::parse(
         source.to_owned(),
         Some(SourcePath::new(path)),
+        None,
         &mut diagnostics,
     );
     let Some(document) = syntax_nodes::Document::new(node) else { return Vec::new() };
@@ -511,7 +522,7 @@ mod tests {
             std::fs::write(project.path().join(file), b"").unwrap();
         }
         std::fs::write(elsewhere.path().join("secret.slint"), b"").unwrap();
-        let access = FileAccess::new(&main, &PreviewConfig::default());
+        let access = FileAccess::new(&main, &[], &Default::default());
         assert!(access.allows(&project.path().join("logo.png")));
         assert!(access.allows(&main));
         assert!(!access.allows(&project.path().join(".env")));

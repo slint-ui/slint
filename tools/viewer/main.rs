@@ -265,19 +265,40 @@ fn main() -> Result<()> {
                 auto_reload: args.auto_reload,
                 config: i_slint_live_preview::protocol::PreviewConfig {
                     hide_ui: None,
-                    style: args.style.clone().unwrap_or_default(),
-                    include_paths: match &args.include_paths {
-                        Some(paths) => parse_include_paths(paths),
-                        None => project.include_paths.unwrap_or_default(),
+                    overrides: i_slint_compiler::project_file::Overrides {
+                        style: args.style.clone(),
+                        project: i_slint_compiler::project_file::ProjectFileData {
+                            include_paths: match &args.include_paths {
+                                Some(paths) => Some(parse_include_paths(paths)),
+                                None => project.include_paths.clone(),
+                            },
+                            library_paths: match &args.library_paths {
+                                Some(entries) => Some(parse_library_paths(entries)),
+                                None => project.library_paths.clone(),
+                            },
+                            experimental_features: {
+                                let env = std::env::var("SLINT_ENABLE_EXPERIMENTAL_FEATURES")
+                                    .ok()
+                                    .map(|value| {
+                                        i_slint_compiler::ExperimentalFeatures::parse_list(&value).0
+                                    });
+                                env.or(project.experimental_features)
+                            },
+                            ..Default::default()
+                        },
+                        ..Default::default()
                     },
-                    library_paths: match &args.library_paths {
-                        Some(entries) => parse_library_paths(entries),
-                        None => project.library_paths.unwrap_or_default(),
-                    },
+                    default_edition: None,
+                    rust_macro_editions: Default::default(),
                     format_utf8: true,
-                    enable_experimental: std::env::var_os("SLINT_ENABLE_EXPERIMENTAL_FEATURES")
-                        .is_some()
-                        || project.enable_experimental_features.unwrap_or(false),
+                },
+                include_paths: match &args.include_paths {
+                    Some(paths) => parse_include_paths(paths),
+                    None => project.include_paths.unwrap_or_default(),
+                },
+                library_paths: match &args.library_paths {
+                    Some(entries) => parse_library_paths(entries),
+                    None => project.library_paths.unwrap_or_default(),
                 },
             })?;
             return Ok(());
