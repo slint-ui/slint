@@ -827,13 +827,13 @@ jobs:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               run: gh workflow run publish_npm_package.yaml --ref ${{ github.ref_name }} --repo ${{ github.repository }} -f private=false -f release=true
 
-    # Builds with a throwaway key, as cargo-apk2 signs every release APK. The
+    # Builds with a throwaway key, as cargo-apk signs every release APK. The
     # android job signs again with the real key.
     android_build:
         env:
             CARGO_APK_RELEASE_KEYSTORE: ${{ github.workspace }}/throwaway.keystore
             CARGO_APK_RELEASE_KEYSTORE_PASSWORD: throwaway
-            # cargo-apk2 does not honor the repository's relative `build.target-dir`.
+            # cargo-apk does not honor the repository's relative `build.target-dir`.
             CARGO_TARGET_DIR: ${{ github.workspace }}/target
         runs-on: ubuntu-latest
         steps:
@@ -842,19 +842,19 @@ jobs:
             - uses: ./.github/actions/setup-android-viewer-build
             - name: Install the Android API platform of the demos
               run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36"
-            - name: Cache cargo-apk2
-              id: cargo-apk2-cache
+            - name: Cache cargo-apk
+              id: cargo-apk-cache
               uses: actions/cache@v6
               with:
-                  path: ~/.cargo/bin/cargo-apk2
-                  key: cargo-apk2-1.5.0
+                  path: ~/.cargo/bin/cargo-apk
+                  key: cargo-apk-0.11.0
             - uses: dtolnay/rust-toolchain@stable
-              if: steps.cargo-apk2-cache.outputs.cache-hit != 'true'
-            - name: Install cargo-apk2
-              if: steps.cargo-apk2-cache.outputs.cache-hit != 'true'
-              run: cargo install --locked cargo-apk2@1.5.0
+              if: steps.cargo-apk-cache.outputs.cache-hit != 'true'
+            - name: Install cargo-apk
+              if: steps.cargo-apk-cache.outputs.cache-hit != 'true'
+              run: cargo install --locked cargo-apk@0.11.0
 
-            # Stable with arm64-v8a for the cargo-apk2 demos.
+            # Stable with arm64-v8a for the cargo-apk demos.
             - uses: ./.github/actions/setup-rust
               with:
                   target: aarch64-linux-android
@@ -872,11 +872,11 @@ jobs:
                   RUSTFLAGS: -C link-arg=-Wl,-z,defs
               run: |
                   export ANDROID_NDK_ROOT=$ANDROID_NDK_LATEST_HOME
-                  cargo apk2 build --manifest-path demos/Cargo.toml -p energy-monitor --target aarch64-linux-android --lib --release
-                  cargo apk2 build --manifest-path examples/Cargo.toml -p todo --target aarch64-linux-android --lib --release
-                  cargo apk2 build --manifest-path demos/Cargo.toml -p weather-demo --target aarch64-linux-android --lib --release
-                  cargo apk2 build --manifest-path demos/Cargo.toml -p usecases --target aarch64-linux-android --lib --release
-                  cargo apk2 build --manifest-path demos/Cargo.toml -p home-automation --target aarch64-linux-android --lib --release
+                  cargo apk build --manifest-path demos/Cargo.toml -p energy-monitor --target aarch64-linux-android --lib --release
+                  cargo apk build --manifest-path examples/Cargo.toml -p todo --target aarch64-linux-android --lib --release
+                  cargo apk build --manifest-path demos/Cargo.toml -p weather-demo --target aarch64-linux-android --lib --release
+                  cargo apk build --manifest-path demos/Cargo.toml -p usecases --target aarch64-linux-android --lib --release
+                  cargo apk build --manifest-path demos/Cargo.toml -p home-automation --target aarch64-linux-android --lib --release
 
             # Play Store accepts only AABs for new submissions; the per-ABI
             # APKs are for GitHub releases and F-Droid.

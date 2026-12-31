@@ -765,7 +765,7 @@ jobs:
         env:
             # Without -z defs, an undefined symbol only fails when the app loads the library.
             RUSTFLAGS: -D warnings -C link-arg=-Wl,-z,defs
-            # cargo-apk2 does not honor the repository's relative `build.target-dir`
+            # cargo-apk does not honor the repository's relative `build.target-dir`
             # (.cargo/config.toml), so point it at an absolute path that matches
             # where cargo actually writes the artifacts.
             CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -774,18 +774,18 @@ jobs:
             - uses: ./.github/actions/install-linux-dependencies
             - name: Install Android API level 36
               run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36"
-            - name: Cache cargo-apk2
-              id: cargo-apk2-cache
+            - name: Cache cargo-apk
+              id: cargo-apk-cache
               uses: actions/cache@v6
               with:
-                  path: ~/.cargo/bin/cargo-apk2
-                  key: cargo-apk2-1.5.0
-            # Only build cargo-apk2 if not cached
+                  path: ~/.cargo/bin/cargo-apk
+                  key: cargo-apk-0.11.0
+            # Only build cargo-apk if not cached
             - uses: dtolnay/rust-toolchain@stable
-              if: steps.cargo-apk2-cache.outputs.cache-hit != 'true'
-            - name: Install cargo-apk2
-              if: steps.cargo-apk2-cache.outputs.cache-hit != 'true'
-              run: cargo install --locked cargo-apk2@1.5.0
+              if: steps.cargo-apk-cache.outputs.cache-hit != 'true'
+            - name: Install cargo-apk
+              if: steps.cargo-apk-cache.outputs.cache-hit != 'true'
+              run: cargo install --locked cargo-apk@0.11.0
 
             - uses: ./.github/actions/setup-rust
               with:
@@ -801,19 +801,19 @@ jobs:
                   echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/$ndk" >> "$GITHUB_ENV"
 
             - name: Build todo demo
-              run: cargo apk2 build --manifest-path examples/Cargo.toml -p todo --target aarch64-linux-android --lib
+              run: cargo apk build --manifest-path examples/Cargo.toml -p todo --target aarch64-linux-android --lib
 
             - name: Build energy-monitor example
-              run: cargo apk2 build --manifest-path demos/Cargo.toml -p energy-monitor --target aarch64-linux-android --lib
+              run: cargo apk build --manifest-path demos/Cargo.toml -p energy-monitor --target aarch64-linux-android --lib
 
             - name: Build printerdemo example
-              run: cargo apk2 build --manifest-path demos/Cargo.toml -p printerdemo --target aarch64-linux-android --lib
+              run: cargo apk build --manifest-path demos/Cargo.toml -p printerdemo --target aarch64-linux-android --lib
 
             - name: Build usecases demo
-              run: cargo apk2 build --manifest-path demos/Cargo.toml -p usecases --target aarch64-linux-android --lib
+              run: cargo apk build --manifest-path demos/Cargo.toml -p usecases --target aarch64-linux-android --lib
 
             - name: Build slint-viewer for Android
-              run: cargo apk2 build -p slint-viewer --target aarch64-linux-android --lib --features remote
+              run: cargo apk build -p slint-viewer --target aarch64-linux-android --lib --features remote
 
     android_reproducible:
         if: ${{ inputs.full }}
@@ -1400,22 +1400,22 @@ jobs:
         if: ${{ inputs.full }}
         runs-on: blacksmith-4vcpu-ubuntu-2404
         env:
-            # cargo-apk2 does not honor the repository's relative `build.target-dir`.
+            # cargo-apk does not honor the repository's relative `build.target-dir`.
             CARGO_TARGET_DIR: ${{ github.workspace }}/target
         steps:
             - uses: useblacksmith/checkout@v1
             - name: Install Android API level 36
               run: ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36"
             - uses: dtolnay/rust-toolchain@stable
-            - name: Install cargo-apk2
-              run: cargo install --locked cargo-apk2@1.5.0
+            - name: Install cargo-apk
+              run: cargo install --locked cargo-apk@0.11.0
             - uses: ./.github/actions/setup-rust
               with:
                   target: aarch64-linux-android
             - uses: ./.github/actions/install-linux-dependencies
             - uses: ./.github/actions/install-skia-dependencies
             - name: Build wgpu_texture demo
-              run: cargo apk2 build --manifest-path examples/Cargo.toml -p wgpu_texture --target aarch64-linux-android --lib
+              run: cargo apk build --manifest-path examples/Cargo.toml -p wgpu_texture --target aarch64-linux-android --lib
 
     miri:
         if: ${{ inputs.full }}
