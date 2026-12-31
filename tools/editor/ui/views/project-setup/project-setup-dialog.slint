@@ -55,11 +55,14 @@ export component ProjectSetupDialog inherits Rectangle {
                     InspectorFieldLabel { text: @tr("Main File"); }
                     HorizontalLayout {
                         spacing: Metrics.space-small;
-                        InspectorIconButton {
-                            kind: "folder";
-                            label: @tr("Choose main file");
-                            enabled: !root.pending;
-                            clicked => { root.choose-main-file(); }
+                        VerticalLayout {
+                            alignment: center;
+                            InspectorIconButton {
+                                kind: "folder";
+                                label: @tr("Choose main file");
+                                enabled: !root.pending;
+                                clicked => { root.choose-main-file(); }
+                            }
                         }
                         EditorInput {
                             style: Style.field;
