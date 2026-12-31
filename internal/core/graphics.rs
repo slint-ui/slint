@@ -67,17 +67,29 @@ pub mod wgpu_31;
 /// Adjusts a rectangle and a border width for drawing the border entirely inside the
 /// rectangle's geometry: renderers stroke a border centered on the path, so the rectangle
 /// is inset by half the border width. If the border width exceeds half of the rectangle's
-/// width, it is clamped so that the border just fills the rectangle.
+/// width or height, it is clamped so that the border just fills the rectangle.
 pub fn adjust_rect_and_border_for_inner_drawing<U>(
     rect: &mut euclid::Rect<f32, U>,
     border_width: &mut euclid::Length<f32, U>,
 ) {
     use crate::lengths::RectLengths;
-    // If the border width exceeds the width, just fill the rectangle.
-    *border_width = border_width.min(rect.width_length() / 2.);
+    *border_width = border_width.min(rect.width_length() / 2.).min(rect.height_length() / 2.);
     // adjust the size so that the border is drawn within the geometry
     rect.origin += euclid::Size2D::from_lengths(*border_width / 2., *border_width / 2.);
     rect.size -= euclid::Size2D::from_lengths(*border_width, *border_width);
+}
+
+/// Stroking a border wider than the rectangle covers exactly the rectangle.
+#[test]
+fn wide_border_stays_inside_rectangle() {
+    use crate::lengths::{LogicalLength, LogicalRect};
+    for (width, height) in [(40., 10.), (10., 40.)] {
+        let geometry = LogicalRect::new(euclid::point2(20., 20.), euclid::size2(width, height));
+        let (mut rect, mut border_width) = (geometry, LogicalLength::new(30.));
+        adjust_rect_and_border_for_inner_drawing(&mut rect, &mut border_width);
+        assert_eq!(border_width.get(), 5.);
+        assert_eq!(rect.inflate(border_width.get() / 2., border_width.get() / 2.), geometry);
+    }
 }
 
 /// CachedGraphicsData allows the graphics backend to store an arbitrary piece of data associated with
