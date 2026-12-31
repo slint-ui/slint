@@ -3895,6 +3895,7 @@ fn build(l: &mut Loader) {
         ///
         /// Clicking a button with the `accept` or `reject` role, such as a `StandardButton` of kind `ok` or `cancel`,
         /// hides the dialog after its callback ran.
+        /// Before <Link type="Editions" label="edition"/> 1.20, it only hides a dialog opened with `show()` or `show-modal()`.
         ///
         /// To lay out content and buttons within another element, such as a <Link type="PopupWindow"/>, use <Link type="DialogLayout"/>.
         ///

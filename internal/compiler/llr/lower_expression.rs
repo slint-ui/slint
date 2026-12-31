@@ -778,15 +778,8 @@ fn lower_dialog_function(
     };
     let dialog = e.upgrade().unwrap();
     let dialog_comp = dialog.borrow().enclosing_component.upgrade().unwrap();
-    let is_lowered_dialog = Rc::ptr_eq(&dialog_comp.root_element, &dialog)
-        && dialog_comp.parent_element().is_some_and(|p| {
-            p.borrow().enclosing_component.upgrade().is_some_and(|c| {
-                c.sub_windows.borrow().iter().any(|p| {
-                    Rc::ptr_eq(&p.component, &dialog_comp)
-                        && matches!(p.kind, crate::object_tree::SubWindowKind::Dialog)
-                })
-            })
-        });
+    let is_lowered_dialog =
+        Rc::ptr_eq(&dialog_comp.root_element, &dialog) && dialog_comp.is_dialog_sub_window();
     if !is_lowered_dialog {
         return match function {
             BuiltinFunction::HideDialog => llr_Expression::BuiltinFunctionCall {

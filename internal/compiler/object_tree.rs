@@ -952,6 +952,19 @@ impl Component {
         self.parent_element.borrow().upgrade()
     }
 
+    /// Whether this is a `Dialog` that its enclosing component opens with `show()` or `show-modal()`,
+    /// as opposed to one shown from native code or laid out in place.
+    pub fn is_dialog_sub_window(&self) -> bool {
+        self.parent_element()
+            .and_then(|parent| parent.borrow().enclosing_component.upgrade())
+            .is_some_and(|enclosing| {
+                enclosing.sub_windows.borrow().iter().any(|s| {
+                    std::ptr::eq(Rc::as_ptr(&s.component), self)
+                        && matches!(s.kind, SubWindowKind::Dialog)
+                })
+            })
+    }
+
     /// Whether a state of this component changes `property_name` on its root element
     pub fn state_changes_root_property(&self, property_name: &str) -> bool {
         let root = &self.root_element;

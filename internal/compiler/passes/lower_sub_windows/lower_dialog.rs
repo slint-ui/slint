@@ -14,6 +14,7 @@ use crate::langtype::Type;
 use crate::layout::{GridLayout, Layout, LayoutGeometry, create_new_prop};
 use crate::native_class::PropertyVisibility;
 use crate::object_tree::*;
+use crate::project_file::SlintEdition;
 use crate::typeregister::layout_info_type;
 use by_address::ByAddress;
 use smol_str::{SmolStr, format_smolstr};
@@ -230,6 +231,7 @@ fn connect_clicked(
 
 /// Lay out the main widget of a `Dialog` or `DialogLayout` and its buttons, in the platform's button order.
 /// Only the root `Dialog` of a component forwards its buttons to `<kind>-clicked` callbacks and hides on accept or reject.
+/// Before edition 1.20, one shown from native code doesn't hide.
 pub fn lower_dialog_layout(
     dialog_element: &ElementRc,
     style_metrics: &Rc<Component>,
@@ -295,11 +297,12 @@ pub fn lower_dialog_layout(
         layout_info_type().into(),
     );
 
-    let is_root = !is_dialog_layout
-        && Rc::ptr_eq(
-            dialog_element,
-            &dialog_element.borrow().enclosing_component.upgrade().unwrap().root_element,
-        );
+    let enclosing_component = dialog_element.borrow().enclosing_component.upgrade().unwrap();
+    let is_root =
+        !is_dialog_layout && Rc::ptr_eq(dialog_element, &enclosing_component.root_element);
+    let buttons_hide = is_root
+        && (enclosing_component.is_dialog_sub_window()
+            || dialog_element.borrow().edition_from(SlintEdition::V1_20));
     let mut main_widget = None;
     let mut reject_button = None;
     let mut button_roles = Vec::new();
@@ -420,7 +423,7 @@ pub fn lower_dialog_layout(
                 dialog_element,
                 layout_child,
                 forward_clicked,
-                is_root && button_roles.last().is_some_and(|r| r == ACCEPT || r == REJECT),
+                buttons_hide && button_roles.last().is_some_and(|r| r == ACCEPT || r == REJECT),
             );
         }
         if is_button && reject_button.is_none() && button_roles.last().is_some_and(|r| r == REJECT)
