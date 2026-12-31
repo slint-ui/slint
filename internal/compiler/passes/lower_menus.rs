@@ -285,7 +285,7 @@ fn process_context_menu(
     if !is_internal && context_menu_elem.borrow().binding(SHOW).is_some() {
         if let Some(menu_elem) = find_root_menu(context_menu_elem, "ContextMenu", diag) {
             diag.push_error(
-                "A ContextMenuArea with its own 'show' handler doesn't show a Menu: remove one of them"
+                "A 'ContextMenuArea' with its own 'show' handler can't have a 'Menu': remove one of them"
                     .into(),
                 &*menu_elem.borrow(),
             );
@@ -296,7 +296,7 @@ fn process_context_menu(
                 diag.push_error(format!("Cannot re-define internal property '{name}'"), &decl.node);
             }
         }
-        return true;
+        return false;
     }
 
     // generate the show callback

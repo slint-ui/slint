@@ -2184,32 +2184,6 @@ fn build(l: &mut Loader) {
         /// There can be at most one `Menu` child, all other children must be of a different type and will be shown as regular visual children.
         /// Define the structure of the menu by placing `MenuItem` or `Menu` elements inside that `Menu`.
         ///
-        /// To show a menu of your own instead, for example a `PopupWindow` drawn to match your application,
-        /// declare a `show(position)` handler and no `Menu`. A right click, the "Menu" key, a long press
-        /// and a call of `show()` then run the handler, with the position relative to the `ContextMenuArea`,
-        /// and `close()` does nothing: close your popup yourself.
-        ///
-        /// ```slint
-        /// export component Example {
-        ///     property <length> menu-x;
-        ///     property <length> menu-y;
-        ///     area := ContextMenuArea {
-        ///         show(position) => {
-        ///             menu-x = position.x;
-        ///             menu-y = position.y;
-        ///             menu.show();
-        ///         }
-        ///     }
-        ///     menu := PopupWindow {
-        ///         x: menu-x;
-        ///         y: menu-y;
-        ///         width: 120px;
-        ///         height: 60px;
-        ///         Rectangle { background: lightgray; }
-        ///     }
-        /// }
-        /// ```
-        ///
         /// ## Example
         ///
         /// ```slint
@@ -2239,6 +2213,35 @@ fn build(l: &mut Loader) {
         ///                 }
         ///             }
         ///         }
+        ///     }
+        /// }
+        /// ```
+        ///
+        /// ## Showing a Menu of Your Own
+        ///
+        /// To show a menu of your own, for example a `PopupWindow` drawn to match your application,
+        /// declare a `show(position)` handler and no `Menu`.
+        /// A right click, the "Menu" key, a long press, and a call of `show()` then run the handler,
+        /// with the position relative to the `ContextMenuArea`.
+        /// `close()` does nothing in that case: close your popup yourself.
+        ///
+        /// ```slint
+        /// export component Example {
+        ///     property <length> menu-x;
+        ///     property <length> menu-y;
+        ///     area := ContextMenuArea {
+        ///         show(position) => {
+        ///             menu-x = position.x;
+        ///             menu-y = position.y;
+        ///             menu.show();
+        ///         }
+        ///     }
+        ///     menu := PopupWindow {
+        ///         x: menu-x;
+        ///         y: menu-y;
+        ///         width: 120px;
+        ///         height: 60px;
+        ///         Rectangle { background: lightgray; }
         ///     }
         /// }
         /// ```
