@@ -21,16 +21,6 @@ export struct TodoItem  {
     checked: bool,
 }
 
-export component ConfirmDialog inherits Dialog {
-    Text {
-        text: "Some items are not done, are you sure you wish to quit?";
-        wrap: word-wrap;
-    }
-
-    StandardButton { kind: yes; }
-    StandardButton { kind: no; }
-}
-
 export component MainWindow inherits Window {
     icon: @image-url("../../../logo/slint-logo-small-light.png");
     in property <[TodoItem]> todo-model: [
@@ -50,10 +40,32 @@ export component MainWindow inherits Window {
 
     callback todo-added(string);
     callback remove-done();
+    callback quit-confirmed();
     callback apply_sorting_and_filtering();
 
     preferred-width: 400px;
     preferred-height: 600px;
+
+    public function confirm-quit() {
+        confirm-dialog.show-modal(WindowModality.window-modal);
+    }
+
+    confirm-dialog := Dialog {
+        Text {
+            text: "Some items are not done, are you sure you wish to quit?";
+            wrap: word-wrap;
+            preferred-width: 250px;
+        }
+
+        StandardButton {
+            kind: yes;
+            clicked => {
+                root.quit-confirmed();
+            }
+        }
+
+        StandardButton { kind: no; }
+    }
 
     VerticalBox {
         x: root.safe-area-insets.left;

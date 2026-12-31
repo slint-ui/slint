@@ -6,9 +6,9 @@
 use super::{check_no_reference_to_sub_window, detach_root_position};
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::{BuildDiagnostics, SourceLocation, Spanned};
-use crate::element_type::PropertyLookupMode;
+use crate::element_type::{ElementType, PropertyLookupMode};
 use crate::expression_tree::Expression;
-use crate::expression_tree::{BindingExpression, Callable, NamedReference};
+use crate::expression_tree::{BindingExpression, Callable, NamedReference, TwoWayBinding};
 use crate::expression_types::Orientation;
 use crate::langtype::Type;
 use crate::layout::{GridLayout, Layout, LayoutGeometry, create_new_prop};
@@ -202,14 +202,15 @@ fn connect_clicked(
     }
     let make_code = |old: Expression| {
         let mut code = vec![];
+        if !matches!(old, Expression::Invalid) {
+            code.push(old);
+        }
         if let Some(forward_to) = forward_to {
             code.push(Expression::FunctionCall {
                 function: Callable::Callback(NamedReference::new(dialog_element, forward_to)),
                 arguments: vec![],
                 source_location: None,
             });
-        } else if !matches!(old, Expression::Invalid) {
-            code.push(old);
         }
         if hide {
             code.push(Expression::FunctionCall {
@@ -220,13 +221,58 @@ fn connect_clicked(
         }
         Expression::CodeBlock(code)
     };
+    let code = make_code(handler_expression(button, &clicked).unwrap_or_default());
     let mut button = button.borrow_mut();
     if let Some(mut binding) = button.binding_mut(&clicked) {
-        let old = std::mem::take(&mut binding.expression);
-        binding.expression = make_code(old);
+        binding.expression = code;
     } else {
-        button.set_binding(clicked, make_code(Expression::Invalid).into());
+        button.set_binding(clicked, code.into());
     }
+}
+
+/// The code that runs the handler of `element`'s callback `name`, wherever it's set:
+/// on the element, on a callback it's linked to, or within the element's base component.
+fn handler_expression(element: &ElementRc, name: &SmolStr) -> Option<Expression> {
+    let linked = match element.borrow().binding(name) {
+        Some(binding) if !matches!(binding.value_expression(), Expression::Invalid) => {
+            return Some(binding.expression.clone());
+        }
+        Some(binding) => binding
+            .two_way_bindings
+            .iter()
+            .filter_map(|link| match link {
+                TwoWayBinding::Property { property, .. } => Some(property.clone()),
+                TwoWayBinding::ModelData { .. } => None,
+            })
+            .collect(),
+        None => Vec::new(),
+    };
+    if let Some(handler) =
+        linked.iter().find_map(|link| handler_expression(&link.element(), link.name()))
+    {
+        return Some(handler);
+    }
+
+    let ElementType::Component(base) = element.borrow().base_type.clone() else { return None };
+    let base_root = base.root_element.clone();
+    let handler = handler_expression(&base_root, name)?;
+    // The handler refers to the elements of the base component, so it needs a callback there.
+    let ty =
+        base_root.borrow().lookup_property(name, PropertyLookupMode::InternalName).property_type;
+    let Type::Callback(signature) = &ty else { return None };
+    let arguments = signature
+        .args
+        .iter()
+        .enumerate()
+        .map(|(index, ty)| Expression::FunctionParameterReference { index, ty: ty.clone() })
+        .collect();
+    let inherited = create_new_prop(&base_root, format_smolstr!("inherited-{name}"), ty.clone());
+    base_root.borrow_mut().set_binding(inherited.name().clone(), handler.into());
+    Some(Expression::FunctionCall {
+        function: Callable::Callback(NamedReference::new(element, inherited.name().clone())),
+        arguments,
+        source_location: None,
+    })
 }
 
 /// Lay out the main widget of a `Dialog` or `DialogLayout` and its buttons, in the platform's button order.
@@ -304,7 +350,8 @@ pub fn lower_dialog_layout(
         && (enclosing_component.is_dialog_sub_window()
             || dialog_element.borrow().edition_from(SlintEdition::V1_20));
     let mut main_widget = None;
-    let mut reject_button = None;
+    let mut reject_buttons = Vec::new();
+    let mut cancel_button = None;
     let mut button_roles = Vec::new();
     let mut seen_buttons = HashSet::new();
     let mut num_cached_items: usize = 0;
@@ -371,6 +418,9 @@ pub fn lower_dialog_layout(
                             _ => unreachable!(),
                         };
                         button_roles.push(role.into());
+                        if kind == "cancel" {
+                            cancel_button = Some(layout_child.clone());
+                        }
                         if !seen_buttons.insert(val.value) {
                             diag.push_error(format!("Duplicated `kind`: There are two StandardButton in this {element_name} with the same kind"), &*binding);
                         } else if is_root {
@@ -426,9 +476,8 @@ pub fn lower_dialog_layout(
                 buttons_hide && button_roles.last().is_some_and(|r| r == ACCEPT || r == REJECT),
             );
         }
-        if is_button && reject_button.is_none() && button_roles.last().is_some_and(|r| r == REJECT)
-        {
-            reject_button = Some(layout_child.clone());
+        if is_button && button_roles.last().is_some_and(|r| r == REJECT) {
+            reject_buttons.push(layout_child.clone());
         }
         if is_button {
             grid.add_element_with_coord(
@@ -454,7 +503,10 @@ pub fn lower_dialog_layout(
     }
     dialog_element.borrow_mut().children = layout_children;
 
-    if !is_dialog_layout
+    // Like QMessageBox, don't guess between several buttons.
+    let reject_button =
+        cancel_button.or_else(|| reject_buttons.pop().filter(|_| reject_buttons.is_empty()));
+    if buttons_hide
         && let Some(reject_button) = reject_button
         && matches!(
             reject_button
@@ -474,6 +526,25 @@ pub fn lower_dialog_layout(
             source_location: None,
         }]);
         dialog_element.borrow_mut().set_binding(SmolStr::new_static("rejected"), click.into());
+
+        let enabled = SmolStr::new_static("enabled");
+        let has_enabled = reject_button
+            .borrow()
+            .lookup_property(&enabled, PropertyLookupMode::ComponentLocal)
+            .property_type
+            == Type::Bool;
+        if has_enabled {
+            let disabled = Expression::UnaryOp {
+                sub: Box::new(Expression::PropertyReference(NamedReference::new(
+                    &reject_button,
+                    enabled,
+                ))),
+                op: '!',
+            };
+            dialog_element
+                .borrow_mut()
+                .set_binding(SmolStr::new_static("reject-disabled"), disabled.into());
+        }
     }
 
     if let Some(main_widget) = main_widget {

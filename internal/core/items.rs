@@ -1289,6 +1289,8 @@ pub struct WindowItem {
     pub default_font_size: Property<LogicalLength>,
     pub default_font_weight: Property<i32>,
     pub rejected: Callback<VoidArg>,
+    /// Set by the compiler while the button that `rejected` clicks by default is disabled.
+    pub reject_disabled: Property<bool>,
     pub cached_rendering_data: CachedRenderingData,
 }
 
@@ -1523,6 +1525,9 @@ impl WindowItem {
         if !is_root_window_item(window_adapter, self_rc) {
             // Like closing its window, closing a dialog shown inside a window rejects it.
             let Some(popup_id) = inner.dialog_in_window(self_rc.item_tree()) else { return false };
+            if self.reject_disabled() {
+                return false;
+            }
             self.rejected.call(&());
             inner.close_popup(popup_id);
             return true;

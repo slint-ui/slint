@@ -2298,6 +2298,7 @@ fn build(l: &mut Loader) {
         /// \default the name of the running program
         in property <string> title { BuiltinFunction.DefaultWindowTitle }
         @since("1.20") callback rejected;
+        private property <bool> reject-disabled;
         /// Some devices, such as mobile phones, allow programs to overlap the system UI. A few examples for this are the notch on iPhones, the window buttons on macOS on windows that extend their content over the titlebar and the system bar on Android. This property exposes the amount of space at the edges of the window that can be drawn to but where no interactive elements should be placed. On most devices, this is 0 for all sides.
         @since("1.15") out property <Edges> safe-area-insets;
         /// On mobile devices, virtual keyboards (aka software keyboards or onscreen keyboards) are displayed on top of the application. When such a keyboard is shown, this property denotes the position of the top left boundary of the rectangle covered by it in window coordinates.
@@ -3913,7 +3914,13 @@ fn build(l: &mut Loader) {
         ///
         /// Invoked when the user closes the dialog's window or presses Esc, like rejecting a `QDialog`.
         /// The window is hidden afterwards.
-        /// By default, it clicks the button with the `reject` role, such as a `StandardButton` of kind `cancel`.
+        /// If the application set a close request handler on the window, it's only invoked when that handler lets the window close.
+        ///
+        /// By default, it clicks the `StandardButton` of kind `cancel`, or else the only button with the `reject` role.
+        /// The dialog stays open while that button is disabled.
+        /// With several buttons with the `reject` role and none of kind `cancel`, closing the window clicks none of them, and Esc does nothing.
+        ///
+        /// Before <Link type="Editions" label="edition"/> 1.20, only a dialog opened with `show()` or `show-modal()` clicks a button by default.
         ///
         /// ## Showing a Dialog from Slint
         ///

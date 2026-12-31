@@ -347,4 +347,5 @@ export component Example inherits Window {
 Before 1.20, clicking a button of a `Dialog` shown from native code only invoked its callback, and the application hid the window.
 
 With edition 1.20, clicking a button with the `accept` or `reject` role, such as a `StandardButton` of kind `ok` or `cancel`, also hides the dialog after the callback ran.
+Closing the window or pressing Esc clicks the button of kind `cancel`, or else the only button with the `reject` role.
 A `Dialog` opened with `show()` or `show-modal(modality)` does so in any edition.

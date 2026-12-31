@@ -687,11 +687,23 @@ impl SubWindowData {
 }
 
 /// Where a `Dialog` declared within another component is shown.
+/// The component that declares the dialog owns it, and dropping it hides a dialog in a window of its own.
 pub enum ShownDialog {
     /// In a window of its own.
     Window(Weak<dyn WindowAdapter>),
     /// Inside the window of the component that declares it, as the sub-window with this ID.
     InWindow(NonZeroU32),
+}
+
+impl Drop for ShownDialog {
+    fn drop(&mut self) {
+        if let ShownDialog::Window(window_adapter) = self
+            && let Some(window_adapter) = window_adapter.upgrade()
+            && window_adapter.window().is_visible()
+        {
+            let _ = window_adapter.window().hide();
+        }
+    }
 }
 
 /// The state of a popup shown with [`WindowInner::show_popup`].
@@ -3358,13 +3370,8 @@ impl WindowInner {
 
     /// Hides `dialog`, shown from this window.
     pub fn hide_dialog(&self, dialog: ShownDialog) {
-        match dialog {
-            ShownDialog::Window(window_adapter) => {
-                if let Some(window_adapter) = window_adapter.upgrade() {
-                    let _ = window_adapter.window().hide();
-                }
-            }
-            ShownDialog::InWindow(popup_id) => self.close_popup(popup_id),
+        if let ShownDialog::InWindow(popup_id) = &dialog {
+            self.close_popup(*popup_id);
         }
     }
 
@@ -3383,8 +3390,9 @@ impl WindowInner {
     fn reject_dialog_in_window(&self, dialog: &SubWindow) {
         let window_item = ItemRc::new_root(dialog.component.clone());
         let Some(window_item) = window_item.downcast::<crate::items::WindowItem>() else { return };
-        if window_item.as_pin_ref().rejected.has_handler() {
-            window_item.as_pin_ref().rejected.call(&());
+        let window_item = window_item.as_pin_ref();
+        if window_item.rejected.has_handler() && !window_item.reject_disabled() {
+            window_item.rejected.call(&());
             self.close_popup(dialog.id);
         }
     }
@@ -3580,19 +3588,23 @@ impl WindowInner {
     /// If the callback returns KeepWindowShown, this function returns false. That should prevent the Window from closing.
     /// Otherwise it returns true, which allows the Window to hide.
     pub fn request_close(&self) -> bool {
+        if self.rejecting.get() {
+            return true;
+        }
+        let dialog = self.window_item().filter(|_| self.is_visible());
+        if dialog.as_ref().is_some_and(|dialog| dialog.as_pin_ref().reject_disabled()) {
+            return false;
+        }
+        if self.close_requested.call(&()) == CloseRequestResponse::KeepWindowShown {
+            return false;
+        }
         // Like QDialog::closeEvent(), closing a shown dialog rejects it.
-        if self.is_visible()
-            && !self.rejecting.get()
-            && let Some(window_item) = self.window_item()
-        {
+        if let Some(dialog) = dialog {
             self.rejecting.set(true);
-            window_item.as_pin_ref().rejected.call(&());
+            dialog.as_pin_ref().rejected.call(&());
             self.rejecting.set(false);
         }
-        match self.close_requested.call(&()) {
-            CloseRequestResponse::HideWindow => true,
-            CloseRequestResponse::KeepWindowShown => false,
-        }
+        true
     }
 
     /// Returns if the window is currently in fullscreen mode
@@ -4048,7 +4060,7 @@ pub mod ffi {
         }
     }
 
-    /// Forgets where the dialog is shown, without hiding it.
+    /// Forgets where the dialog is shown, and hides it if it has a window of its own.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_shown_dialog_drop(dialog: &mut ShownDialogOpaque) {
         drop(unsafe { dialog.take() });

@@ -4,7 +4,7 @@
 //edition: 1.19
 
 // Before edition 1.20, the accept and reject buttons hide a Dialog opened with `show()`,
-// but not one shown from native code.
+// but not one shown from native code. Esc and closing the window don't click its reject button either.
 
 import { StandardButton } from "std-widgets.slint";
 
@@ -66,7 +66,11 @@ for (id, expected) in [("ok-button", 1), ("cancel-button", 11)] {
     assert_eq!(clicks.get(), expected);
     assert!(native.window().is_visible(), "{id} hid the dialog");
 }
-native.hide().unwrap();
+native.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+assert!(native.window().is_visible());
+native.window().dispatch_event(WindowEvent::CloseRequested);
+assert!(!native.window().is_visible());
+assert_eq!(clicks.get(), 11);
 
 let instance = TestCase::new().unwrap();
 instance.show().unwrap();

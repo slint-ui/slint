@@ -948,3 +948,27 @@ fn change_handlers_run_on_their_context() {
     assert_eq!(sibling.get_property("changes").unwrap(), Value::from(1));
     assert_eq!(sibling.get_property("global-changes").unwrap(), Value::from(1));
 }
+
+/// A `Dialog` root has a window, like a `Window` root and unlike a `SystemTrayIcon` root.
+#[cfg(feature = "internal")]
+#[test]
+fn dialog_is_window() {
+    use crate::Compiler;
+    use std::path::PathBuf;
+    i_slint_backend_testing::init_no_event_loop();
+    let result = i_slint_compiler::poll_ready(
+        Compiler::default().build_from_source(
+            r#"
+        export component W inherits Window { }
+        export component D inherits Dialog { Rectangle { } }
+        export component T inherits SystemTrayIcon { }
+        "#
+            .into(),
+            PathBuf::from("test.slint"),
+        ),
+    );
+    assert!(!result.has_errors(), "{:?}", result.diagnostics().collect::<Vec<_>>());
+    assert!(result.component("W").unwrap().is_window());
+    assert!(result.component("D").unwrap().is_window());
+    assert!(!result.component("T").unwrap().is_window());
+}
