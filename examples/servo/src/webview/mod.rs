@@ -31,7 +31,7 @@
 //! # Example
 //!
 //! ```rust,no_run
-//! use std::cell::Cell;
+//! use std::cell::RefCell;
 //! use slint::ComponentHandle;
 //! use crate::webview::WebView;
 //!
@@ -47,22 +47,32 @@
 //!
 //!     let app = MyApp::new().unwrap();
 //!
-//!     let initialized = Cell::new(false);
+//!     // The caller owns the adapter WebView::new returns; nothing else keeps it alive.
+//!     let web_view = std::rc::Rc::new(RefCell::new(None));
+//!     let web_view_slot = web_view.clone();
 //!     let app_weak = app.as_weak();
 //!
 //!     app.window().set_rendering_notifier(move |state, graphics_api| {
-//!         if !matches!(state, slint::RenderingState::RenderingSetup) || initialized.get() {
+//!         if !matches!(state, slint::RenderingState::RenderingSetup)
+//!             || web_view_slot.borrow().is_some()
+//!         {
 //!             return;
 //!         }
 //!         let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
 //!             return;
 //!         };
 //!         let app = app_weak.upgrade().unwrap();
-//!         WebView::new(app, "https://example.com".into(), device.clone(), queue.clone());
-//!         initialized.set(true);
+//!         let adapter =
+//!             WebView::new(app, "https://example.com".into(), device.clone(), queue.clone());
+//!         *web_view_slot.borrow_mut() = Some(adapter);
 //!     }).unwrap();
 //!
 //!     app.run().unwrap();
+//!
+//!     // Close the web view and shut Servo down before the window goes away.
+//!     if let Some(adapter) = web_view.take() {
+//!         adapter.shutdown();
+//!     }
 //! }
 //! ```
 
