@@ -501,11 +501,32 @@ jobs:
               with:
                   buildtargets: esp32
                   ldproxy: false
-            - name: Check pico-st7789
+            - name: Build pico-st7789
               if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'examples_mcu') || contains(fromJSON(inputs.changes), 'api_rs') }}
               env:
                   RUSTFLAGS: --cfg slint_int_coord -D warnings
-              run: cargo check --target=thumbv6m-none-eabi --manifest-path demos/Cargo.toml -p printerdemo_mcu --no-default-features --features=mcu-board-support/pico-st7789 --release
+              run: cargo build --target=thumbv6m-none-eabi --manifest-path demos/Cargo.toml -p printerdemo_mcu --no-default-features --features=mcu-board-support/pico-st7789 --release
+            - name: Check that unused code is not linked
+              if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'examples_mcu') || contains(fromJSON(inputs.changes), 'api_rs') }}
+              run: |
+                  nm -C target/thumbv6m-none-eabi/release/printerdemo_mcu > symbols.txt
+                  # Make sure that the binary has symbols, demangled as expected
+                  grep -q ' WindowItemVTable$' symbols.txt
+                  grep -qE '^[0-9a-f]+ . <?i_slint_core::' symbols.txt
+                  for vtable in TextInputVTable StyledTextItemVTable PathVTable; do
+                      if grep " $vtable$" symbols.txt; then
+                          echo "::error::printerdemo_mcu links $vtable without using that item. Is there a new downcast to it in i-slint-core?"
+                          exit 1
+                      fi
+                  done
+                  for crate in fearless_simd unicode_segmentation taffy resvg png lyon_path parley skrifa; do
+                      # Only the functions of the crate itself: generic functions of other crates
+                      # can be named after its types even if they are shared with other types
+                      if grep -E "^[0-9a-f]+ . <?$crate::" symbols.txt; then
+                          echo "::error::printerdemo_mcu links the $crate crate without needing it. Is there a new feature, or a new use of it?"
+                          exit 1
+                      fi
+                  done
             - name: Check mcu-embassy
               if: ${{ inputs.full || contains(fromJSON(inputs.changes), 'examples_mcu') || contains(fromJSON(inputs.changes), 'api_rs') }}
               env:

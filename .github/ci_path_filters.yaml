@@ -233,6 +233,7 @@ examples:
 
 examples_mcu:
  - 'examples/*mcu*/**'
+ - 'demos/printerdemo_mcu/**'
  - 'internal/renderers/software/**'
 
 # The extension embeds the wasm build of the LSP, which the slintpad job also

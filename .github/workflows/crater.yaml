@@ -62,7 +62,8 @@ jobs:
                     - "https://github.com/limitcool/xm"
                     #- "https://github.com/vexide/vexide-slint"  # vexide somehow enable the error_in_core feature of snafu
                     - "https://github.com/arunkumar-mourougappane/gjallarhorn-rs"
-                    - "https://github.com/3axap4ehko/litra"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/3axap4ehko/litra"
                     - "https://github.com/guimath/phog"
                     - "https://github.com/mcbridejc/slint-evdev-input"
                     - "https://github.com/heathcliff26/turbo-clicker"
@@ -131,7 +132,8 @@ jobs:
                     - "https://github.com/DASPRiD/vrc-osc-manager"
                     - "https://github.com/beac0n/ruroco"
 
-                    - "https://github.com/SergioRibera/Simplemoji"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/SergioRibera/Simplemoji"
                     #- "https://github.com/Ashintosh/NoPass" # the crate's own Rust code doesn't match its generated Slint types
                     # - "https://github.com/Gremious/stickerbox" depends on unstable-wgpu-24
                     - "https://github.com/aenriii/rimgv"
@@ -184,7 +186,8 @@ jobs:
                     - "https://github.com/ninjitsuytber/Aegis-OTA"
                     #- "https://github.com/TuEmb/can-viewer-rs" # depends on pcan-basic, which can't be fetched
                     - "https://github.com/tilladam/slint-node-editor"
-                    - "https://github.com/xiaoxinghaha/xiaoxingshell"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/xiaoxinghaha/xiaoxingshell"
                     - "https://github.com/owu/aura-factory"
                     # Slint is only in its optional `dashboard` feature, whose .slint file doesn't parse,
                     # and its optional iced 0.12 pins web-sys =0.3.67, older than what Slint needs
@@ -193,7 +196,6 @@ jobs:
                     - "https://github.com/draugvar/llaunchpad"
                     - "https://github.com/PonderForge/LBProxy"
                     - "https://github.com/noooob-coder/Codex-Resume-Loop"
-                    - "https://github.com/kirinonakar/rust_upscaler"
                     #- "https://github.com/BitcoinQnA/passport-nostr-signer" # a dependency source (getrandom) fails to load
                     - "https://github.com/minavoii/sanctuary-seeder"
                     - "https://github.com/yetalauncher/yetalauncher"
@@ -206,38 +208,51 @@ jobs:
 
                     # from ecosystem survey (added 2026-10)
                     - "https://github.com/gregoryraymond/slint-mobile-components"
-                    - "https://github.com/HELPMEEADICE/Netodia"
-                    - "https://github.com/GlitchAwakened/Favnyr"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/HELPMEEADICE/Netodia"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/GlitchAwakened/Favnyr"
                     - "https://github.com/KenanSalar/Melodia"
                     #- "https://github.com/conic-apps/launcher" # uses the parley 0.11 API, and Slint needs parley 0.14
-                    - "https://github.com/OpenRsG/OpenFadeR"
-                    - "https://github.com/zmactep/patinae"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/OpenRsG/OpenFadeR"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/zmactep/patinae"
                     - "https://github.com/Moosync/Moosync"
                     - "https://github.com/evanalyzer/evanalyzer"
-                    - "https://github.com/NekoRain404/NekoNetease"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/NekoRain404/NekoNetease"
                     - "https://github.com/u2dm/u2dm-client"
-                    - "https://github.com/damione1/slint-kit"
-                    - "https://github.com/Power2All/nanotorrent"
-                    - "https://github.com/freakydude/freakymate"
-                    - "https://github.com/NobleDoodle/ferricone"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/damione1/slint-kit"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/Power2All/nanotorrent"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/freakydude/freakymate"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/NobleDoodle/ferricone"
                     - "https://github.com/NigelBreslaw/slint-headerless"
                     - "https://github.com/Freedragonlancer/AudioLib-Explorer"
                     #- "https://github.com/zhugenanbei181/music-frog" # depends on a zhuge-ui-kit git revision that is private or gone
-                    - "https://github.com/talgonite/talgonite"
+                    # uses the wgpu 29 API
+                    #- "https://github.com/talgonite/talgonite"
                     #- "https://github.com/GhostEagle68/umbriel-config" # the repository is gone
                     - "https://github.com/dimitribellini/manifold"
-                    - "https://github.com/ovoene/NewShell"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/ovoene/NewShell"
                     - "https://github.com/trondegil/slintplot"
                     - "https://github.com/x-labs-myid/UseDNS"
                     - "https://github.com/sunlit-earth/sunlit-earth"
                     - "https://github.com/wilssola/zapive"
                     - "https://github.com/People-11/HMCL-rs"
-                    - "https://github.com/Loafer19/vivi"  # compiles with 1.18.1; master reports a binding loop on min-width
+                    # uses the winit 0.30 API
+                    #- "https://github.com/Loafer19/vivi"  # compiles with 1.18.1; master reports a binding loop on min-width
                     #- "https://github.com/gnukeith/snowpaw" # moved to Tauri, no Slint code left
                     - "https://github.com/gradetwo/yeban"
                     - "https://github.com/lionxlover/ltk"
                     - "https://github.com/M-Tre-Consulting/devkit"
-                    - "https://github.com/zkz098/limedl"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/zkz098/limedl"
                     - "https://github.com/horrorbringer/NativeVideoDownloader"
                     - "https://github.com/neerajsunil/axi-launcher"
                     - "https://github.com/2018wzh/AstraEngine"
@@ -247,12 +262,16 @@ jobs:
                     - "https://github.com/littlephish/Parrotfish"
                     #- "https://github.com/eXeruvim/Takt" # the repository is gone
                     - "https://github.com/0xrariux/Atlas-UI"
-                    - "https://github.com/yazeed-01/winklet"
-                    - "https://github.com/mpwsh/baucord"
-                    - "https://github.com/thefoultarnished/zima"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/yazeed-01/winklet"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/mpwsh/baucord"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/thefoultarnished/zima"
                     - "https://github.com/vitoluo/clash-ui"
                     - "https://github.com/qarmin/mykrut"
-                    - "https://github.com/theguy000/QuillScribe"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/theguy000/QuillScribe"
                     - "https://github.com/nettanvirdev/sonicnet"
                     - "https://github.com/NeutrinoMCL/Neutrino-Minecraft-Launcher"
                     - "https://github.com/okcoe21/MYSQL-GUI"
@@ -294,18 +313,20 @@ jobs:
                 os: ["ubuntu-26.04"]
                 include:
                     # the deleted .cargo/config.toml sets these
-                    - git_url: "https://github.com/HELPMEEADICE/Netodia"
-                      extra_commands: |
-                          export NETODIA_REPO_ROOT="$HOME/the_repo/"
-                          cargo update
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/HELPMEEADICE/Netodia"
+                    #  extra_commands: |
+                    #      export NETODIA_REPO_ROOT="$HOME/the_repo/"
+                    #      cargo update
                     - git_url: "https://github.com/KenanSalar/Melodia"
                       extra_commands: |
-                          export MELODIA_REPO_ROOT="$HOME/the_repo/"
+                          export TUNEBIRCH_REPO_ROOT="$HOME/the_repo/"
                           cargo update
-                    - git_url: "https://github.com/NekoRain404/NekoNetease"
-                      extra_commands: |
-                          export NEKONETEASE_REPO_ROOT="$HOME/the_repo/"
-                          cargo update
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/NekoRain404/NekoNetease"
+                    #  extra_commands: |
+                    #      export NEKONETEASE_REPO_ROOT="$HOME/the_repo/"
+                    #      cargo update
                     - git_url: "https://github.com/evanalyzer/evanalyzer"
                       # duckdb 1.20000 brings an arrow whose API the project doesn't build with
                       extra_commands: |
@@ -319,28 +340,31 @@ jobs:
                           grep -rl 'SLINT_ENABLE_EXPERIMENTAL_FEATURES", "1"' crates | xargs -r sed -i 's/"SLINT_ENABLE_EXPERIMENTAL_FEATURES", "1"/"SLINT_ENABLE_EXPERIMENTAL_FEATURES", "component-container"/'
                           cargo update
                           cargo update slint-mapping --precise 0.1.0
-                    - git_url: "https://github.com/mpwsh/baucord"
-                      extra_packages: libpipewire-0.3-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/mpwsh/baucord"
+                    #  extra_packages: libpipewire-0.3-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     - git_url: "https://github.com/dliangx/chatx"
-                      extra_packages: libpipewire-0.3-dev
+                      extra_packages: libpipewire-0.3-dev libvulkan-dev glslc spirv-headers
                     - git_url: "https://github.com/u2dm/u2dm-client"
-                      extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
+                      extra_packages: libheif-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     - git_url: "https://github.com/2018wzh/AstraEngine"
                       extra_packages: libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libass-dev
                     - git_url: "https://github.com/AbdurahmanAlmehdi/jidr"
                       extra_packages: protobuf-compiler libprotobuf-dev
-                    - git_url: "https://github.com/NobleDoodle/ferricone"
-                      # its build script only checks that scripts/build-libvlc.sh produced a libVLC
-                      extra_commands: |
-                          mkdir -p vendor/vlc/lib
-                          cargo update
-                    - git_url: "https://github.com/zkz098/limedl"
-                      # its build script checks that `cargo xtask fetch-font` downloaded the MiSans font
-                      extra_commands: |
-                          export RUSTFLAGS="--cfg reqwest_unstable"
-                          mkdir -p crates/limedl-native/assets/fonts
-                          cp "$GITHUB_WORKSPACE/demos/home-automation/ui/fonts/Inter-VariableFont.ttf" crates/limedl-native/assets/fonts/MiSansVF.ttf
-                          cargo update
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/NobleDoodle/ferricone"
+                    #  # its build script only checks that scripts/build-libvlc.sh produced a libVLC
+                    #  extra_commands: |
+                    #      mkdir -p vendor/vlc/lib
+                    #      cargo update
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/zkz098/limedl"
+                    #  # its build script checks that `cargo xtask fetch-font` downloaded the MiSans font
+                    #  extra_commands: |
+                    #      export RUSTFLAGS="--cfg reqwest_unstable"
+                    #      mkdir -p crates/limedl-native/assets/fonts
+                    #      cp "$GITHUB_WORKSPACE/demos/home-automation/ui/fonts/Inter-VariableFont.ttf" crates/limedl-native/assets/fonts/MiSansVF.ttf
+                    #      cargo update
                     - git_url: "https://github.com/Moosync/Moosync"
                       extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                       # slint-lsp from crates.io pins the released Slint crates
@@ -509,9 +533,10 @@ jobs:
                     - git_url: "https://github.com/ivabus/lonelyradio"
                       sub_path: "monoclient-s"
                       extra_packages: alsa-utils libasound2-dev libavcodec-dev libavformat-dev libavutil-dev libasound2-dev
-                    - git_url: "https://github.com/ahqsoftwares/tauri-ahq-store"
-                      sub_path: "src-setup"
-                      toolchain: nightly # its .cargo/config.toml passes -Z threads=2
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/ahqsoftwares/tauri-ahq-store"
+                    #  sub_path: "src-setup"
+                    #  toolchain: nightly # its .cargo/config.toml passes -Z threads=2
                     - git_url: "https://github.com/qarmin/czkawka"
                       sub_path: krokiet
                     - git_url: "https://github.com/Vjze/Rust_demo"  # this is using SurrealismUI
@@ -746,14 +771,15 @@ jobs:
                           # the example isn't a member of the repository's workspace
                           printf '\n[workspace]\n' >> Cargo.toml
                           cargo update
-                    - git_url: "https://github.com/ancwrd1/snx-rs"
-                      sub_path: "apps/snx-rs-gui"
-                      extra_commands: |
-                          cargo update
-                          # tokio-util 0.7.20 adds an Encoder impl that makes a call in snxcore ambiguous,
-                          # and tun 0.8.15 requires it
-                          cargo update tun --precise 0.8.14
-                          cargo update tokio-util --precise 0.7.19
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/ancwrd1/snx-rs"
+                    #  sub_path: "apps/snx-rs-gui"
+                    #  extra_commands: |
+                    #      cargo update
+                    #      # tokio-util 0.7.20 adds an Encoder impl that makes a call in snxcore ambiguous,
+                    #      # and tun 0.8.15 requires it
+                    #      cargo update tun --precise 0.8.14
+                    #      cargo update tokio-util --precise 0.7.19
                     - git_url: "https://github.com/snolab/CapsLockX"
                       sub_path: "rs/tools/clx-prefs-slint"
                       extra_commands: |
@@ -813,9 +839,10 @@ jobs:
                       sub_path: "code-extract-rust"
                     - git_url: "https://github.com/windoze/clipper"
                       sub_path: "clipper-slint"
-                    - git_url: "https://github.com/goten002/radiotrope"
-                      sub_path: "crates/radiotrope-app"
-                      extra_packages: alsa-utils libasound2-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/goten002/radiotrope"
+                    #  sub_path: "crates/radiotrope-app"
+                    #  extra_packages: alsa-utils libasound2-dev
                     - git_url: "https://github.com/hsiatein/Helenium"
                       sub_path: "heleny-gui"
                     # uses wgpu 28 through slint::wgpu_28, which Slint no longer supports
@@ -887,12 +914,14 @@ jobs:
                     - git_url: "https://github.com/rahulkuzur3/KVPlayer"
                       sub_path: "."
                       extra_packages: libasound2-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
-                    - git_url: "https://github.com/wtvemac/mame_launcher"
-                      sub_path: "."
-                      extra_packages: libasound2-dev
-                    - git_url: "https://github.com/Jordan-Haidee/zeedle"
-                      sub_path: "."
-                      extra_packages: alsa-utils libasound2-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/wtvemac/mame_launcher"
+                    #  sub_path: "."
+                    #  extra_packages: libasound2-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/Jordan-Haidee/zeedle"
+                    #  sub_path: "."
+                    #  extra_packages: alsa-utils libasound2-dev
                     - git_url: "https://github.com/Trystan-SA/rproc"
                       sub_path: "."
                     # its own code doesn't build against the current smithay
@@ -913,9 +942,10 @@ jobs:
                     #- git_url: "https://github.com/taisho-guy/NeoUtl"
                     #  sub_path: "."
                     #  extra_packages: libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
-                    - git_url: "https://github.com/Arian-p1/p1mplayer"
-                      sub_path: "."
-                      extra_packages: alsa-utils libasound2-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/Arian-p1/p1mplayer"
+                    #  sub_path: "."
+                    #  extra_packages: alsa-utils libasound2-dev
                     # uses the drag crate with a window type incompatible with the current API
                     #- git_url: "https://github.com/GMAC-pl/gmacFTP"
                     #  sub_path: "."
@@ -938,13 +968,14 @@ jobs:
                           # skia-bindings links the native skia, so only one skia-safe may be in the graph
                           sed -i 's/^skia-safe = ".*"/skia-safe = "*"/' ../Cargo.toml
                           cargo update
-                    - git_url: "https://github.com/gopher64/gopher64"
-                      sub_path: "."
-                      toolchain: nightly
-                      extra_packages: libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libsndio-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev
-                      extra_commands: |
-                          export CC=clang CXX=clang++
-                          cargo update
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/gopher64/gopher64"
+                    #  sub_path: "."
+                    #  toolchain: nightly
+                    #  extra_packages: libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev cmake ninja-build gnome-desktop-testing libasound2-dev libpulse-dev libaudio-dev libfribidi-dev libsndio-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev
+                    #  extra_commands: |
+                    #      export CC=clang CXX=clang++
+                    #      cargo update
                     # the repository no longer has crates/lipl-display-slint
                     # The crate inherits package fields and dependencies from the workspace, so it
                     # must stay a member; the two skia-based siblings conflict in one dependency graph
@@ -982,8 +1013,9 @@ jobs:
                       extra_commands: |
                           find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
                           cargo update
-                    - git_url: "https://github.com/Amne-Dev/NLC"
-                      sub_path: "src/frontend"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/Amne-Dev/NLC"
+                    #  sub_path: "src/frontend"
                     - git_url: "https://github.com/worflor/neuron"
                       sub_path: "crates/neuron-app"
                       extra_commands: |
@@ -997,13 +1029,12 @@ jobs:
                       extra_commands: |
                           find "$HOME/the_repo/" -name Cargo.toml | xargs sed -i -E 's/^((fontique|parley)\s*=\s*(\{\s*version\s*=\s*)?)"[=^~]?0\.1[0-3][.0-9]*"/\1"0.14"/'
                           cargo update
-                          # rbox 0.3.1 renamed the waveform fields the project uses
-                          for p in rbox-onelib rbox-masterdb rbox-devlib rbox-db rbox-core rbox-anlz; do cargo update $p --precise 0.3.0; done
                     # only builds on macOS: on Linux, a `None` in its own code has no inferable type
                     #- git_url: "https://github.com/siggifly/ipod-emulator"
                     #  sub_path: "tools/ipod-gui"
-                    - git_url: "https://github.com/ricercar-player/ricercar"
-                      sub_path: "crates/ricercar-ui"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/ricercar-player/ricercar"
+                    #  sub_path: "crates/ricercar-ui"
                     # only builds on macOS: it depends on objc2 for every target
                     #- git_url: "https://github.com/damione1/souffle"
                     #  sub_path: "app/souffle-slint"
@@ -1019,21 +1050,25 @@ jobs:
                       sub_path: "loom-core/crates/loom-ui"
                     - git_url: "https://github.com/penumbra-mobile/penumbra-env"
                       sub_path: "crates/penumbra-shell"
-                    - git_url: "https://github.com/fatyzzz/multicore"
-                      sub_path: "apps/multicore-desktop"
-                    - git_url: "https://github.com/GT-610/Freya-NLE"
-                      sub_path: "rust/freya-nle"
-                      extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/fatyzzz/multicore"
+                    #  sub_path: "apps/multicore-desktop"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/GT-610/Freya-NLE"
+                    #  sub_path: "rust/freya-nle"
+                    #  extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     - git_url: "https://github.com/LucasPicoli/8B"
                       sub_path: "crates/gui"
-                    - git_url: "https://github.com/Z1xus/interpolini"
-                      sub_path: "crates/gui"
-                      extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/Z1xus/interpolini"
+                    #  sub_path: "crates/gui"
+                    #  extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     - git_url: "https://github.com/yassersutojoyo/audiosync"
                       sub_path: "desktop"
                       extra_packages: libpipewire-0.3-dev
-                    - git_url: "https://github.com/florianaltendorfer/d4lc"
-                      sub_path: "crates/d4lc-app"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/florianaltendorfer/d4lc"
+                    #  sub_path: "crates/d4lc-app"
                     - git_url: "https://github.com/evoggy/swarmkeeper"
                       sub_path: "client"
                     # moved to Tauri, and the last revision with Slint only builds on Windows
@@ -1051,38 +1086,44 @@ jobs:
                       sub_path: "crates/ui"
                       # the library enables no backend, so its generated code lacks the image decoders
                       extra_args: "--features slint/backend-winit,slint/renderer-software"
-                    - git_url: "https://github.com/dimms0/maestro"
-                      sub_path: "crates/maestro-gui"
-                      extra_packages: libpipewire-0.3-dev
-                    - git_url: "https://github.com/Scrimas/MHGU-Save-editor"
-                      sub_path: "app/gui"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/dimms0/maestro"
+                    #  sub_path: "crates/maestro-gui"
+                    #  extra_packages: libpipewire-0.3-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/Scrimas/MHGU-Save-editor"
+                    #  sub_path: "app/gui"
                     - git_url: "https://github.com/KeRoDeveloper2026/KeRo-Smarter-Download"
                       sub_path: "crates/app"
                     # the repository is gone
                     #- git_url: "https://github.com/kakadon000/highwater"
                     #  sub_path: "crates/highwater"
-                    - git_url: "https://github.com/mrFrok/AniRust"
-                      sub_path: "gui"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/mrFrok/AniRust"
+                    #  sub_path: "gui"
                     - git_url: "https://github.com/nglmercer/obs-rs"
                       sub_path: "crates/obs-rs-gui"
                     # compiles with 1.18.1; master stops at the maximum nesting level
-                    - git_url: "https://github.com/6oT9lpa/Snappix"
-                      sub_path: "apps"
-                    - git_url: "https://github.com/fathialamre/vento"
-                      sub_path: "crates/vento"
-                      extra_packages: libheif-dev libpoppler-glib-dev
-                      extra_commands: |
-                          cargo update
-                          # gio 0.22.11 makes AppInfo::executable() return an Option
-                          cargo update gio@0.22 --precise 0.22.10
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/6oT9lpa/Snappix"
+                    #  sub_path: "apps"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/fathialamre/vento"
+                    #  sub_path: "crates/vento"
+                    #  extra_packages: libheif-dev libpoppler-glib-dev
+                    #  extra_commands: |
+                    #      cargo update
+                    #      # gio 0.22.11 makes AppInfo::executable() return an Option
+                    #      cargo update gio@0.22 --precise 0.22.10
                     - git_url: "https://github.com/flipperdevices/flipctl-slint"
                       sub_path: "crates/flipper-ui"
                     # the repository is gone
                     #- git_url: "https://github.com/nyl/Penumbra-Shell"
                     #  sub_path: "crates/penumbra-shell"
-                    - git_url: "https://github.com/ivall/viralflow"
-                      sub_path: "app"
-                      extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/ivall/viralflow"
+                    #  sub_path: "app"
+                    #  extra_packages: libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev libavdevice-dev
                     # the repository is gone
                     #- git_url: "https://github.com/KimP0ssible-no/OpenCRT"
                     #  sub_path: "crates/opencrt"
@@ -1113,9 +1154,10 @@ jobs:
                           cargo update
                     - git_url: "https://github.com/Dethon/lookout"
                       sub_path: "crates/app"
-                    - git_url: "https://github.com/yasuflatland-lf/gashuu"
-                      sub_path: "crates/gashuu"
-                      extra_packages: libdav1d-dev
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/yasuflatland-lf/gashuu"
+                    #  sub_path: "crates/gashuu"
+                    #  extra_packages: libdav1d-dev
                     - git_url: "https://github.com/lemonxah/pithsim"
                       sub_path: "dashboard"
                     - git_url: "https://github.com/Trareon-com/Trareon-Lab"
@@ -1218,6 +1260,7 @@ jobs:
                     #- "https://github.com/0hgawa/Clipo" # the 0hgawa account is gone
                     - "https://github.com/MelDxKviel/zapret-ui"
                     - "https://github.com/kirinonakar/ocr_trans"
+                    - "https://github.com/kirinonakar/rust_upscaler"
                     - "https://github.com/WardLordRuby/elden_mod_loader_gui"
                     - "https://github.com/Arkilo-Labs/NanoTrans"
                     - "https://github.com/link9c/media_backup"
@@ -1230,15 +1273,17 @@ jobs:
                     - "https://github.com/nixesty/now-bar"
                     - "https://github.com/Woffluon/BarePDF"
                     - "https://github.com/ghitatruongle/ShieldGhita"
-                    - "https://github.com/LuizFer1/Tex"
+                    # uses the winit 0.30 API
+                    #- "https://github.com/LuizFer1/Tex"
                     # its PlatformSecretStore only exists on macOS and Windows
                     - "https://github.com/PraxisGrove/Saymore"
                 include:
                     # its own code uses let-chains, which need edition 2024
                     #- git_url: "https://github.com/tadghh/transparent-windows"
                     #  toolchain: nightly
-                    - git_url: "https://github.com/chengbuilds/PetPhrase"
-                      sub_path: "app-slint"
+                    # uses the winit 0.30 API
+                    #- git_url: "https://github.com/chengbuilds/PetPhrase"
+                    #  sub_path: "app-slint"
                     - git_url: "https://github.com/coreyjj1679/gs-widget"
                       sub_path: "widget"
                     - git_url: "https://github.com/RaunakxShrivastva/Raven-Island"
@@ -1315,7 +1360,8 @@ jobs:
                       s/^(\[[^\]\n]*dependencies\.(?:slint|slint-build|slint-interpreter|i-slint-[\w-]+)\][^\[]*?\bversion\s*=\s*)"[=~]\s*[^"]*"/$1"*"/mgs;'
                   # The unstable features carry the version of the crate they expose. Cargo rejects this
                   # checkout if it lacks the version a project asks for, so rename them to the current one.
-                  grep -rlE 'winit[_-]030|(wgpu[_-]|WGPU)29|fontique[_-]01[0-2]' --include=Cargo.toml --include='*.rs' . | xargs -r sed -i -E '
+                  # `shell: bash` sets pipefail, and grep fails when no file matches.
+                  { grep -rlE 'winit[_-]030|(wgpu[_-]|WGPU)29|fontique[_-]01[0-2]' --include=Cargo.toml --include='*.rs' . || true; } | xargs -r sed -i -E '
                       s/winit([_-])030/winit\1031/g
                       s/(wgpu[_-]|WGPU)29/\131/g
                       s/fontique([_-])01[0-2]/fontique\1013/g'
@@ -1641,6 +1687,7 @@ jobs:
                     # vendors patched copies of Slint crates, so the patch does not apply
                     - git_url: "https://github.com/flectar/mail"
                       files: "ui/app.slint ui/tray.slint"
+                      extra_args: "-L look=ui/looks/flectar"
                     # not a Rust project
                     - git_url: "https://github.com/kunkundi/crossdesk"
                       files: "apps/desktop/src/gui/ui/main_window.slint"
