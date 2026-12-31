@@ -1,0 +1,20 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// An app can use the icons of the Material components, and declare a property of the item type
+// of SegmentedButton, with only the exports of material.slint.
+
+import { Icons, SegmentedButton, SegmentedItem } from "../../../ui-libraries/material/src/material.slint";
+
+export component TestCase inherits Window {
+    in property <[SegmentedItem]> items: [
+        { icon: Icons.check, text: "One" },
+        { icon: Icons.close, text: "Two" },
+    ];
+
+    SegmentedButton {
+        items: root.items;
+    }
+
+    out property <bool> test: root.items.length == 2 && root.items[0].icon == Icons.check && root.items[1].icon == Icons.close;
+}
