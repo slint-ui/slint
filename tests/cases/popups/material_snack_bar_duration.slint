@@ -1,0 +1,61 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// The Material SnackBar closes by itself after its duration, each time it's shown.
+// Without a duration, it stays open.
+
+import { SnackBar } from "../../../ui-libraries/material/src/ui/components/snack_bar.slint";
+
+export component TestCase inherits Window {
+    width: 400px;
+    height: 200px;
+    in property <duration> duration;
+
+    public function show() {
+        snack-bar.show();
+    }
+    public function dismiss() {
+        snack-bar.close();
+    }
+
+    snack-bar := SnackBar {
+        width: root.width;
+        height: root.height;
+        text: "Message sent";
+        duration: root.duration;
+    }
+}
+
+/*
+
+```rust
+use slint_testing::ElementHandle;
+let instance = TestCase::new().unwrap();
+let is_open = || ElementHandle::find_by_element_id(&instance, "SnackBar::snack_bar").next().is_some();
+
+instance.invoke_show();
+slint_testing::mock_elapsed_time(60_000);
+assert!(is_open());
+
+instance.set_duration(4000);
+for _ in 0..2 {
+    instance.invoke_show();
+    slint_testing::mock_elapsed_time(3900);
+    assert!(is_open());
+    slint_testing::mock_elapsed_time(200);
+    assert!(!is_open());
+}
+
+// Closing early doesn't shorten the next time.
+instance.invoke_show();
+slint_testing::mock_elapsed_time(3000);
+instance.invoke_dismiss();
+assert!(!is_open());
+instance.invoke_show();
+slint_testing::mock_elapsed_time(3900);
+assert!(is_open());
+slint_testing::mock_elapsed_time(200);
+assert!(!is_open());
+```
+
+*/
