@@ -99,3 +99,31 @@ def test_checked_switch_on_checkable_button_writes_exact_source(
         press_shortcut(window, keys.Control, "z")
         snapshot.wait_for_applied(baseline, CHECKABLE_SOURCE)
         expect(checked_switch(window)).to_be_checked(False)
+
+
+def test_checked_switch_on_switch_widget_writes_exact_source(
+    editor_binary: Path, editor_environment: dict[str, str], fixture_project: Path
+) -> None:
+    source = fixture_project / CHECKABLE_SOURCE
+    baseline = source.read_bytes()
+    expected = replace_once(
+        baseline,
+        b'        y: 160px;\n        text: "Switch";\n',
+        b'        y: 160px;\n        checked: true;\n        text: "Switch";\n',
+    )
+    snapshot = SourceSnapshot.capture(fixture_project)
+
+    with launch_editor(editor_binary, editor_environment, source) as editor:
+        wait_for_source(source, baseline)
+        window = first_window(editor)
+        select_outline_row(window, "plain-switch")
+        element(window, "Selected Switch", role=slint_testing.AccessibleRole.Region)
+        expect(checked_switch(window)).to_be_checked(False)
+
+        checked_switch(window).invoke_accessible_default_action()
+        snapshot.wait_for_applied(expected, CHECKABLE_SOURCE)
+        expect(checked_switch(window)).to_be_checked()
+
+        press_shortcut(window, keys.Control, "z")
+        snapshot.wait_for_applied(baseline, CHECKABLE_SOURCE)
+        expect(checked_switch(window)).to_be_checked(False)
