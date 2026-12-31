@@ -268,12 +268,6 @@ impl From<Duration> for EventTime {
     }
 }
 
-impl From<crate::animations::Instant> for EventTime {
-    fn from(instant: crate::animations::Instant) -> Self {
-        Self(instant.into())
-    }
-}
-
 impl core::ops::Sub for EventTime {
     type Output = Duration;
     fn sub(self, earlier: Self) -> Duration {

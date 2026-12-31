@@ -657,13 +657,18 @@ impl FlickableDataInner {
         self.velocity_rb.push(time, LogicalVector::default());
     }
 
+    /// Returns the current tick as the sample time, for gestures without platform times.
+    fn delivery_time() -> EventTime {
+        Duration::from(crate::animations::current_tick()).into()
+    }
+
     /// Returns the time of a pointer sample on the clock the gesture started with.
     /// An event without a time counts as sampled together with the previous one.
     fn sample_time(&self, event_time: Option<EventTime>) -> EventTime {
         if self.platform_times {
             event_time.or(self.velocity_rb.last_time()).unwrap_or_default()
         } else {
-            crate::animations::current_tick().into()
+            Self::delivery_time()
         }
     }
 
@@ -1563,8 +1568,7 @@ impl FlickableData {
             }
             MouseEvent::Wheel { delta_x, delta_y, position, phase, event_time } => {
                 let delta = Self::scroll_delta(window_adapter, *delta_x, *delta_y);
-                let event_time =
-                    event_time.unwrap_or_else(|| crate::animations::current_tick().into());
+                let event_time = event_time.unwrap_or_else(FlickableDataInner::delivery_time);
                 inner.process_wheel_event(flick, delta, *position, *phase, event_time, flick_rc)
             }
             MouseEvent::PinchGesture { .. } | MouseEvent::RotationGesture { .. } => {
@@ -1823,7 +1827,7 @@ mod velocity_history_tests {
         let history =
             TouchHistory { history: alloc::vec![(LogicalPoint::new(50., 150.), ms(3_600_010))] };
         inner.track_move(Some(ms(3_600_020)), LogicalPoint::new(50., 220.), &history);
-        assert_eq!(inner.velocity_rb.last_time(), Some(start.into()));
+        assert_eq!(inner.velocity_rb.last_time(), Some(Duration::from(start).into()));
         assert_eq!(inner.last_mouse_position, Some(LogicalPoint::new(50., 220.)));
     }
 }
