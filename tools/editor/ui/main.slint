@@ -224,6 +224,7 @@ export component EditorUi inherits Window {
                 enabled: Api.restore-enabled;
                 activated => { Api.request-restore(); }
             }
+            MenuSeparator { }
             MenuItem {
                 title: @tr("Cut");
                 enabled: root.has-editable-selection;
