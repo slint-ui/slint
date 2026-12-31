@@ -13,7 +13,7 @@ use crate::diagnostics::Spanned;
 use crate::element_type::ElementType;
 use crate::expression_tree::{BindingExpression, Expression};
 use crate::expression_types::Unit;
-use crate::object_tree::{Component, ElementRc};
+use crate::object_tree::{Component, Element, ElementRc};
 
 pub fn reorder_by_z_order(root_component: &Rc<Component>) {
     crate::object_tree::recurse_elem_including_sub_components(
@@ -64,10 +64,12 @@ fn mark_per_instance_z(child_elm: &ElementRc) -> bool {
 
     {
         let root = c.root_element.borrow();
-        let Some(b) = root.binding("z") else { return false };
-        if try_eval_const_expr(&b.expression).is_some() {
-            // Constant z: the whole repeater is ordered among its siblings
-            return false;
+        if !is_z_assigned(&root) {
+            let Some(b) = root.binding("z") else { return false };
+            if try_eval_const_expr(&b.expression).is_some() {
+                // Constant z: the whole repeater is ordered among its siblings
+                return false;
+            }
         }
     }
 
@@ -184,10 +186,13 @@ fn setup_dynamic_z_order(elem: &Rc<RefCell<crate::object_tree::Element>>) {
 }
 
 /// The z binding of a child element, also looking into the root of repeated components:
-/// `None` if there is no z binding, `Some(None)` if the value is not a constant expression,
+/// `None` if z is never set, `Some(None)` if the value can change at run time,
 /// `Some(Some(v))` for a constant.
 fn z_binding_value(child_elm: &ElementRc) -> Option<Option<f64>> {
     let child = child_elm.borrow();
+    if is_z_assigned(&child) {
+        return Some(None);
+    }
     if let Some(b) = child.binding("z") {
         return Some(try_eval_const_expr(&b.expression));
     }
@@ -204,7 +209,7 @@ fn z_binding_value(child_elm: &ElementRc) -> Option<Option<f64>> {
 /// change at runtime (no z binding at all means the default of 0)
 fn constant_z(child_elm: &ElementRc) -> Option<f64> {
     let child = child_elm.borrow();
-    if child.property_analysis.borrow().get("z").is_some_and(|a| a.is_set || a.is_linked) {
+    if is_z_assigned(&child) {
         return None;
     }
     match child.binding("z") {
@@ -217,6 +222,10 @@ fn constant_z(child_elm: &ElementRc) -> Option<f64> {
             }
         }
     }
+}
+
+fn is_z_assigned(elem: &Element) -> bool {
+    elem.property_analysis.borrow().get("z").is_some_and(|a| a.is_set || a.is_linked)
 }
 
 fn try_eval_const_expr(expression: &Expression) -> Option<f64> {

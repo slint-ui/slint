@@ -81,12 +81,12 @@ fn create_clip_element(parent_elem: &ElementRc, clip_type: &ElementType) {
     copy_optional_binding(parent_elem, "border-width", &clip);
     if super::border_radius::BORDER_RADIUS_PROPERTIES
         .iter()
-        .any(|property_name| parent_elem.borrow().is_binding_set(property_name, true))
+        .any(|property_name| parent_elem.borrow().is_property_set(property_name))
     {
         for optional_binding in super::border_radius::BORDER_RADIUS_PROPERTIES.iter() {
             copy_optional_binding(parent_elem, optional_binding, &clip);
         }
-    } else if parent_elem.borrow().binding("border-radius").is_some() {
+    } else if parent_elem.borrow().is_property_set("border-radius") {
         for prop in super::border_radius::BORDER_RADIUS_PROPERTIES.iter() {
             clip.borrow_mut().set_binding(
                 SmolStr::new(prop),
@@ -111,7 +111,7 @@ fn copy_optional_binding(
     optional_binding: &'static str,
     clip: &ElementRc,
 ) {
-    if parent_elem.borrow().binding(optional_binding).is_some() {
+    if parent_elem.borrow().is_property_set(optional_binding) {
         clip.borrow_mut().set_binding(
             optional_binding.into(),
             Expression::PropertyReference(NamedReference::new(

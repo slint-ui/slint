@@ -154,7 +154,7 @@ pub fn transform_property_default_value(
             .collect(),
         }),
         "transform-scale-x" | "transform-scale-y" => {
-            if element.borrow().is_binding_set("transform-scale", true) {
+            if element.borrow().is_property_set("transform-scale") {
                 Some(Expression::PropertyReference(NamedReference::new(
                     element,
                     SmolStr::new_static("transform-scale"),

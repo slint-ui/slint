@@ -209,6 +209,10 @@ export component Test {
         background: transparent;
         drop-shadow-blur: 4px;
     }
+    assigned-shadow := Rectangle {
+        background: transparent;
+    }
+    public function show-shadow() { assigned-shadow.drop-shadow-blur = 4px; }
     // The widgets of some styles set these, but not of all
     Switch {
         horizontal-stretch: 0;
