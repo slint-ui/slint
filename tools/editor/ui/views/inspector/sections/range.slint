@@ -9,7 +9,7 @@ import { InspectorContext } from "../context.slint";
 export component InspectorRangeSection inherits InspectorSection {
     title: @tr("Range");
 
-    private property <string> step-property: InspectorContext.is-spinbox-selection() ? "step-size" : "step";
+    private property <string> step-property: InspectorContext.has-number-property("step-size") ? "step-size" : "step";
 
     InspectorNumericPropertyRow {
         label: @tr("Value");
@@ -31,7 +31,7 @@ export component InspectorRangeSection inherits InspectorSection {
         fallback: "100";
     }
 
-    InspectorNumericPropertyRow {
+    if InspectorContext.has-number-property(root.step-property): InspectorNumericPropertyRow {
         label: @tr("Step");
         accessible-name: @tr("Range step");
         property-name: root.step-property;

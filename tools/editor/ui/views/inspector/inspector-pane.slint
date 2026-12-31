@@ -123,7 +123,7 @@ export component InspectorPane inherits Rectangle {
                     }
                 }
 
-                if InspectorContext.is-checked-selection(): InspectorSection {
+                if InspectorContext.has-checked-selection(): InspectorSection {
                     title: @tr("InspectorCheckedSection" => "State");
 
                     InspectorBooleanPropertyRow {
@@ -150,7 +150,7 @@ export component InspectorPane inherits Rectangle {
                     options: InspectorEnumOptions.mouse-cursor-options;
                 }
 
-                if InspectorContext.is-primary-selection(): InspectorSection {
+                if InspectorContext.has-primary-selection(): InspectorSection {
                     title: @tr("InspectorPrimarySection" => "Emphasis");
 
                     InspectorBooleanPropertyRow {
@@ -159,7 +159,7 @@ export component InspectorPane inherits Rectangle {
                     }
                 }
 
-                if InspectorContext.is-button-selection(): InspectorSection {
+                if InspectorContext.has-colorize-icon-selection(): InspectorSection {
                     title: @tr("InspectorColorizeIconSection" => "Icon");
 
                     InspectorBooleanPropertyRow {
@@ -168,14 +168,14 @@ export component InspectorPane inherits Rectangle {
                     }
                 }
 
-                if InspectorContext.is-lineedit-selection(): InspectorEnumSection {
+                if InspectorContext.has-input-type-selection(): InspectorEnumSection {
                     title: @tr("InspectorInputTypeSection" => "Input Type");
                     property-name: "input-type";
                     fallback: "text";
                     options: InspectorEnumOptions.input-type-options;
                 }
 
-                if InspectorContext.is-standard-button-selection(): InspectorEnumSection {
+                if InspectorContext.has-standard-button-kind-selection(): InspectorEnumSection {
                     title: @tr("InspectorStandardButtonKindSection" => "Kind");
                     accessible-name: @tr("InspectorStandardButtonKindSection" => "Button Kind");
                     property-name: "kind";
@@ -187,9 +187,9 @@ export component InspectorPane inherits Rectangle {
 
                 if InspectorContext.has-layout-alignment-selection(): InspectorLayoutAlignmentSection { }
 
-                if InspectorContext.is-slider-selection() || InspectorContext.is-spinbox-selection(): InspectorRangeSection { }
+                if InspectorContext.has-range-selection(): InspectorRangeSection { }
 
-                if InspectorContext.is-progress-selection(): InspectorProgressSection { }
+                if InspectorContext.has-progress-selection(): InspectorProgressSection { }
 
                 if InspectorContext.has-orientation-selection(): InspectorEnumSection {
                     title: @tr("InspectorOrientationSection" => "Orientation");
@@ -228,11 +228,11 @@ export component InspectorPane inherits Rectangle {
                 if InspectorContext.has-typography-selection(): InspectorTypographySection {
                     field-width: root.field-width;
                 }
-                if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection() || InspectorContext.has-only-horizontal-alignment(): InspectorTextAlignmentSection {
-                    show-vertical: !InspectorContext.has-only-horizontal-alignment();
+                if InspectorContext.has-horizontal-text-alignment(): InspectorTextAlignmentSection {
+                    show-vertical: InspectorContext.has-vertical-text-alignment();
                 }
-                if InspectorContext.is-text-selection() || InspectorContext.is-styled-text-selection(): InspectorTextWrapSection { }
-                if InspectorContext.is-text-selection(): InspectorEnumSection {
+                if InspectorContext.has-wrap-selection() || InspectorContext.has-max-lines-selection(): InspectorTextWrapSection { }
+                if InspectorContext.has-text-overflow-selection(): InspectorEnumSection {
                     title: @tr("InspectorTextOverflowSection" => "Text Overflow");
                     property-name: "overflow";
                     fallback: "clip";

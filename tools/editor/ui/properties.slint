@@ -122,6 +122,7 @@ export struct PropertyValue {
     value-int: int, // integer, enum/float (current index into visual_items)
     default-selection: int, // enum/float (default index into visual_items)
     value-string: string, // enum (name), string, brush (palette name or empty)
+    is-builtin-enum: bool, // enum (false if declared in a .slint file)
     visual-items: [string], // enum (enum members), float (units)
     code: string, // ALWAYS, empty if property is not explicitly defined
     accessor-path: string, // set for struct members and such

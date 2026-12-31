@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 import { Api } from "../../../api.slint";
-import { Properties, PropertyEditKind, PropertyValue } from "../../../properties.slint";
+import { Properties, PropertyEditKind, PropertyValue, PropertyValueType } from "../../../properties.slint";
 import { Style, Metrics, Colors, Typography, InspectorStyle } from "../../../style.slint";
 import { InspectorComboBox, InspectorExpressionField, InspectorSection, InspectorSpinField } from "../../../components/inspector/index.slint";
 import { EditorInput } from "../../../components/index.slint";
@@ -24,13 +24,13 @@ export component InspectorTypographySection inherits InspectorSection {
         padding-left: root.style.padding;
         spacing: Metrics.space-compact;
 
-        if Properties.has-property("font-family") && root.font-family-value.is-expression: InspectorExpressionField {
+        if InspectorContext.has-typed-property("font-family", PropertyValueType.string) && root.font-family-value.is-expression: InspectorExpressionField {
             width: root.field-width;
             accessible-name: @tr("Font family");
             property-name: "font-family";
         }
 
-        if Properties.has-property("font-family") && !root.font-family-value.is-expression: EditorInput {
+        if InspectorContext.has-typed-property("font-family", PropertyValueType.string) && !root.font-family-value.is-expression: EditorInput {
             accessible-name: @tr("Font family");
             value: root.font-family-value.code == "" ? @tr("Default font") : root.font-family-value.value-string;
             commit-key: InspectorContext.field-key("font-family");
@@ -49,7 +49,7 @@ export component InspectorTypographySection inherits InspectorSection {
         HorizontalLayout {
             spacing: root.style.column-gap;
 
-            if Properties.has-property("font-weight"): VerticalLayout {
+            if InspectorContext.has-typed-property("font-weight", PropertyValueType.integer): VerticalLayout {
                 spacing: Metrics.space-compact;
                 Text {
                     text: @tr("Weight"); color: Colors.muted;
@@ -72,7 +72,7 @@ export component InspectorTypographySection inherits InspectorSection {
                 }
             }
 
-            if Properties.has-property("font-size"): VerticalLayout {
+            if InspectorContext.has-length-property("font-size"): VerticalLayout {
                 spacing: Metrics.space-compact;
                 Text {
                     text: @tr("Size"); color: Colors.muted;
@@ -101,7 +101,7 @@ export component InspectorTypographySection inherits InspectorSection {
         }
     }
 
-    if Properties.has-property("font-italic"): InspectorBooleanPropertyRow {
+    if InspectorContext.has-typed-property("font-italic", PropertyValueType.boolean): InspectorBooleanPropertyRow {
         label: @tr("Italic");
         property-name: "font-italic";
     }

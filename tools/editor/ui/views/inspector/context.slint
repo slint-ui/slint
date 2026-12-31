@@ -42,13 +42,72 @@ export global InspectorContext {
         return Api.selection.highlight-index >= 0 && InspectorContext.selection-rects.length > Api.selection.highlight-index;
     }
 
+    public pure function has-typed-property(name: string, type: PropertyValueType) -> bool {
+        return Properties.source-property-value-data(name, {}).value-type == type;
+    }
+
+    /// Whether the property `name` is a number without a unit.
+    public pure function has-number-property(name: string) -> bool {
+        let property = Properties.source-property-value-data(name, {});
+        return property.value-type == PropertyValueType.integer
+            || (property.value-type == PropertyValueType.float && property.visual-items.length == 0);
+    }
+
+    public pure function has-length-property(name: string) -> bool {
+        let property = Properties.source-property-value-data(name, {});
+        return property.value-type == PropertyValueType.float && property.visual-items[property.default-selection] == "px";
+    }
+
+    /// Whether the property `name` has the builtin enum type `enum-name`.
+    public pure function has-enum-property(name: string, enum-name: string) -> bool {
+        let property = Properties.source-property-value-data(name, {});
+        return property.value-type == PropertyValueType.enum && property.is-builtin-enum && property.value-string == enum-name;
+    }
+
+    public pure function has-range-selection() -> bool {
+        return InspectorContext.has-number-property("value")
+            && InspectorContext.has-number-property("minimum")
+            && InspectorContext.has-number-property("maximum");
+    }
+
+    public pure function has-colorize-icon-selection() -> bool {
+        return InspectorContext.has-typed-property("colorize-icon", PropertyValueType.boolean);
+    }
+
+    public pure function has-input-type-selection() -> bool {
+        return InspectorContext.has-enum-property("input-type", "InputType");
+    }
+
+    public pure function has-standard-button-kind-selection() -> bool {
+        return InspectorContext.has-enum-property("kind", "StandardButtonKind");
+    }
+
+    public pure function has-wrap-selection() -> bool {
+        return InspectorContext.has-enum-property("wrap", "TextWrap");
+    }
+
+    public pure function has-text-overflow-selection() -> bool {
+        return InspectorContext.has-enum-property("overflow", "TextOverflow");
+    }
+
+    public pure function has-max-lines-selection() -> bool {
+        return InspectorContext.has-typed-property("max-lines", PropertyValueType.integer);
+    }
+
+    public pure function has-horizontal-text-alignment() -> bool {
+        return InspectorContext.has-enum-property("horizontal-alignment", "TextHorizontalAlignment");
+    }
+
+    public pure function has-vertical-text-alignment() -> bool {
+        return InspectorContext.has-enum-property("vertical-alignment", "TextVerticalAlignment");
+    }
+
     public pure function has-orientation-selection() -> bool {
-        return InspectorContext.element-information.builtin-type-name == "RadioGroup" || InspectorContext.element-information.type-name == "Slider" || InspectorContext.element-information.builtin-type-name == "TabWidget";
+        return InspectorContext.has-enum-property("orientation", "Orientation");
     }
 
     public pure function has-current-index-selection() -> bool {
-        return InspectorContext.element-information.type-name == "ComboBox"
-            || InspectorContext.element-information.builtin-type-name == "TabWidget";
+        return InspectorContext.has-typed-property("current-index", PropertyValueType.integer);
     }
 
     public pure function is-rectangle-selection() -> bool {
@@ -65,10 +124,6 @@ export global InspectorContext {
 
     public pure function is-text-selection() -> bool {
         return InspectorContext.element-information.builtin-type-name == "Text";
-    }
-
-    public pure function is-styled-text-selection() -> bool {
-        return InspectorContext.element-information.builtin-type-name == "StyledText";
     }
 
     public pure function has-styled-text-property() -> bool {
@@ -90,45 +145,18 @@ export global InspectorContext {
             && Properties.has-property("background");
     }
 
-    public pure function is-menu-item-selection() -> bool {
-        return Api.selection.highlight-index >= 0
-            && (InspectorContext.element-information.builtin-type-name == "MenuItem"
-                || InspectorContext.element-information.type-name == "MenuItem");
+    public pure function has-checkable-selection() -> bool {
+        return InspectorContext.has-typed-property("checkable", PropertyValueType.boolean);
     }
 
-    public pure function is-button-selection() -> bool {
-        return InspectorContext.element-information.type-name == "Button";
+    public pure function has-checked-selection() -> bool {
+        return InspectorContext.has-typed-property("checked", PropertyValueType.boolean)
+            && (!InspectorContext.has-checkable-selection() || Properties.editor-property-value-data("checkable").value-bool);
     }
 
-    public pure function is-checkable() -> bool {
-        return Properties.editor-property-value-data("checkable").value-bool;
-    }
-
-    public pure function is-checkbox-selection() -> bool {
-        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.type-name == "CheckBox";
-    }
-
-    public pure function is-radio-button-selection() -> bool {
-        return Api.selection.highlight-index >= 0 && InspectorContext.element-information.builtin-type-name == "RadioButton";
-    }
-
-    public pure function is-checked-selection() -> bool {
-        return InspectorContext.is-checkbox-selection()
-            || ((InspectorContext.is-button-selection() || InspectorContext.is-menu-item-selection()) && InspectorContext.is-checkable())
-            || InspectorContext.is-radio-button-selection();
-    }
-
-    public pure function is-slider-selection() -> bool {
-        return InspectorContext.element-information.type-name == "Slider";
-    }
-
-    public pure function is-spinbox-selection() -> bool {
-        return InspectorContext.element-information.type-name == "SpinBox";
-    }
-
-    public pure function is-progress-selection() -> bool {
-        return InspectorContext.element-information.type-name == "ProgressIndicator"
-            || InspectorContext.element-information.type-name == "Spinner";
+    public pure function has-progress-selection() -> bool {
+        return InspectorContext.has-number-property("progress")
+            && InspectorContext.has-typed-property("indeterminate", PropertyValueType.boolean);
     }
 
     public pure function has-scrollbar-policy-selection() -> bool {
@@ -144,9 +172,10 @@ export global InspectorContext {
     }
 
     public pure function has-typography-selection() -> bool {
-        return InspectorContext.element-information.builtin-type-name == "Text"
-            || InspectorContext.element-information.type-name == "LineEdit"
-            || InspectorContext.element-information.type-name == "TextEdit";
+        return InspectorContext.has-length-property("font-size")
+            || InspectorContext.has-typed-property("font-family", PropertyValueType.string)
+            || InspectorContext.has-typed-property("font-weight", PropertyValueType.integer)
+            || InspectorContext.has-typed-property("font-italic", PropertyValueType.boolean);
     }
 
     public pure function is-menubar-selection() -> bool {
@@ -166,14 +195,8 @@ export global InspectorContext {
     }
 
     public pure function is-multiline-text-selection() -> bool {
-        return InspectorContext.element-information.builtin-type-name == "Text"
-            || InspectorContext.element-information.type-name == "TextEdit"
-            || (InspectorContext.element-information.builtin-type-name == "TextInput"
-                && !Properties.editor-property-value-data("single-line").value-bool);
-    }
-
-    public pure function is-lineedit-selection() -> bool {
-        return InspectorContext.element-information.type-name == "LineEdit";
+        return InspectorContext.has-wrap-selection()
+            && !Properties.editor-property-value-data("single-line").value-bool;
     }
 
     public pure function has-placeholder-selection() -> bool {
@@ -181,23 +204,14 @@ export global InspectorContext {
             && Properties.has-property("placeholder-text");
     }
 
-    public pure function has-only-horizontal-alignment() -> bool {
-        return InspectorContext.element-information.type-name == "LineEdit"
-            || InspectorContext.element-information.type-name == "SpinBox"
-            || InspectorContext.element-information.type-name == "TextEdit";
-    }
-
-    public pure function is-standard-button-selection() -> bool {
-        return InspectorContext.element-information.type-name == "StandardButton";
-    }
-
-    public pure function is-primary-selection() -> bool {
-        return InspectorContext.is-button-selection() || InspectorContext.is-standard-button-selection();
+    public pure function has-primary-selection() -> bool {
+        return InspectorContext.has-typed-property("primary", PropertyValueType.boolean);
     }
 
     public pure function is-interaction-selection() -> bool {
         return Api.selection.highlight-index >= 0
-            && (Properties.has-property("enabled") || Properties.has-property("mouse-drag-pan-enabled"));
+            && (Properties.has-property("enabled") || Properties.has-property("mouse-drag-pan-enabled")
+                || InspectorContext.has-checkable-selection());
     }
 
     public pure function has-enabled-selection() -> bool {
