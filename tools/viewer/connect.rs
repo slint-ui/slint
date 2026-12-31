@@ -132,7 +132,7 @@ async fn run_async(options: Options) -> Result<()> {
                     .map_err(|_| "A frame from the viewer failed to open; closing the session")?;
                 match postcard::from_bytes::<PreviewToLspMessage>(&plain) {
                     Ok(PreviewToLspMessage::Pong) => last_pong = Instant::now(),
-                    Ok(message) if remote_client::is_allowed_message(&message) => {
+                    Ok(message) if message.is_allowed_from_remote_viewer() => {
                         client.handle(message).await?
                     }
                     Ok(message) => tracing::debug!("Ignoring {message:?} from the viewer"),
