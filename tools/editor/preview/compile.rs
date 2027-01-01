@@ -24,6 +24,12 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+#[derive(Clone)]
+pub(super) struct Catalog {
+    pub components: Arc<[super::ComponentInformation]>,
+    pub reads: HashSet<Url>,
+}
+
 pub(super) struct Compiled {
     pub definition: ComponentDefinition,
     pub model: Model,
@@ -141,17 +147,33 @@ impl Build {
         std::thread::Builder::new().name("slint-editor-compiler".into()).spawn(move || {
             let reads = Rc::new(RefCell::new(HashSet::new()));
             let loader = snapshot_loader(sources.clone(), reads.clone());
-            let (result, mut cache, info) = i_slint_compiler::poll_ready(self.compile(loader));
-            let snapshot = cache.as_mut().map(|cache| {
-                super::load_project_sources(cache, &sources);
-                model::Snapshot::new(cache, info.versions.clone())
-            });
+            let (result, cache, info) = i_slint_compiler::poll_ready(self.compile(loader));
+            let snapshot =
+                cache.as_ref().map(|cache| model::Snapshot::new(cache, info.versions.clone()));
             if send.send((result.into_send(), snapshot, info, reads.take())).is_err() {
                 return;
             }
-            if let Some(cache) = cache {
-                for job in requests {
-                    job(&cache);
+            let Some(mut cache) = cache else { return };
+            for job in &requests {
+                match job {
+                    model::Job::Query(query) => query(&cache),
+                    model::Job::Catalog(send) => {
+                        let mut replies = vec![send];
+                        // Selection and the inspector can query compiled documents between files.
+                        super::load_project_sources(&mut cache, &sources, |cache| {
+                            for job in requests.try_iter() {
+                                match job {
+                                    model::Job::Query(query) => query(cache),
+                                    model::Job::Catalog(send) => replies.push(send),
+                                }
+                            }
+                        });
+                        let components = super::collect_components(&cache).into();
+                        let catalog = Catalog { components, reads: reads.take() };
+                        for reply in replies {
+                            let _ = reply.send(catalog.clone());
+                        }
+                    }
                 }
             }
         })?;
@@ -276,10 +298,14 @@ async fn worker_keeps_the_compiled_source_model() {
     let dep = path.parent().join("dep.slint").unwrap();
     let url = dep.to_url().unwrap();
     let code = "export component Dependency inherits Rectangle {}";
-    let sources = SourceCodeCache::from([(
-        url.clone(),
-        SourceCodeCacheEntry { version: Some(5), code: code.into() },
-    )]);
+    let extra = path.parent().join("extra.slint").unwrap();
+    let sources = SourceCodeCache::from([
+        (url.clone(), SourceCodeCacheEntry { version: Some(5), code: code.into() }),
+        (
+            extra.to_url().unwrap(),
+            SourceCodeCacheEntry { version: Some(7), code: "export component Extra {}".into() },
+        ),
+    ]);
     let build = Build::new(
         PreviewConfig::default(),
         path.clone(),
@@ -302,4 +328,10 @@ async fn worker_keeps_the_compiled_source_model() {
     });
     assert_ne!(thread, std::thread::current().id());
     assert_eq!(model.element_syntax(&location).unwrap().source_file.source(), Some(code));
+    assert!(model.document_syntax(&extra).is_none());
+    let catalog = model.request_catalog().unwrap().await.unwrap();
+    assert!(catalog.components.iter().any(|component| component.name == "Extra"));
+    assert!(!compilation.versions.contains_key(&extra));
+    assert!(model.document_syntax(&extra).is_some());
+    assert_eq!(model.document_version(&extra.to_url().unwrap()), Some(7));
 }

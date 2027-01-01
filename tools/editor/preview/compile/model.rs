@@ -9,8 +9,12 @@ use i_slint_compiler::{
     parser::{SendableDocument, syntax_nodes},
 };
 use std::{collections::HashMap, rc::Rc, sync::mpsc};
+use tokio::sync::oneshot;
 
-pub(super) type Job = Box<dyn FnOnce(&DocumentCache) + Send>;
+pub(super) enum Job {
+    Query(Box<dyn FnOnce(&DocumentCache) + Send>),
+    Catalog(oneshot::Sender<super::Catalog>),
+}
 
 pub(super) struct Snapshot {
     documents: Vec<SendableDocument>,
@@ -84,6 +88,13 @@ impl Model {
         })
     }
 
+    pub fn request_catalog(&self) -> Option<oneshot::Receiver<super::Catalog>> {
+        let Storage::Worker { jobs, .. } = &*self.storage else { return None };
+        let (send, receive) = oneshot::channel();
+        let _ = jobs.send(Job::Catalog(send));
+        Some(receive)
+    }
+
     pub fn local_cache(&self) -> Option<Rc<DocumentCache>> {
         match &*self.storage {
             Storage::Local(cache) => Some(cache.clone()),
@@ -103,9 +114,9 @@ impl Model {
             Storage::Local(cache) => query(cache),
             Storage::Worker { jobs, .. } => {
                 let (send, receive) = mpsc::channel();
-                jobs.send(Box::new(move |cache| {
+                jobs.send(Job::Query(Box::new(move |cache| {
                     let _ = send.send(query(cache));
-                }))
+                })))
                 .expect("preview worker stopped");
                 receive.recv().expect("preview worker stopped")
             }
@@ -115,7 +126,14 @@ impl Model {
     pub fn document_syntax(&self, path: &SourcePath) -> Option<syntax_nodes::Document> {
         match &*self.storage {
             Storage::Local(cache) => cache.get_document_by_path(path)?.node.clone(),
-            Storage::Worker { documents, .. } => documents.get(path).cloned(),
+            Storage::Worker { documents, .. } => documents.get(path).cloned().or_else(|| {
+                // Files outside the import graph arrive with the project catalog.
+                let path = path.clone();
+                self.query(move |cache| {
+                    cache.get_document_by_path(&path)?.node.as_ref().map(SendableDocument::from)
+                })
+                .map(Into::into)
+            }),
         }
     }
 
@@ -136,7 +154,10 @@ impl Model {
         match &*self.storage {
             Storage::Local(cache) => cache.document_version(url),
             Storage::Worker { versions, .. } => {
-                versions.get(&SourcePath::from_url(url)).copied().flatten()
+                versions.get(&SourcePath::from_url(url)).copied().unwrap_or_else(|| {
+                    let url = url.clone();
+                    self.query(move |cache| cache.document_version(&url))
+                })
             }
         }
     }
