@@ -77,27 +77,19 @@ impl Snapshot {
             files.insert(url.clone(), Contents::Source(sources.get(&url)?.code.clone()));
         }
         assets.retain(|_, bytes| bytes.strong_count() > 0);
-        for document in compiled.model.cache.all_documents() {
-            for path in document
-                .referenced_file_resources
-                .borrow()
-                .iter()
-                .chain(document.custom_fonts.iter().map(|(path, _)| path))
-                .filter(|path| !path.is_builtin())
-            {
-                let url = path.to_url()?;
-                if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(url) {
-                    // TODO: Only the editor host should read project assets from disk.
-                    // Use host-provided bytes for both canvas rendering and Restore snapshots.
-                    let bytes = path.read().ok()?;
-                    let shared = assets
-                        .get(slot.key())
-                        .and_then(Weak::upgrade)
-                        .filter(|previous| **previous == *bytes)
-                        .unwrap_or_else(|| Rc::from(bytes.as_ref()));
-                    assets.insert(slot.key().clone(), Rc::downgrade(&shared));
-                    slot.insert(Contents::Asset(shared));
-                }
+        for path in &compiled.assets {
+            let url = path.to_url()?;
+            if let std::collections::btree_map::Entry::Vacant(slot) = files.entry(url) {
+                // TODO: Only the editor host should read project assets from disk.
+                // Use host-provided bytes for both canvas rendering and Restore snapshots.
+                let bytes = path.read().ok()?;
+                let shared = assets
+                    .get(slot.key())
+                    .and_then(Weak::upgrade)
+                    .filter(|previous| **previous == *bytes)
+                    .unwrap_or_else(|| Rc::from(bytes.as_ref()));
+                assets.insert(slot.key().clone(), Rc::downgrade(&shared));
+                slot.insert(Contents::Asset(shared));
             }
         }
         Some(Self { files, compiled_at: SystemTime::now() })

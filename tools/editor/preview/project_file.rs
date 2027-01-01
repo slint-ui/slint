@@ -539,8 +539,7 @@ pub(super) fn update(displays: &[Display]) -> Result<(), String> {
         i_slint_compiler::source_path::SourcePath::from_url(&url),
         source,
     ));
-    let format = super::document_cache()
-        .map_or(i_slint_editor_preview::ByteFormat::Utf8, |cache| cache.format);
+    let format = super::PREVIEW_STATE.with_borrow(super::PreviewState::format);
     let edit = update_displays_edit(&source_file, version, displays, format)?;
     let edited = i_slint_editor_preview::editing::text_edit::apply_workspace_edit_with_source(
         &edit,

@@ -9,16 +9,16 @@ use std::rc::Rc;
 pub fn fill_from_expression(
     expression: &i_slint_compiler::expression_tree::Expression,
     mut fill: ui::FillData,
-    window: Option<&Rc<dyn slint::platform::WindowAdapter>>,
+    settings: Option<crate::preview::eval::EvalSettings>,
 ) -> Option<ui::FillData> {
     use crate::preview::eval::fully_eval_expression_tree_expression as eval;
     use i_slint_compiler::expression_tree::Expression;
     use i_slint_compiler::expression_types::RadialGradientShape;
     if let Expression::Cast { from, .. } = expression {
-        return fill_from_expression(from, fill, window);
+        return fill_from_expression(from, fill, settings);
     }
     let number = |e: &Expression| -> Option<f32> {
-        let value: f32 = eval(e, window)?.try_into().ok()?;
+        let value: f32 = eval(e, settings)?.try_into().ok()?;
         value.is_finite().then_some(value)
     };
     let (stops, angle, center, radii) = match expression {
@@ -60,7 +60,7 @@ pub fn fill_from_expression(
         .iter()
         .map(|(color, position)| {
             Some(ui::GradientStop {
-                color: eval(color, window)?.try_into().ok()?,
+                color: eval(color, settings)?.try_into().ok()?,
                 position: number(position)?,
             })
         })

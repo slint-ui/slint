@@ -4,7 +4,7 @@
 use std::{cell::RefCell, pin::Pin, rc::Rc};
 
 use i_slint_compiler::{
-    object_tree::{ElementLocation, ElementRc},
+    object_tree::ElementLocation,
     parser::{SyntaxKind, SyntaxNode, TextSize, syntax_nodes},
     source_path::SourcePath,
 };
@@ -38,6 +38,21 @@ impl ElementSelection {
         instance.component_positions(&self.location).get(self.instance_index).copied()
     }
 
+    /// Resolve the selected element on the thread that owns the document.
+    pub fn query<T: Send + 'static>(
+        &self,
+        query: impl FnOnce(
+            &i_slint_editor_preview::DocumentCache,
+            &i_slint_editor_preview::ElementRcNode,
+        ) -> Option<T>
+        + Send
+        + 'static,
+    ) -> Option<T> {
+        let location = self.location.clone();
+        super::model()?.query(move |cache| query(cache, &cache.element_node_at(&location)?))
+    }
+
+    #[cfg(test)]
     pub fn as_element_node(&self) -> Option<i_slint_editor_preview::ElementRcNode> {
         super::document_cache()?.element_node_at(&self.location)
     }
@@ -268,21 +283,9 @@ fn select_element_node(
     }
 }
 
-/// Returns the root element of the previewed component,
-/// or `None` if the document cache doesn't have it, such as during a reload.
-pub fn root_element(component_instance: &ComponentInstance) -> Option<ElementRc> {
-    super::PREVIEW_STATE.with_borrow(|preview_state| {
-        let url = preview_state.current_component()?.url;
-        let component = super::document_cache_from(preview_state)?
-            .component(&url, Some(component_instance.definition().name()))?;
-        Some(component.root_element.clone())
-    })
-}
-
 fn element_syntax(path: &SourcePath, offset: TextSize) -> Option<syntax_nodes::Element> {
-    let cache = super::document_cache()?;
-    let document = cache.get_document_by_path(path)?.node.as_ref()?;
-    canvas_element_at(document, offset)
+    let document = super::model()?.document_syntax(path)?;
+    canvas_element_at(&document, offset)
 }
 
 fn canvas_element_at(document: &SyntaxNode, offset: TextSize) -> Option<syntax_nodes::Element> {

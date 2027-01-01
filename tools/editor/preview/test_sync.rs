@@ -23,17 +23,27 @@ fn response(request: &Request) -> serde_json::Value {
     super::PREVIEW_STATE.with_borrow(|state| {
         let busy = super::workspace_edit::edit_pending(state)
             || !matches!(state.loading_state, super::PreviewFutureState::Pending);
-        let cache = super::document_cache_from(state);
+        let model = state.model();
         let mismatches: Vec<_> = request
             .sources
             .iter()
             .filter_map(|(url, expected)| {
-                let matches = cache
-                    .as_ref()
-                    .and_then(|cache| {
-                        super::workspace_edit::source_file(cache, &state.source_code, url)
-                    })
-                    .is_some_and(|source| source.source() == Some(expected.as_str()));
+                let path = i_slint_compiler::source_path::SourcePath::from_url(url);
+                let matches = model.as_ref().is_some_and(|model| {
+                    if path
+                        .as_native_path()
+                        .is_some_and(i_slint_compiler::project_file::is_project_file)
+                    {
+                        state
+                            .source_code
+                            .get(url)
+                            .is_some_and(|entry| entry.code.as_ref() == expected)
+                    } else {
+                        model.document_syntax(&path).is_some_and(|node| {
+                            node.source_file.source() == Some(expected.as_str())
+                        })
+                    }
+                });
                 (!matches).then_some(url)
             })
             .collect();

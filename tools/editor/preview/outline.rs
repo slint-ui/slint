@@ -138,14 +138,15 @@ struct OutlineModel {
     definitions: HashMap<SmolStr, (SharedString, SharedString)>,
 }
 
-fn project_definitions(
-    root: &syntax_nodes::Component,
+pub(super) fn project_definitions(
+    source: Option<&i_slint_compiler::diagnostics::SourceFile>,
     document_cache: &DocumentCache,
     project_directory: Option<&Path>,
 ) -> HashMap<SmolStr, (SharedString, SharedString)> {
-    let (Some(directory), Some(document)) =
-        (project_directory, document_cache.get_document_for_source_file(&root.source_file))
-    else {
+    let (Some(directory), Some(document)) = (
+        project_directory,
+        source.and_then(|source| document_cache.get_document_for_source_file(source)),
+    ) else {
         return HashMap::new();
     };
     document
@@ -275,11 +276,9 @@ fn create_node(
 
 pub fn model(
     root: Option<syntax_nodes::Component>,
-    document_cache: &DocumentCache,
-    project_directory: Option<&Path>,
+    definitions: HashMap<SmolStr, (SharedString, SharedString)>,
 ) -> ModelRc<ui::OutlineTreeNode> {
     let Some(root) = root else { return ModelRc::default() };
-    let definitions = project_definitions(&root, document_cache, project_directory);
     ModelRc::new(TreeAdapterModel::new(OutlineModel { root, definitions }))
 }
 
@@ -358,7 +357,7 @@ fn drop_edit(
     target_offset: i32,
     location: ui::DropLocation,
 ) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)> {
-    let document_cache = super::document_cache()?;
+    let model = super::model()?;
     let url = Url::parse(target_uri.as_str()).ok()?;
     preview::get_url_from_cache(&url).ok()?;
     let source = match drag_item {
@@ -386,14 +385,9 @@ fn drop_edit(
             OutlineDrop::Insert { component: Box::new(component), size }
         }
     };
-    super::PREVIEW_STATE.with_borrow(|state| {
-        source.edit(
-            &document_cache,
-            &url,
-            TextSize::new(target_offset as u32),
-            location,
-            &state.known_components,
-        )
+    let components = super::PREVIEW_STATE.with_borrow(|state| state.known_components.clone());
+    model.query(move |cache| {
+        source.edit(cache, &url, TextSize::new(target_offset as u32), location, &components)
     })
 }
 
@@ -505,13 +499,13 @@ fn can_drop(
         revision: u64,
     }
     thread_local!(static CACHE: RefCell<clru::CLruCache<CacheEntry, bool>> = RefCell::new(clru::CLruCache::new(NonZeroUsize::new(10).unwrap())));
-    let Some(document_cache) = super::document_cache() else { return false };
+    let Some(model) = super::model() else { return false };
     let cache_entry = CacheEntry {
         data,
         target_uri,
         target_offset,
         location: core::mem::discriminant(&location),
-        revision: document_cache.revision(),
+        revision: model.revision(),
     };
     CACHE.with_borrow_mut(|cache| {
         if let Some(does_compile) = cache.get(&cache_entry) {
@@ -523,13 +517,10 @@ fn can_drop(
                 target_offset,
                 location,
             ) {
-                workspace_edit::compiles(
-                    &document_cache,
-                    &edit,
-                    super::PREVIEW_STATE
-                        .with_borrow(super::PreviewState::previewed_document)
-                        .as_ref(),
-                ) == workspace_edit::CompilationResult::ChangeCompiles
+                let previewed =
+                    super::PREVIEW_STATE.with_borrow(super::PreviewState::previewed_document);
+                model.query(move |cache| workspace_edit::compiles(cache, &edit, previewed.as_ref()))
+                    == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
             };
@@ -552,7 +543,12 @@ mod tests {
     ) -> Vec<(String, String, String)> {
         let main_url = main_test_file_name().to_url().unwrap();
         let root = document_cache.component(&main_url, None).unwrap();
-        model(root.node.clone(), document_cache, Some(project_directory))
+        let defs = project_definitions(
+            root.node.as_ref().map(|node| &node.source_file),
+            document_cache,
+            Some(project_directory),
+        );
+        model(root.node.clone(), defs)
             .iter()
             .map(|node| {
                 (

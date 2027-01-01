@@ -803,7 +803,7 @@ fn replace_binding(
     Some(lsp_types::TextEdit { range, new_text })
 }
 
-fn set_bindings(
+pub(super) fn set_bindings(
     uri: Url,
     version: SourceFileVersion,
     element: &i_slint_editor_preview::ElementRcNode,

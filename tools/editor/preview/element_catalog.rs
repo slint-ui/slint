@@ -180,7 +180,7 @@ mod tests {
         second.defined_at =
             Some(Position::new(lsp_types::Url::parse("file:///two/Card.slint").unwrap(), 0.into()));
         let saved = crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
-            std::mem::replace(&mut state.known_components, vec![first, second])
+            std::mem::replace(&mut state.known_components, [first, second].into())
         });
         for uri in ["file:///one/Card.slint", "file:///two/Card.slint"] {
             assert_eq!(
@@ -304,7 +304,7 @@ mod tests {
         let mut components = Vec::new();
         builtin_components(&document_cache, &mut components);
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
-            state.known_components = components;
+            state.known_components = components.into();
         });
         let target = document_cache
             .element_at_offset(&url, (source.find("Rectangle").unwrap() as u32).into())
@@ -346,7 +346,7 @@ mod tests {
             );
         }
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
-            state.known_components.clear();
+            state.known_components = Default::default();
         });
     }
 }

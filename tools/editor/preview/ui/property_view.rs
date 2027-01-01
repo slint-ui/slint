@@ -1,9 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-use std::{collections::HashMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
-use itertools::Itertools;
 use lsp_types::Url;
 use smol_str::SmolStr;
 
@@ -216,9 +218,9 @@ fn map_property_to_ui(
     document_cache: &i_slint_editor_preview::DocumentCache,
     element: &object_tree::ElementRc,
     property_info: &properties::PropertyInformation,
-    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
+    settings: Option<crate::preview::eval::EvalSettings>,
 ) -> (ui::PropertyValue, ui::PropertyDeclaration) {
-    let mut value = evaluate_property(element, property_info, window_adapter);
+    let mut value = evaluate_property(element, property_info, settings);
     if let Some(definition) = &property_info.defined_at {
         let source = &definition.code_block_or_expression;
         value.code = source.text().to_string().into();
@@ -257,7 +259,7 @@ fn map_property_to_ui(
 fn evaluate_property(
     element: &object_tree::ElementRc,
     property: &properties::PropertyInformation,
-    window_adapter: Option<&Rc<dyn slint::platform::WindowAdapter>>,
+    settings: Option<crate::preview::eval::EvalSettings>,
 ) -> ui::PropertyValue {
     let expression = property.default_value.as_ref();
     // Built-in mouse cursors wrap the enum that the inspector edits.
@@ -268,7 +270,7 @@ fn evaluate_property(
         _ => (&property.ty, expression),
     };
     let evaluated = expression.and_then(|expression| {
-        crate::preview::eval::fully_eval_expression_tree_expression(expression, window_adapter)
+        crate::preview::eval::fully_eval_expression_tree_expression(expression, settings)
     });
     let mut value = ui::map_value_and_type_to_property_value(value_type, &evaluated, "");
     value.value_resolved = evaluated.is_some();
@@ -285,7 +287,7 @@ fn evaluate_property(
             let fill = ui::brushes::fill_from_brush(value.value_brush.clone()).and_then(|fill| {
                 match expression {
                     Some(expression) => {
-                        ui::brushes::fill_from_expression(expression, fill, window_adapter)
+                        ui::brushes::fill_from_expression(expression, fill, settings)
                     }
                     None => Some(fill),
                 }
@@ -388,17 +390,17 @@ fn is_editable_gradient(source: &syntax_nodes::AtGradient, expression: &Expressi
         })
 }
 
-pub fn map_properties_to_ui(
-    document_cache: &i_slint_editor_preview::DocumentCache,
-    properties: Option<properties::QueryPropertyResponse>,
-    window_adapter: &Rc<dyn slint::platform::WindowAdapter>,
-) -> Option<(
+pub type PropertyModels = (
     ui::ElementInformation,
     ui::InspectorProperties,
     Rc<ui::search_model::SearchModel<ui::PropertyGroup>>,
-)> {
-    use std::cmp::Ordering;
+);
 
+pub fn map_properties_to_ui(
+    document_cache: &i_slint_editor_preview::DocumentCache,
+    properties: Option<properties::QueryPropertyResponse>,
+    settings: Option<crate::preview::eval::EvalSettings>,
+) -> Option<impl FnOnce() -> PropertyModels + Send + use<>> {
     let properties = &properties?;
     let element = properties.element.as_ref()?;
 
@@ -406,27 +408,12 @@ pub fn map_properties_to_ui(
     let source_uri: SharedString = raw_source_uri.to_string().into();
     let source_version = properties.source_version;
 
-    let mut property_groups: HashMap<(SmolStr, u32), Vec<ui::PropertyInformation>> = HashMap::new();
-
+    let mut property_groups = BTreeMap::<_, Vec<_>>::new();
     let mut inspector_properties = HashMap::new();
 
-    fn property_group_from(
-        groups: &mut HashMap<(SmolStr, u32), Vec<ui::PropertyInformation>>,
-        name: SmolStr,
-        group_priority: u32,
-        property: ui::PropertyInformation,
-    ) {
-        let entry = groups.entry((name.clone(), group_priority));
-        entry.and_modify(|e| e.push(property.clone())).or_insert(vec![property]);
-    }
-
     for pi in &properties.properties {
-        let (value, declared_at) = map_property_to_ui(
-            document_cache,
-            &properties.element_rc_node.element,
-            pi,
-            Some(window_adapter),
-        );
+        let (value, declared_at) =
+            map_property_to_ui(document_cache, &properties.element_rc_node.element, pi, settings);
 
         // A local declaration can shadow a property listed in an inherited group.
         let ty = properties
@@ -438,82 +425,60 @@ pub fn map_properties_to_ui(
         inspector_properties
             .insert(pi.name.clone(), ui::InspectorProperty { ty, declaration: declared_at });
 
-        property_group_from(
-            &mut property_groups,
-            pi.group.clone(),
-            pi.group_priority,
-            ui::PropertyInformation {
-                name: pi.name.as_str().into(),
-                type_name: pi.ty.to_string().into(),
-                value,
-                display_priority: i32::try_from(pi.priority).unwrap(),
-            },
-        );
+        let name = pi.name.as_str().into();
+        let type_name = pi.ty.to_string().into();
+        let display_priority = i32::try_from(pi.priority).unwrap();
+        let value = ui::property_value_builder(value);
+        property_groups.entry((pi.group_priority, pi.group.clone())).or_default().push(move || {
+            ui::PropertyInformation { name, type_name, display_priority, value: value() }
+        });
     }
 
-    let keys = property_groups
-        .keys()
-        .sorted_by(|a, b| match a.1.cmp(&b.1) {
-            Ordering::Less => Ordering::Less,
-            Ordering::Equal => a.0.cmp(&b.0),
-            Ordering::Greater => Ordering::Greater,
-        })
-        .cloned()
-        .collect::<Vec<_>>();
+    let element = ui::ElementInformation {
+        id: element.id.as_str().into(),
+        component_name: element.component_name.as_str().into(),
+        type_name: element.type_name.as_str().into(),
+        builtin_type_name: element.builtin_type_name.as_str().into(),
+        source_uri,
+        source_version,
+        offset: u32::from(element.offset) as i32,
+    };
+    Some(move || (element, inspector_properties, property_model(property_groups)))
+}
 
+fn property_model(
+    property_groups: BTreeMap<(u32, SmolStr), Vec<impl FnOnce() -> ui::PropertyInformation>>,
+) -> Rc<ui::search_model::SearchModel<ui::PropertyGroup>> {
     type InnerGroupModel = ui::search_model::SearchModel<ui::PropertyInformation>;
-
-    Some((
-        ui::ElementInformation {
-            id: element.id.as_str().into(),
-            component_name: element.component_name.as_str().into(),
-            type_name: element.type_name.as_str().into(),
-            builtin_type_name: element.builtin_type_name.as_str().into(),
-            source_uri,
-            source_version,
-            offset: u32::from(element.offset) as i32,
-        },
-        inspector_properties,
-        Rc::new(ui::search_model::SearchModel::new(
-            VecModel::from(
-                keys.iter()
-                    .map(|k| ui::PropertyGroup {
-                        group_name: k.0.as_str().into(),
-                        properties: Rc::new(InnerGroupModel::new(
-                            VecModel::from({
-                                let mut v = property_groups.remove(k).unwrap();
-                                v.sort_by(|a, b| {
-                                    match a.display_priority.cmp(&b.display_priority) {
-                                        Ordering::Less => Ordering::Less,
-                                        Ordering::Equal => a.name.cmp(&b.name),
-                                        Ordering::Greater => Ordering::Greater,
-                                    }
-                                });
-                                v
-                            }),
-                            |i, search_str| ui::search_model::contains(&i.name, search_str),
-                        ))
-                        .into(),
-                    })
-                    .collect::<Vec<_>>(),
-            ),
-            |group, search_str| {
-                let yes = search_str.is_empty()
-                    || ui::search_model::contains(&group.group_name, search_str);
-                if let Some(sub_filter) =
-                    group.properties.as_any().downcast_ref::<InnerGroupModel>()
-                {
-                    if yes {
-                        sub_filter.set_search_text(Default::default());
-                    } else {
-                        sub_filter.set_search_text(search_str.clone());
-                        return sub_filter.row_count() > 0;
-                    }
-                }
-                yes
-            },
-        )),
-    ))
+    let groups = property_groups
+        .into_iter()
+        .map(|((_, name), properties)| {
+            let mut rows = properties.into_iter().map(|build| build()).collect::<Vec<_>>();
+            rows.sort_by(|a, b| {
+                a.display_priority.cmp(&b.display_priority).then_with(|| a.name.cmp(&b.name))
+            });
+            ui::PropertyGroup {
+                group_name: name.as_str().into(),
+                properties: Rc::new(InnerGroupModel::new(VecModel::from(rows), |i, search_str| {
+                    ui::search_model::contains(&i.name, search_str)
+                }))
+                .into(),
+            }
+        })
+        .collect::<Vec<_>>();
+    Rc::new(ui::search_model::SearchModel::new(VecModel::from(groups), |group, search_str| {
+        let yes =
+            search_str.is_empty() || ui::search_model::contains(&group.group_name, search_str);
+        if let Some(sub_filter) = group.properties.as_any().downcast_ref::<InnerGroupModel>() {
+            if yes {
+                sub_filter.set_search_text(Default::default());
+            } else {
+                sub_filter.set_search_text(search_str.clone());
+                return sub_filter.row_count() > 0;
+            }
+        }
+        yes
+    }))
 }
 
 fn map_property_declaration(
