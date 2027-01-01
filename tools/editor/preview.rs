@@ -292,6 +292,7 @@ pub struct PreviewState {
     preview_factory_generation: Rc<()>,
     document_cache: Rc<RefCell<Option<Rc<i_slint_editor_preview::DocumentCache>>>>,
     debug_hook_overrides: Rc<DebugHookOverrides>,
+    preview_root: Option<syntax_nodes::Element>,
     selected: Option<element_selection::ElementSelection>,
     select_root_element: bool,
     history: undo_redo::History,
@@ -399,10 +400,20 @@ impl PreviewState {
         self.set_preview_availability(ui::PreviewAvailability::Stale);
     }
 
+    fn install_preview_documents(&mut self, cache: Rc<i_slint_editor_preview::DocumentCache>) {
+        self.preview_root = self
+            .current_previewed_component
+            .as_ref()
+            .and_then(|preview| cache.component(&preview.url, preview.component.as_deref()))
+            .and_then(|component| component.node.as_ref().map(|node| node.Element()));
+        self.document_cache.replace(Some(cache));
+    }
+
     fn reset_previewed_component(&mut self) {
         self.inspector_selection = None;
         self.handle.replace(None);
         self.document_cache.replace(None);
+        self.preview_root = None;
         self.selected = None;
         self.select_root_element = true;
         self.known_components.clear();
@@ -3096,7 +3107,6 @@ fn update_preview_area(
         let editor_ui = preview_state.editor_ui.as_ref().unwrap();
         let api = preview_state.api.upgrade().unwrap();
         let shared_handle = preview_state.handle.clone();
-        let shared_document_cache = preview_state.document_cache.clone();
         let shared_overrides = preview_state.debug_hook_overrides.clone();
         let weak_api = preview_state.api.clone();
         let generation = Rc::downgrade(&preview_state.preview_factory_generation);
@@ -3119,7 +3129,9 @@ fn update_preview_area(
                 &api,
                 definition,
                 Box::new(move |instance| {
-                    shared_document_cache.replace(Some(document_cache.clone()));
+                    PREVIEW_STATE.with_borrow_mut(|state| {
+                        state.install_preview_documents(document_cache.clone());
+                    });
                     shared_overrides.install_for_instance(
                         &instance,
                         scheme_hook.as_ref(),
@@ -3238,7 +3250,7 @@ pub mod test {
                 url: path.to_url().unwrap(),
                 component: None,
             });
-            state.document_cache.replace(Some(Rc::new(document_cache)));
+            state.install_preview_documents(Rc::new(document_cache));
         });
         compiled.definition.create().unwrap()
     }
