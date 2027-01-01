@@ -13,7 +13,7 @@ namespace slint {
 namespace private_api {
 
 template<typename T>
-inline cbindgen_private::Slice<T> make_slice(const T *ptr, size_t len)
+constexpr cbindgen_private::Slice<T> make_slice(const T *ptr, size_t len)
 {
     return cbindgen_private::Slice<T> {
         // Rust uses a NonNull, so even empty slices shouldn't use nullptr
@@ -23,7 +23,7 @@ inline cbindgen_private::Slice<T> make_slice(const T *ptr, size_t len)
 }
 
 template<typename T, size_t Extent>
-inline cbindgen_private::Slice<std::remove_const_t<T>> make_slice(std::span<T, Extent> span)
+constexpr cbindgen_private::Slice<std::remove_const_t<T>> make_slice(std::span<T, Extent> span)
 {
     return make_slice(span.data(), span.size());
 }
