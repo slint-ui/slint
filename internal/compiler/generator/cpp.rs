@@ -1158,10 +1158,10 @@ fn expand_data_to_cpp_u8_array(data: &[u8]) -> String {
 }
 
 /// Declares `data` as a static array, and returns a `Slice` of it that is valid in a constant initializer
-#[cfg(feature = "renderer-software")]
+#[cfg(any(feature = "renderer-software", feature = "bundle-translations"))]
 fn static_byte_slice(declarations: &mut Vec<Declaration>, name: SmolStr, data: &[u8]) -> String {
     declarations.push(Declaration::Var(Var {
-        ty: "const uint8_t".into(),
+        ty: "constinit const uint8_t".into(),
         name: name.clone(),
         array_size: Some(data.len().max(1)),
         init: Some(expand_data_to_cpp_u8_array(data)),
@@ -1186,7 +1186,7 @@ fn embed_resource(
             let data = resource.path.as_ref().unwrap().read().unwrap(); // embedding pass ensured that the file exists
 
             declarations.push(Declaration::Var(Var {
-                ty: "const uint8_t".into(),
+                ty: "constinit const uint8_t".into(),
                 name: format_smolstr!("slint_embedded_resource_{}", resource_id),
                 array_size: Some(data.len()),
                 init: Some(expand_data_to_cpp_u8_array(data.as_ref())),
@@ -1195,7 +1195,7 @@ fn embed_resource(
         }
         crate::embedded_resources::EmbeddedResourcesKind::DataUriPayload(data, _) => {
             declarations.push(Declaration::Var(Var {
-                ty: "const uint8_t".into(),
+                ty: "constinit const uint8_t".into(),
                 name: format_smolstr!("slint_embedded_resource_{}", resource_id),
                 array_size: Some(data.len()),
                 init: Some(expand_data_to_cpp_u8_array(data)),
@@ -1212,7 +1212,7 @@ fn embed_resource(
             let data = data.iter().map(ToString::to_string).join(", ");
             let data_name = format_smolstr!("slint_embedded_resource_{}_data", resource_id);
             declarations.push(Declaration::Var(Var {
-                ty: "const uint8_t".into(),
+                ty: "constinit const uint8_t".into(),
                 name: data_name.clone(),
                 array_size: Some(count),
                 init: Some(format!("{{ {data} }}")),
@@ -1236,7 +1236,7 @@ fn embed_resource(
                 .join(", ");
             let texture_name = format_smolstr!("slint_embedded_resource_{}_texture", resource_id);
             declarations.push(Declaration::Var(Var {
-                ty: "const ::slint::cbindgen_private::types::StaticTexture".into(),
+                ty: "constinit const ::slint::cbindgen_private::types::StaticTexture".into(),
                 name: texture_name.clone(),
                 array_size: Some(texture_count),
                 init: Some(format!("{{ {textures} }}")),
@@ -1251,7 +1251,7 @@ fn embed_resource(
                     }}"
             );
             declarations.push(Declaration::Var(Var {
-                ty: "const ::slint::cbindgen_private::types::StaticTextures<::slint::cbindgen_private::StaticStorage>".into(),
+                ty: "constinit const ::slint::cbindgen_private::types::StaticTextures<::slint::cbindgen_private::StaticStorage>".into(),
                 name: format_smolstr!("slint_embedded_resource_{}", resource_id),
                 array_size: None,
                 init: Some(init),
@@ -1278,7 +1278,7 @@ fn embed_resource(
                 format_smolstr!("slint_embedded_resource_{}_family_name", resource_id);
             let family_name_size = family_name.len();
             declarations.push(Declaration::Var(Var {
-                ty: "const uint8_t".into(),
+                ty: "constinit const uint8_t".into(),
                 name: family_name_var.clone(),
                 array_size: Some(family_name_size),
                 init: Some(format!(
@@ -1291,7 +1291,7 @@ fn embed_resource(
             let charmap_var = format_smolstr!("slint_embedded_resource_{}_charmap", resource_id);
             let charmap_size = character_map.len();
             declarations.push(Declaration::Var(Var {
-                ty: "const uint32_t".into(),
+                ty: "constinit const uint32_t".into(),
                 name: charmap_var.clone(),
                 array_size: Some(charmap_size),
                 init: Some(format!(
@@ -1318,7 +1318,7 @@ fn embed_resource(
                 }
 
                 declarations.push(Declaration::Var(Var{
-                    ty: "const ::slint::cbindgen_private::BitmapGlyph<::slint::cbindgen_private::StaticStorage>".into(),
+                    ty: "constinit const ::slint::cbindgen_private::BitmapGlyph<::slint::cbindgen_private::StaticStorage>".into(),
                     name: format_smolstr!("slint_embedded_resource_{}_glyphset_{}", resource_id, glyphset_index),
                     array_size: Some(glyphset.glyph_data.len()),
                     init: Some(format!("{{ {} }}", glyph_inits.join(", \n"))),
@@ -1330,7 +1330,7 @@ fn embed_resource(
                 format_smolstr!("slint_embedded_resource_{}_glyphsets", resource_id);
             let glyphsets_size = glyphs.len();
             declarations.push(Declaration::Var(Var {
-                ty: "const ::slint::cbindgen_private::BitmapGlyphs<::slint::cbindgen_private::StaticStorage>".into(),
+                ty: "constinit const ::slint::cbindgen_private::BitmapGlyphs<::slint::cbindgen_private::StaticStorage>".into(),
                 name: glyphsets_var.clone(),
                 array_size: Some(glyphsets_size),
                 init: Some(format!(
@@ -1364,7 +1364,7 @@ fn embed_resource(
             );
 
             declarations.push(Declaration::Var(Var {
-                ty: "const ::slint::cbindgen_private::BitmapFont<::slint::cbindgen_private::StaticStorage>"
+                ty: "constinit const ::slint::cbindgen_private::BitmapFont<::slint::cbindgen_private::StaticStorage>"
                     .into(),
                 name: format_smolstr!("slint_embedded_resource_{}", resource_id),
                 array_size: None,
@@ -6407,7 +6407,7 @@ fn generate_translation(
     let languages = 0..translations.languages.len();
     for idx in 0..translations.string_count() {
         declarations.push(Declaration::Var(Var {
-            ty: "const char8_t* const".into(),
+            ty: "constinit const char8_t* const".into(),
             name: format_smolstr!("slint_translation_bundle_{idx}"),
             array_size: Some(languages.len()),
             init: Some(format!(
@@ -6423,23 +6423,21 @@ fn generate_translation(
             ..Default::default()
         }));
     }
+    let mut language_inits = Vec::with_capacity(translations.languages.len());
+    for (idx, (language, decimal_separator)) in translations.languages.iter().enumerate() {
+        let slice = static_byte_slice(
+            declarations,
+            format_smolstr!("slint_translation_bundle_language_{idx}"),
+            language.as_bytes(),
+        );
+        language_inits.push(format!("{{ {slice}, {} }}", *decimal_separator as u32));
+    }
     // The runtime keeps this array by reference, so it must have static storage duration.
     declarations.push(Declaration::Var(Var {
-        ty: "const ::slint::cbindgen_private::TranslationsBundled".into(),
+        ty: "constinit const ::slint::cbindgen_private::TranslationsBundled".into(),
         name: "slint_translation_bundle_languages".into(),
         array_size: Some(translations.languages.len()),
-        init: Some(format!(
-            "{{ {} }}",
-            translations
-                .languages
-                .iter()
-                .map(|(l, s)| format_smolstr!(
-                    "{{ ::slint::private_api::string_to_slice({:?}), {} }}",
-                    l.as_str(),
-                    *s as u32
-                ))
-                .join(", ")
-        )),
+        init: Some(format!("{{ {} }}", language_inits.join(", "))),
         ..Default::default()
     }));
     for idx in 0..translations.plural_count() {
@@ -6449,7 +6447,7 @@ fn generate_translation(
             .flatten();
         let all_strs_len = all_strs.clone().count();
         declarations.push(Declaration::Var(Var {
-            ty: "const char8_t* const".into(),
+            ty: "constinit const char8_t* const".into(),
             name: format_smolstr!("slint_translation_bundle_plural_{}_str", idx),
             array_size: Some(all_strs_len),
             init: Some(format!(
@@ -6461,7 +6459,7 @@ fn generate_translation(
 
         let mut count = 0;
         declarations.push(Declaration::Var(Var {
-            ty: "const uint32_t".into(),
+            ty: "constinit const uint32_t".into(),
             name: format_smolstr!("slint_translation_bundle_plural_{}_idx", idx),
             array_size: Some(languages.len()),
             init: Some(format!(
@@ -6492,7 +6490,7 @@ fn generate_translation(
 
         declarations.push(Declaration::Var(Var {
             ty: format_smolstr!(
-                "const std::array<uintptr_t (*const)(int32_t), {}>",
+                "constinit const std::array<uintptr_t (*const)(int32_t), {}>",
                 translations.plural_rules.len()
             ),
             name: "slint_translated_plural_rules".into(),
