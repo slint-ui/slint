@@ -97,7 +97,7 @@ pub(super) fn send_with_post_edit(
     let proposed = edited_text
         .iter()
         .find(|edited| Some(&edited.url) == previewed.as_ref())
-        .map(|edited| (edited.url.clone(), Rc::<str>::from(edited.contents.as_str())));
+        .map(|edited| (edited.url.clone(), std::sync::Arc::<str>::from(edited.contents.as_str())));
     if test_edit {
         match edited_text_compiles(&document_cache, edited_text, previewed.as_ref()) {
             CompilationResult::ChangeCompiles => {}

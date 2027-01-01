@@ -38,6 +38,7 @@ use lsp_types::Url;
 use slint::ComponentHandle;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 type RestoreFiles = BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>;
@@ -45,7 +46,7 @@ type RestoreFiles = BTreeMap<Url, i_slint_live_preview::protocol::RestoreFile>;
 const MAX_UNDO_ENTRIES: usize = 64;
 
 pub(super) enum Contents {
-    Source(Rc<str>),
+    Source(Arc<str>),
     Asset(Rc<[u8]>),
 }
 
@@ -76,7 +77,7 @@ impl Snapshot {
             files.insert(url.clone(), Contents::Source(sources.get(&url)?.code.clone()));
         }
         assets.retain(|_, bytes| bytes.strong_count() > 0);
-        for document in compiled.raw_type_loader.all_documents() {
+        for document in compiled.model.cache.all_documents() {
             for path in document
                 .referenced_file_resources
                 .borrow()
@@ -143,7 +144,7 @@ impl Snapshot {
 }
 
 struct Entry {
-    contents: Rc<str>,
+    contents: Arc<str>,
     compilation: u64,
 }
 
@@ -169,7 +170,7 @@ impl Timeline {
         self.expected = self.current;
     }
 
-    fn record(&mut self, contents: Rc<str>, compilation: u64) {
+    fn record(&mut self, contents: Arc<str>, compilation: u64) {
         if self.entries.get(self.current).is_some_and(|entry| entry.contents == contents) {
             self.cancel();
             return;
@@ -214,7 +215,7 @@ impl History {
         }
     }
 
-    pub(super) fn record(&mut self, url: &Url, contents: Rc<str>, compiled: bool) {
+    pub(super) fn record(&mut self, url: &Url, contents: Arc<str>, compiled: bool) {
         self.compilation = self.compilation.wrapping_add(1);
         let timeline = self.timelines.entry(url.clone()).or_default();
         // After a match, expected points to the confirmed entry. A later compile
@@ -266,7 +267,7 @@ impl History {
         }
     }
 
-    pub(super) fn stage(&mut self, url: &Url, contents: Rc<str>, post_edit: PostEdit) {
+    pub(super) fn stage(&mut self, url: &Url, contents: Arc<str>, post_edit: PostEdit) {
         if let Some(timeline) = self.timelines.get_mut(url)
             && timeline.entries[timeline.current].contents != contents
         {
