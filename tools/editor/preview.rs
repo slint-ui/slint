@@ -281,6 +281,9 @@ struct SourceCodeCacheEntry {
 }
 type SourceCodeCache = HashMap<Url, SourceCodeCacheEntry>;
 
+// The host can still be sending imports when the last edited file arrives.
+const WORKSPACE_EDIT_RELOAD_DELAY: std::time::Duration = std::time::Duration::from_millis(10);
+
 #[derive(Default)]
 pub struct PreviewState {
     pub editor_ui: Option<ui::EditorUi>,
@@ -446,6 +449,15 @@ impl PreviewState {
         if let Some(editor_ui) = &self.editor_ui {
             let hover = editor_ui.global::<ui::Hover>();
             hover.set_preview_generation(hover.get_preview_generation().wrapping_add(1));
+        }
+    }
+
+    fn shorten_preview_load_delay(&self, delay: std::time::Duration) {
+        if let Some(timer) = &self.preview_loading_delay_timer
+            && timer.running()
+            && delay < timer.interval()
+        {
+            timer.set_interval(delay);
         }
     }
 
@@ -757,7 +769,7 @@ fn apply_live_preview_data() {
 }
 
 fn set_contents(url: &VersionedUrl, content: String) {
-    let (reload, invalidate, received_pending) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
+    let (reload, invalidate, received_pending, edit_complete) = PREVIEW_STATE.with_borrow_mut(|preview_state| {
         let changed = preview_state.source_code.get(url.url()).is_none_or(|old| old.code.as_ref() != content);
         tracing::debug!(url = %url.url(), changed, edit_pending = !preview_state.pending_documents.is_empty(), "Preview: source notification");
         let old = preview_state.source_code.insert(
@@ -776,14 +788,23 @@ fn set_contents(url: &VersionedUrl, content: String) {
             (selected_document && (changed || version_changed)) || (dependency && changed);
         let reload = (dependency && changed).then(|| preview_state.current_component()).flatten();
         let received_pending = changed && preview_state.received_document(url.url());
-        (reload, invalidate, received_pending)
+        let edit_complete = received_pending && preview_state.pending_documents.is_empty();
+        if edit_complete && reload.is_none() && preview_state.loading_state == PreviewFutureState::PreLoading {
+            preview_state.shorten_preview_load_delay(WORKSPACE_EDIT_RELOAD_DELAY);
+        }
+        (reload, invalidate, received_pending, edit_complete)
     });
     project_file::refresh(url.url(), received_pending);
     if invalidate {
         inspector::invalidate();
     }
     if let Some(current) = reload {
-        load_preview(current, LoadBehavior::Reload);
+        let delay = if edit_complete {
+            WORKSPACE_EDIT_RELOAD_DELAY
+        } else {
+            i_slint_live_preview::REBUILD_DEBOUNCE
+        };
+        schedule_preview_load(current, LoadBehavior::Reload, delay);
     } else if received_pending
         && PREVIEW_STATE.with_borrow(|state| state.loading_state == PreviewFutureState::Pending)
     {
@@ -2373,6 +2394,14 @@ fn hovered_element_changed(source_uri: SharedString, offset: i32) {
 }
 
 pub fn load_preview(preview_component: PreviewComponent, behavior: LoadBehavior) {
+    schedule_preview_load(preview_component, behavior, i_slint_live_preview::REBUILD_DEBOUNCE);
+}
+
+fn schedule_preview_load(
+    preview_component: PreviewComponent,
+    behavior: LoadBehavior,
+    delay: std::time::Duration,
+) {
     inspector::invalidate_fill();
     tracing::debug!(
         "Preview: load url={}, component={:?}, behavior={:?}",
@@ -2402,32 +2431,25 @@ pub fn load_preview(preview_component: PreviewComponent, behavior: LoadBehavior)
                 preview_state.loading_state = PreviewFutureState::NeedsReload;
                 return;
             }
-            PreviewFutureState::NeedsReload | PreviewFutureState::PreLoading => {
+            PreviewFutureState::NeedsReload => return,
+            PreviewFutureState::PreLoading => {
+                preview_state.shorten_preview_load_delay(delay);
                 return;
             }
         }
         preview_state.loading_state = PreviewFutureState::PreLoading;
         let project_generation = preview_state.project_generation;
 
-        preview_state
-            .preview_loading_delay_timer
-            .get_or_insert_with(|| {
-                let timer = slint::Timer::default();
-                timer.start(
-                    slint::TimerMode::SingleShot,
-                    i_slint_live_preview::REBUILD_DEBOUNCE,
-                    move || {
-                        tracing::debug!("Preview: reload timer fired");
-                        if let Err(error) =
-                            slint::spawn_local(reload_timer_function(project_generation))
-                        {
-                            tracing::error!(%error, "Preview: failed to spawn reload");
-                        }
-                    },
-                );
-                timer
-            })
-            .restart();
+        preview_state.preview_loading_delay_timer.get_or_insert_with(slint::Timer::default).start(
+            slint::TimerMode::SingleShot,
+            delay,
+            move || {
+                tracing::debug!("Preview: reload timer fired");
+                if let Err(error) = slint::spawn_local(reload_timer_function(project_generation)) {
+                    tracing::error!(%error, "Preview: failed to spawn reload");
+                }
+            },
+        );
     });
 }
 
