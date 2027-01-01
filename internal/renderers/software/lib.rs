@@ -2591,9 +2591,13 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
             #[cfg(feature = "std")]
             item_image_cache,
             #[cfg(feature = "std")]
-            image_cache: ImageCache::new(i_slint_core::graphics::cache::ImageCaches::of_window(
-                window,
-            )),
+            image_cache: ImageCache::for_drawing(
+                i_slint_core::graphics::cache::ImageCaches::of_window(window),
+                i_slint_core::api::PhysicalSize::new(
+                    screen_size.width as _,
+                    screen_size.height as _,
+                ),
+            ),
         }
     }
 
@@ -2605,7 +2609,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
     ) -> Option<SharedImageBuffer> {
         cfg_select! {
             feature = "std" => {
-                self.image_cache.svg_cache().render_to_buffer(image, Some(target_size))
+                self.image_cache.render_to_buffer(image, target_size)
             }
             _ => image.render_to_buffer(Some(target_size)),
         }

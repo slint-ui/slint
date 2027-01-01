@@ -63,10 +63,17 @@ The environment variable must be set before running the program. If the applicat
 ## Image Cache Size
 
 Slint decodes images when it draws them.
-It keeps the decoded images and parsed SVG documents that nothing shows in a cache, so that showing them again is fast.
-By default, the cache keeps up to twice the pixel size of the largest window.
-To use a fixed size instead, set the `SLINT_IMAGE_CACHE_SIZE` environment variable to a size in MB before running the program.
-For example, `SLINT_IMAGE_CACHE_SIZE=64` keeps up to 64 MB.
+It caches decoded images and parsed SVG documents in memory so it can quickly show them again.
+With the standard library, the software renderer can keep an SVG's pixels after two draws at the same size.
+It keeps at most one rasterized size per SVG and shares the image cache budget.
+Each retained raster takes four bytes per rendered pixel, plus metadata.
+
+By default, Slint budgets enough memory for two copies of the largest window it has drawn, at four bytes per physical pixel.
+To set a fixed budget in MiB, set `SLINT_IMAGE_CACHE_SIZE` to a whole number before running the program.
+For example, `SLINT_IMAGE_CACHE_SIZE=64` sets a budget of 64 MiB.
+Setting it to `0` disables reuse of rasterized SVGs and tells Slint to discard unused images.
+The budget limits unused images.
+Images in use, recently drawn images and temporary drawing buffers can take additional memory.
 
 ## Tuning Rendering Performance
 
