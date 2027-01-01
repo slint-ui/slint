@@ -262,6 +262,7 @@ def test_invalid_project_input_reports_startup_error(
     else:
         manifest.write_text(manifest_contents)
     target = manifest if project_input == "manifest" else fixture_project
+    editor_environment.pop("SLINT_TEST_FRAME_TIMINGS", None)  # No window opens.
     result = subprocess.run(
         [str(editor_binary), str(target)],
         env=editor_environment,

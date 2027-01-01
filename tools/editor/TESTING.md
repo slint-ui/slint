@@ -44,6 +44,31 @@ Set `SLINT_EDITOR_BINARY` when using a different build profile or output directo
 Use the Visual Editor CI job for current Rust test and lint commands.
 Pass a test name filter to `cargo test` for a focused run.
 
+## Benchmark frame times locally
+
+Build the release editor as shown above and use the same machine and renderer for each comparison.
+From `tools/editor/ui-tests`, run the suite or select specific tests:
+
+```sh
+./run-tests.sh --frame-times
+./run-tests.sh --frame-times -k 'hover or reload'
+```
+
+The benchmark runs serially and opens windows with Winit and Skia.
+The headless test backend only renders on snapshot requests.
+On Linux without a display, use `SLINT_EDITOR_UI_TEST_BACKEND=winit-skia-software xvfb-run -a ./run-tests.sh --frame-times`.
+
+Each sample measures active time from the start of the event-loop turn that requested a redraw until rendering finishes.
+The clock excludes system-test screenshot work and waits for events, even when Winit delivers the redraw in a later turn.
+Each attempt saves raw nanoseconds in `frame-times.ns` in its pytest temporary directory.
+The summary excludes the first rendered frame of each attempt.
+
+The summary reports the percentage of frames over 1/30 s across the initial run.
+Each affected test runs once more with fresh fixtures.
+Compare the slow frame counts and maximum durations for both attempts to spot repeatable delays.
+Slow frames leave the exit status unchanged.
+Functional failures in either attempt still fail the run.
+
 ## Retrying Assertions
 
 Use element assertions for asynchronous element state:
