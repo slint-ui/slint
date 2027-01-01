@@ -344,13 +344,7 @@ pub fn collect_all_element_nodes_covering(
                 instance_index: candidate.instance_index,
                 editing_text: false,
             };
-            let element = selection.as_element_node()?;
-            // TODO: This should use the LLR - remove the use of ElementRc
-            if i_slint_editor_preview::is_element_node_ignored(
-                &element.with_element_debug(|debug_info| debug_info.node.clone()),
-            ) {
-                return None;
-            }
+            selection.as_element_node()?;
             Some(SelectionCandidate {
                 selection,
                 is_in_root_component: false,
@@ -771,11 +765,12 @@ component Main { // 109
                     text: "Press me";
                 }
             }
+            /* @lsp:ignore-node */
         }
     }
 }
 
-export component Entry inherits Main { /* @lsp:ignore-node */ } // 401
+export { Main }
 "#,
         )
     }

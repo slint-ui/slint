@@ -332,7 +332,7 @@ component Main { // 109
     }
 }
 
-export component Entry inherits Main { /* @lsp:ignore-node */ } // 582
+export component Entry inherits Main { } // 582
 "#;
 
     fn workspace_edit_setup(

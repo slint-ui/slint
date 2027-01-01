@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
 
-use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
+use i_slint_compiler::diagnostics::BuildDiagnostics;
 use i_slint_compiler::object_tree::{self, ElementLocation};
 use i_slint_compiler::parser::{
     SyntaxKind, SyntaxNode, SyntaxToken, TextRange, TextSize, syntax_nodes,
@@ -19,13 +19,6 @@ use i_slint_editor_preview::util;
 use i_slint_live_preview::protocol::VersionedUrl;
 
 use crate::preview::ext::ElementRcNodeExt;
-
-pub fn placeholder() -> String {
-    format!(
-        " Rectangle {{ min-width: 16px; min-height: 16px; /* {} */ }}",
-        i_slint_editor_preview::NODE_IGNORE_COMMENT
-    )
-}
 
 #[derive(Clone, Debug)]
 pub struct DropInformation {
@@ -463,27 +456,6 @@ fn pretty_node_removal_range(node: &SyntaxNode) -> Option<TextRange> {
     Some(TextRange::new(start_pos, end_pos))
 }
 
-fn drop_ignored_elements_from_node(
-    node: &i_slint_editor_preview::ElementRcNode,
-    source_file: &SourceFile,
-    format: i_slint_editor_preview::ByteFormat,
-) -> Vec<lsp_types::TextEdit> {
-    node.with_element_node(|node| {
-        node.children()
-            .filter_map(|c| {
-                let e = i_slint_editor_preview::extract_element(c.clone())?;
-                if i_slint_editor_preview::is_element_node_ignored(&e) {
-                    pretty_node_removal_range(&e)
-                        .map(|range| util::text_range_to_lsp_range(source_file, range, format))
-                        .map(|range| lsp_types::TextEdit::new(range, String::new()))
-                } else {
-                    None
-                }
-            })
-            .collect()
-    })
-}
-
 /// Creates the edit that adds `component` as the last child of the root element,
 /// if `position` is inside the root element.
 ///
@@ -731,7 +703,6 @@ fn extract_text_of_element(
 fn node_removal_text_edit(
     document_cache: &i_slint_editor_preview::DocumentCache,
     node: &SyntaxNode,
-    replace_with: String,
 ) -> Option<i_slint_editor_preview::editing::SingleTextEdit> {
     let range = util::text_range_to_lsp_range(
         &node.source_file.clone(),
@@ -741,7 +712,7 @@ fn node_removal_text_edit(
     i_slint_editor_preview::editing::SingleTextEdit::from_path(
         document_cache,
         node.source_file.path(),
-        lsp_types::TextEdit::new(range, replace_with),
+        lsp_types::TextEdit::new(range, String::new()),
     )
 }
 
@@ -759,8 +730,6 @@ pub fn create_drop_element_workspace_edit_with_properties(
     drop_info: &DropInformation,
     extra_properties: &[i_slint_editor_preview::editing::PropertyChange],
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let placeholder = if component.is_layout { placeholder() } else { String::new() };
-
     let is_list_view = drop_info.target_element_node.with_element_node(|node| {
         node.QualifiedName().is_some_and(|qn| qn.text().to_string().trim() == "ListView")
     });
@@ -788,14 +757,12 @@ pub fn create_drop_element_workspace_edit_with_properties(
         && first_child.is_none()
     {
         format!(
-            "{}{for_loop}{} {{{placeholder} }}\n{}",
+            "{}{for_loop}{} {{ }}\n{}",
             drop_info.insert_info.pre_indent, component.name, drop_info.insert_info.post_indent
         )
     } else {
-        let mut to_insert = format!(
-            "{}{for_loop}{} {{{placeholder}\n",
-            drop_info.insert_info.pre_indent, component.name
-        );
+        let mut to_insert =
+            format!("{}{for_loop}{} {{\n", drop_info.insert_info.pre_indent, component.name);
         for p in &component.default_properties {
             to_insert += &format!("{}    {}: {};\n", drop_info.insert_info.indent, p.name, p.value);
         }
@@ -821,7 +788,7 @@ pub fn create_drop_element_workspace_edit_with_properties(
     let doc = document_cache.get_document_by_path(&path)?;
     let source_file = doc.node.as_ref().unwrap().source_file.clone();
 
-    let mut edits = Vec::with_capacity(3);
+    let mut edits = Vec::with_capacity(2);
     let import_file = component.import_file_name(&path.to_url());
     if let Some(edit) =
         import_edit::create_import_edit(doc, &component.name, &import_file, document_cache.format)
@@ -833,20 +800,6 @@ pub fn create_drop_element_workspace_edit_with_properties(
         }
         edits.push(edit);
     }
-
-    edits.extend(
-        drop_ignored_elements_from_node(
-            &drop_info.target_element_node,
-            &source_file,
-            document_cache.format,
-        )
-        .drain(..)
-        .inspect(|te| {
-            selection_offset =
-                text_edit::TextOffsetAdjustment::new(te, &source_file, document_cache.format)
-                    .adjust(selection_offset);
-        }),
-    );
 
     let start_pos = util::text_size_to_lsp_position(
         &source_file,
@@ -874,7 +827,6 @@ pub fn create_drop_element_workspace_edit_with_properties(
 pub fn create_swap_element_workspace_edit(
     drop_info: &DropInformation,
     element: &i_slint_editor_preview::ElementRcNode,
-    placeholder_text: String,
     format: i_slint_editor_preview::ByteFormat,
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
     let component_type = element.component_type();
@@ -917,9 +869,8 @@ pub fn create_swap_element_workspace_edit(
 
     let mut edits = Vec::with_capacity(3);
 
-    let remove_me = element.with_decorated_node(|node| {
-        node_removal_text_edit(&document_cache, &node, placeholder_text)
-    })?;
+    let remove_me =
+        element.with_decorated_node(|node| node_removal_text_edit(&document_cache, &node))?;
     if source_file.path().to_url().as_ref() == Some(&remove_me.url) {
         selection_offset =
             text_edit::TextOffsetAdjustment::new(&remove_me.edit, &source_file, format)
@@ -943,21 +894,6 @@ pub fn create_swap_element_workspace_edit(
             )?);
         }
     }
-
-    edits.extend(
-        drop_ignored_elements_from_node(&drop_info.target_element_node, &source_file, format)
-            .drain(..)
-            .filter_map(|te| {
-                // Abuse map somewhat...
-                selection_offset = text_edit::TextOffsetAdjustment::new(&te, &source_file, format)
-                    .adjust(selection_offset);
-                i_slint_editor_preview::editing::SingleTextEdit::from_path(
-                    &document_cache,
-                    source_file.path(),
-                    te,
-                )
-            }),
-    );
 
     // The edits above use the original file's offsets. Add the new indentation afterward.
     selection_offset += TextSize::new((new_text.len() - new_text.trim_start().len()) as u32);
@@ -1202,7 +1138,6 @@ pub fn create_paste_element_workspace_edit(
     create_paste_text_workspace_edit(
         document_cache,
         selected,
-        Vec::new(),
         (end, 0, new_text, element_offset),
         &pasted,
         component_info,
@@ -1250,15 +1185,11 @@ fn create_paste_into_workspace_edit(
     pasted: &PastedElement,
     component_info: ComponentInfoLookup,
 ) -> Option<(lsp_types::WorkspaceEdit, ElementLocation)> {
-    let source_file = target.with_element_node(|n| n.source_file.clone());
-    let placeholder_edits =
-        drop_ignored_elements_from_node(target, &source_file, document_cache.format);
     let (new_text, element_offset) =
         pasted.indented(&info.pre_indent, &info.indent, &format!("\n{}", info.post_indent));
     create_paste_text_workspace_edit(
         document_cache,
         target,
-        placeholder_edits,
         (info.insertion_position.offset(), info.replacement_range, new_text, element_offset),
         pasted,
         component_info,
@@ -1269,7 +1200,6 @@ fn create_paste_into_workspace_edit(
 fn create_paste_text_workspace_edit(
     document_cache: &i_slint_editor_preview::DocumentCache,
     target: &i_slint_editor_preview::ElementRcNode,
-    mut edits: Vec<lsp_types::TextEdit>,
     insertion: (TextSize, u32, String, usize),
     pasted: &PastedElement,
     component_info: ComponentInfoLookup,
@@ -1281,11 +1211,7 @@ fn create_paste_text_workspace_edit(
     let format = document_cache.format;
 
     let mut selection_offset = insert_offset + TextSize::new(element_offset as u32);
-    for te in &edits {
-        selection_offset =
-            text_edit::TextOffsetAdjustment::new(te, &source_file, format).adjust(selection_offset);
-    }
-
+    let mut edits = Vec::new();
     let url = path.to_url();
     for type_name in &pasted.type_names {
         let Some(info) = component_info(type_name) else { continue };
