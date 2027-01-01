@@ -142,11 +142,19 @@ fn change(personal: bool, change: Change) -> bool {
         remember(selected, true);
         publish(&display_api, true, displays);
     } else {
-        if let Err(error) = project_file::update(&displays) {
+        let editor = editor.as_weak();
+        if let Err(error) = project_file::update(&displays, move || {
+            remember(selected, false);
+            if let Some(editor) = editor.upgrade() {
+                let displays = editor.global::<Displays>();
+                displays.set_project_edit_generation(
+                    displays.get_project_edit_generation().wrapping_add(1),
+                );
+            }
+        }) {
             tracing::warn!("Cannot update project displays: {error}");
             return false;
         }
-        remember(selected, false);
     }
     true
 }

@@ -3,10 +3,10 @@
 
 //! Validate and send workspace edits and track the documents that the preview expects back.
 
-use super::{PREVIEW_STATE, PreviewState, SourceCodeCache, model, project_file, undo_redo};
+use super::{PREVIEW_STATE, PreviewState, SourceCodeCache, project_file, undo_redo};
 use i_slint_compiler::diagnostics::{BuildDiagnostics, SourceFile};
 use i_slint_compiler::source_path::SourcePath;
-use i_slint_editor_preview::editing::text_edit;
+use i_slint_editor_preview::{DocumentCache, editing::text_edit};
 use i_slint_live_preview::protocol::PreviewToLspMessage;
 use lsp_types::Url;
 use std::collections::{BTreeMap, btree_map::Entry};
@@ -103,32 +103,123 @@ fn prepare(
     })
 }
 
-/// Only edits to the previewed file enter its history and support post-edit actions.
 pub(super) fn send_with_post_edit(
     label: String,
     edit: lsp_types::WorkspaceEdit,
     test_edit: bool,
     post_edit: PostEdit,
 ) -> bool {
-    if !PREVIEW_STATE.with_borrow(text_edit_ready) {
-        tracing::debug!(%label, "Preview: waiting for current source before editing");
-        return false;
-    }
-    let Some(model) = model() else { return false };
-    let (previewed, sources) = PREVIEW_STATE.with_borrow(|state| {
-        let sources = text_edit::EditIterator::new(&edit)
+    send_with_callback(label, edit, test_edit, post_edit, |_| {})
+}
+
+pub(super) fn send_with_callback(
+    label: String,
+    edit: lsp_types::WorkspaceEdit,
+    test_edit: bool,
+    post_edit: PostEdit,
+    submitted: impl FnOnce(bool) + 'static,
+) -> bool {
+    let sources = PREVIEW_STATE.with_borrow(|state| {
+        text_edit::EditIterator::new(&edit)
             .filter_map(|(document, _)| {
                 let source = state.source_code.get(&document.uri)?;
                 Some((document.uri, source.clone()))
             })
-            .collect();
-        (state.previewed_document(), sources)
+            .collect()
     });
-    let Some(submission) = model
-        .query(move |cache| prepare(cache, &sources, previewed.as_ref(), label, edit, test_edit))
-    else {
+    submit(
+        move |cache, previewed| {
+            prepare(cache, &sources, previewed, label, edit, test_edit).ok_or(Rejection::Invalid)
+        },
+        post_edit,
+        submitted,
+    )
+}
+
+pub(super) enum Rejection {
+    Invalid,
+    Unchanged,
+}
+
+pub(super) fn send_properties(
+    label: String,
+    build: impl FnOnce(&DocumentCache) -> Result<lsp_types::WorkspaceEdit, Rejection> + Send + 'static,
+    submitted: impl FnOnce(bool) + 'static,
+) -> bool {
+    submit(
+        move |cache, previewed| {
+            let edit = build(cache)?;
+            prepare(cache, &SourceCodeCache::new(), previewed, label, edit, true)
+                .ok_or(Rejection::Invalid)
+        },
+        PostEdit::default(),
+        submitted,
+    )
+}
+
+/// Returns whether validation started or an immediate result succeeded.
+/// The host checks the source fingerprints again before applying the edit.
+fn submit(
+    prepare: impl FnOnce(&DocumentCache, Option<&Url>) -> Result<Submission, Rejection> + Send + 'static,
+    post_edit: PostEdit,
+    submitted: impl FnOnce(bool) + 'static,
+) -> bool {
+    let request = PREVIEW_STATE.with_borrow_mut(|state| {
+        if !text_edit_ready(state) {
+            return None;
+        }
+        let model = state.model()?;
+        state.validating_edit = true;
+        undo_redo::update_controls(state);
+        Some((model, state.previewed_document(), state.project_generation, state.input_revision))
+    });
+    let Some((model, previewed, project, revision)) = request else {
+        submitted(false);
         return false;
     };
+    let model_revision = model.revision();
+    let mut response = model.request(move |cache| prepare(cache, previewed.as_ref()));
+    let finish = move |result: Result<Submission, Rejection>| {
+        let Some((same_model, current)) = PREVIEW_STATE.with_borrow_mut(|state| {
+            if state.project_generation != project {
+                return None;
+            }
+            state.validating_edit = false;
+            let same_model =
+                state.model().is_some_and(|active| active.revision() == model_revision);
+            Some((
+                same_model,
+                same_model && state.input_revision == revision && text_edit_ready(state),
+            ))
+        }) else {
+            return false;
+        };
+        if current && let Ok(submission) = result {
+            send_to_host(submission, post_edit);
+            submitted(true);
+            return true;
+        }
+        PREVIEW_STATE.with_borrow(undo_redo::update_controls);
+        if let Some(callback) = post_edit.callback {
+            callback(EditOutcome::Failed);
+        }
+        if same_model {
+            submitted(false);
+        }
+        current && matches!(result, Err(Rejection::Unchanged))
+    };
+    if let Ok(result) = response.try_recv() {
+        return finish(result);
+    }
+    slint::spawn_local(async move {
+        finish(response.await.unwrap_or(Err(Rejection::Invalid)));
+    })
+    .unwrap();
+    true
+}
+
+/// Only edits to the previewed file enter its history and support post-edit actions.
+fn send_to_host(submission: Submission, post_edit: PostEdit) {
     let Submission { message, documents, proposed } = submission;
     PREVIEW_STATE.with_borrow_mut(|preview_state| {
         if let Some((url, contents)) = proposed {
@@ -142,8 +233,7 @@ pub(super) fn send_with_post_edit(
         }
         preview_state.wait_for_documents(documents.iter());
         preview_state.to_lsp.borrow().as_ref().unwrap().send(&message).unwrap();
-        true
-    })
+    });
 }
 
 fn edit_sources(
@@ -282,11 +372,11 @@ pub(super) fn send_file_operations(
 }
 
 pub(super) fn edit_pending(state: &PreviewState) -> bool {
-    !state.pending_documents.is_empty()
+    state.validating_edit || !state.pending_documents.is_empty()
 }
 
 pub(super) fn text_edit_ready(state: &PreviewState) -> bool {
-    state.pending_documents.is_empty() && state.loading_state == super::PreviewFutureState::Pending
+    !edit_pending(state) && state.loading_state == super::PreviewFutureState::Pending
 }
 
 impl PreviewState {
@@ -388,6 +478,34 @@ export component Entry inherits Main { } // 582
             i_slint_editor_preview::editing::create_workspace_edit_from_single_text_edits(edits);
 
         (document_cache, workspace_edit)
+    }
+
+    /// Only one edit can validate at a time.
+    /// A source update before submission cancels it and releases the editor for the next edit.
+    #[test]
+    fn source_change_during_validation_rejects_the_edit() {
+        use crate::preview::{Model, PREVIEW_STATE};
+        use std::{cell::Cell, rc::Rc};
+
+        let (cache, edit) = workspace_edit_setup(vec![(194, 194, "foo := ")]);
+        PREVIEW_STATE.with_borrow_mut(|state| state.model = Some(Model::local(Rc::new(cache))));
+        let submitted = Rc::new(Cell::new(None));
+        let result = submitted.clone();
+        let accepted = super::send_properties(
+            "Rename".into(),
+            move |_| {
+                // A local model runs this closure on the test thread.
+                assert!(super::is_pending());
+                assert!(!super::send("Second edit".into(), edit.clone(), true));
+                PREVIEW_STATE.with_borrow_mut(|state| state.input_revision += 1);
+                Ok(edit)
+            },
+            move |sent| result.set(Some(sent)),
+        );
+        assert!(!accepted);
+        assert_eq!(submitted.get(), Some(false));
+        assert!(!super::is_pending());
+        PREVIEW_STATE.with_borrow_mut(|state| *state = Default::default());
     }
 
     #[test]

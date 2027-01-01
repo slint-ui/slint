@@ -66,7 +66,7 @@ pub(super) mod test_sync;
 pub mod ui;
 mod undo_redo;
 mod workspace_edit;
-use workspace_edit::{CompilationResult, EditCallback, EditOutcome, PostEdit};
+use workspace_edit::{EditCallback, EditOutcome, PostEdit};
 
 use settings::{Project, SETTINGS_FILE, VisualEditorSettings};
 
@@ -296,6 +296,7 @@ pub struct PreviewState {
     selected: Option<element_selection::ElementSelection>,
     select_root_element: bool,
     history: undo_redo::History,
+    validating_edit: bool,
     pending_documents: HashSet<Url>,
     workspace_edit_timeout: slint::Timer,
     known_components: std::sync::Arc<[ComponentInformation]>,
@@ -521,6 +522,7 @@ fn reset_project_state(root: Option<Url>) {
         );
         state.clear_preview();
         state.history.reset();
+        state.validating_edit = false;
         state.pending_documents.clear();
         state.workspace_edit_timeout.stop();
         state.text_edit_session = None;
@@ -995,58 +997,6 @@ fn rename_component(
     );
 }
 
-fn evaluate_bindings(
-    element_url: slint::SharedString,
-    element_version: i32,
-    element_offset: i32,
-    bindings: impl IntoIterator<Item = ui::CodeBinding>,
-) -> Option<lsp_types::WorkspaceEdit> {
-    let element_url = Url::parse(element_url.as_ref()).ok()?;
-    let element_version = if element_version < 0 { None } else { Some(element_version) };
-    let element_offset = u32::try_from(element_offset).ok()?.into();
-    let changes = bindings
-        .into_iter()
-        .map(|binding| {
-            i_slint_editor_preview::editing::PropertyChange::new(
-                binding.name.as_str(),
-                binding.value.to_string(),
-            )
-        })
-        .collect();
-    model()?.query(move |cache| {
-        properties::update_element_properties(
-            cache,
-            i_slint_editor_preview::editing::VersionedPosition::new(
-                VersionedUrl::new(element_url, element_version),
-                element_offset,
-            ),
-            changes,
-        )
-    })
-}
-
-fn test_code_binding(
-    element_url: slint::SharedString,
-    element_version: i32,
-    element_offset: i32,
-    property_name: slint::SharedString,
-    property_value: slint::SharedString,
-) -> bool {
-    let Some(edit) = evaluate_bindings(
-        element_url,
-        element_version,
-        element_offset,
-        [ui::CodeBinding { name: property_name, value: property_value }],
-    ) else {
-        return false;
-    };
-
-    let Some(model) = model() else { return false };
-    let previewed = PREVIEW_STATE.with_borrow(PreviewState::previewed_document);
-    model.query(move |cache| workspace_edit::compiles(cache, &edit, previewed.as_ref()))
-        != CompilationResult::ChangeFails
-}
-
 fn set_code_binding(
     element_url: slint::SharedString,
     element_version: i32,
@@ -1079,11 +1029,37 @@ fn set_code_bindings(
 ) -> bool {
     notify_property_changed();
 
-    let Some(edit) = evaluate_bindings(element_url, element_version, element_offset, bindings)
-    else {
-        return false;
-    };
-    workspace_edit::send("Edit properties".to_string(), edit, true)
+    let Ok(element_url) = Url::parse(&element_url) else { return false };
+    let element_version = (element_version >= 0).then_some(element_version);
+    let Ok(element_offset) = u32::try_from(element_offset) else { return false };
+    let changes = bindings
+        .into_iter()
+        .map(|binding| {
+            i_slint_editor_preview::editing::PropertyChange::new(
+                binding.name.as_str(),
+                binding.value.to_string(),
+            )
+        })
+        .collect();
+    workspace_edit::send_properties(
+        "Edit properties".into(),
+        move |cache| {
+            properties::update_element_properties(
+                cache,
+                i_slint_editor_preview::editing::VersionedPosition::new(
+                    VersionedUrl::new(element_url, element_version),
+                    element_offset.into(),
+                ),
+                changes,
+            )
+            .ok_or(workspace_edit::Rejection::Invalid)
+        },
+        |sent| {
+            if !sent {
+                inspector::refresh();
+            }
+        },
+    )
 }
 
 /// Turns whitespace into `-` and drops every character that would make the text an invalid Slint identifier.
@@ -1681,11 +1657,11 @@ fn persist_selected_element_geometry() -> bool {
         return false;
     };
 
-    let sent = workspace_edit::send(label, edit, true);
-    if !sent {
-        PREVIEW_STATE.with_borrow_mut(|state| state.reset_preview_overrides());
-    }
-    sent
+    workspace_edit::send_with_callback(label, edit, true, PostEdit::default(), |sent| {
+        if !sent {
+            PREVIEW_STATE.with_borrow_mut(|state| state.reset_preview_overrides());
+        }
+    })
 }
 
 fn rotate_selected_element(angle: f32) {
@@ -4336,17 +4312,6 @@ export component Main inherits Rectangle {
                 let version = if case == "stale" { 0 } else { 1 };
                 let name: SharedString =
                     if case == "invalid" { "unknown" } else { "background" }.into();
-                assert_eq!(
-                    test_code_binding(
-                        url.as_str().into(),
-                        version,
-                        offset,
-                        name.clone(),
-                        "#12345678".into(),
-                    ),
-                    case == "valid" || case == "pending",
-                );
-                assert!(messages.borrow().is_empty());
                 let accepted = match kind {
                     "single" => set_code_binding(
                         url.as_str().into(),

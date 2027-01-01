@@ -312,9 +312,7 @@ export global FillSession {
         FillSession.open = false;
         FillSession.stop-panel-open = false;
         if FillSession.has-preview {
-            if accept && Properties.inspector-commit() {
-                Properties.add-recent-fill(FillSession.working-fill);
-            } else {
+            if !accept || !Properties.inspector-commit-fill(FillSession.working-fill) {
                 Properties.inspector-cancel();
             }
             FillSession.has-preview = false;

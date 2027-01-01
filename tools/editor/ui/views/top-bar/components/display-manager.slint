@@ -162,6 +162,8 @@ component DisplayForm inherits VerticalLayout {
     in property <DisplayId> display-id;
     private property <bool> personal: root.display-id.personal;
     private property <bool> editing: root.display-id.index >= 0;
+    private property <int> project-edit-generation: Displays.project-edit-generation;
+    changed project-edit-generation => { if !root.personal { root.finished(); } }
     private property <Display> original: Displays.displays(root.personal)[root.display-id.index];
     private property <Display> draft: {
         name: name.value, width: root.dimension(display-width.value),
@@ -225,7 +227,7 @@ component DisplayForm inherits VerticalLayout {
                 text: @tr("Delete");
                 enabled: Displays.can-delete-display(root.display-id);
                 accessible-description: self.enabled ? "" : @tr("Cannot delete the last personal display");
-                clicked => { if Displays.delete-display(root.display-id) { root.finished(); } }
+                clicked => { if Displays.delete-display(root.display-id) && root.personal { root.finished(); } }
             }
             EditorTooltip {
                 hovered: delete-hover.has-hover;
@@ -238,10 +240,9 @@ component DisplayForm inherits VerticalLayout {
             text: root.editing ? @tr("Save") : @tr("Add display");
             enabled: !root.draft.name.replace-all(" ", "").is-empty && root.valid-size;
             clicked => {
-                if root.editing ? Displays.update-display(root.display-id, root.draft)
-                    : root.personal ? Displays.add-personal-display(root.draft) : Displays.add-project-display(root.draft) {
-                    root.finished();
-                }
+                let accepted = root.editing ? Displays.update-display(root.display-id, root.draft)
+                    : root.personal ? Displays.add-personal-display(root.draft) : Displays.add-project-display(root.draft);
+                if accepted && root.personal { root.finished(); }
             }
         }
     }
