@@ -108,6 +108,16 @@ impl<K: CacheKey, V> Entries<K, V> {
             self.total_weight -= old.weight;
         }
     }
+
+    fn remove_if(&mut self, remove: impl Fn(&Entry<V>) -> bool) {
+        self.entries.retain(|_, entry| {
+            let dropped = remove(entry);
+            if dropped {
+                self.total_weight -= entry.weight;
+            }
+            !dropped
+        });
+    }
 }
 
 /// The entries of a cache, whatever their type, for [`drop_unused`] to drop some of them.
@@ -130,19 +140,23 @@ fn drop_unused(counted: &[&dyn Trim], dropped: &[&dyn Trim], budget: usize, kept
     for cache in counted {
         cache.unused(kept_since, &mut unused);
     }
-    let mut remaining: usize = unused.iter().map(|(_, weight)| weight).sum();
+    let remaining: usize = unused.iter().map(|(_, weight)| weight).sum();
     if remaining <= budget {
         return;
     }
-    unused.sort_unstable_by_key(|(last_use, _)| *last_use);
-    let cutoff = unused.into_iter().find_map(|(last_use, weight)| {
-        remaining -= weight;
-        (remaining <= budget).then_some(last_use)
-    });
-    let Some(cutoff) = cutoff else { return };
+    let Some(cutoff) = eviction_cutoff(unused, remaining - budget) else { return };
     for cache in dropped {
         cache.drop_unused(kept_since, cutoff);
     }
+}
+
+/// Returns the cutoff for evicting at least `needed` bytes, or `None` if the candidates don't suffice.
+fn eviction_cutoff(mut unused: Vec<(u64, usize)>, mut needed: usize) -> Option<u64> {
+    unused.sort_unstable_by_key(|(last_use, _)| *last_use);
+    unused.into_iter().find_map(|(last_use, weight)| {
+        needed = needed.saturating_sub(weight);
+        (needed == 0).then_some(last_use)
+    })
 }
 
 /// Identifies what an image cache keeps.
@@ -188,14 +202,9 @@ impl<K: CacheKey, V> Trim for ImageCache<K, V> {
     }
 
     fn drop_unused(&self, kept_since: u64, cutoff: u64) {
-        let Entries { entries, total_weight } = &mut *self.entries.borrow_mut();
-        entries.retain(|_, entry| {
-            let dropped = entry.is_unused(kept_since) && entry.last_use <= cutoff;
-            if dropped {
-                *total_weight -= entry.weight;
-            }
-            !dropped
-        });
+        self.entries
+            .borrow_mut()
+            .remove_if(|entry| entry.is_unused(kept_since) && entry.last_use <= cutoff);
     }
 }
 
