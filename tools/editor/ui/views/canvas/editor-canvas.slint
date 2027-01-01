@@ -122,6 +122,9 @@ export component EditorCanvas inherits TouchArea {
             dropped(event) => {
                 if !Diagnostics.preview-editable { return DragAction.none; }
                 let preview = CanvasView.to-preview(event.position);
+                if !Api.can-drop(event.data, preview.x, preview.y, true) {
+                    return DragAction.none;
+                }
                 if AppState.palette-drag-kind != ElementKind.none {
                     let size = AppState.palette-drag-size;
                     Api.drop-with-geometry(
@@ -140,7 +143,7 @@ export component EditorCanvas inherits TouchArea {
             }
         }
 
-        if Api.drop-image.width > 0: Image {
+        if Api.drop-allowed && Api.drop-image.width > 0: Image {
             x: Api.drop-image.x * CanvasView.zoom;
             y: Api.drop-image.y * CanvasView.zoom;
             width: Api.drop-image.width * CanvasView.zoom;

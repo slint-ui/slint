@@ -287,6 +287,7 @@ pub struct PreviewState {
     pub api: slint::Weak<ui::Api<'static>>,
     pub properties: slint::Weak<ui::Properties<'static>>,
     inspector_selection: Option<inspector::Selection>,
+    drop_hint: Option<drop_location::DropHint>,
     /// The handle to the previewed component instance
     handle: Rc<RefCell<Option<slint_interpreter::ComponentInstance>>>,
     preview_factory_generation: Rc<()>,
@@ -1291,32 +1292,34 @@ fn can_drop_component(data: DataTransfer, x: f32, y: f32, on_drop_area: bool) ->
         return false;
     }
 
-    if let Some((_, image)) = dropped_image(&data) {
-        let geometry = image_drop_geometry(&image, LogicalPoint::new(x, y));
-        set_drop_image(geometry.map(|geometry| (image, geometry)));
-        return geometry.is_some();
-    }
-
-    let Ok(DragItem::NewComponent { type_name, source_uri, .. }) = data.try_into() else {
-        return false;
-    };
-
-    let Some(model) = model() else {
-        return false;
-    };
-
     let position = LogicalPoint::new(x, y);
-
-    let Some(component_instance) = component_instance() else {
+    let image = dropped_image(&data).map(|(_, image)| image);
+    let (type_name, source_uri) = if image.is_some() {
+        (SharedString::from("Image"), SharedString::default())
+    } else if let Ok(DragItem::NewComponent { type_name, source_uri, .. }) = data.try_into() {
+        (type_name, source_uri)
+    } else {
         return false;
     };
-
     let Some(component) = palette_component(&type_name, &source_uri) else {
         return false;
     };
+    let Some(target) = component_instance()
+        .and_then(|instance| canvas_drop_target(&instance, position, image.is_some()))
+    else {
+        return false;
+    };
+    if let Some(image) = image {
+        let geometry = image_drop_geometry(&target, &image);
+        set_drop_image(geometry.map(|geometry| (image, geometry)));
+        if geometry.is_none() {
+            return false;
+        }
+    }
 
-    canvas_drop_target(&component_instance, position, false)
-        .is_some_and(|target| model.query(move |cache| target.can_drop(cache, &component)))
+    let destination =
+        drop_location::Destination::Canvas { root: target.root.clone(), type_name, source_uri };
+    drop_location::request_drop_hint(destination, move |cache| target.can_drop(cache, &component))
 }
 
 fn palette_component(type_name: &str, source_uri: &str) -> Option<ComponentInformation> {
@@ -1362,18 +1365,20 @@ fn drop_on_canvas(
     position: LogicalPoint,
     geometry: Option<LogicalRect>,
 ) {
-    let Some(model) = model() else { return };
     let Some(target) = component_instance()
         .and_then(|instance| canvas_drop_target(&instance, position, geometry.is_some()))
     else {
         return;
     };
-    let name = component.name.clone();
-    if let Some((edit, inserted)) =
-        model.query(move |cache| target.edit(cache, &component, geometry))
-    {
-        submit_component_drop(edit, inserted, name, kind);
-    }
+    workspace_edit::send_drop(
+        format!("Add element {}", component.name),
+        move |cache| target.edit(cache, &component, geometry),
+        move |inserted| PostEdit {
+            callback: inserted
+                .map(|inserted| select_after_edit(inserted, kind == ui::ElementKind::Text)),
+            ..Default::default()
+        },
+    );
 }
 
 fn drop_component_with_geometry(
@@ -1412,24 +1417,39 @@ fn dropped_image(data: &DataTransfer) -> Option<(std::path::PathBuf, slint::Imag
     Some((path.to_path_buf(), image))
 }
 
-fn image_drop_geometry(image: &slint::Image, position: LogicalPoint) -> Option<LogicalRect> {
+fn image_drop_geometry(
+    target: &drop_location::CanvasDrop,
+    image: &slint::Image,
+) -> Option<LogicalRect> {
     let size = image.size();
     if size.width == 0 || size.height == 0 {
         return None;
     }
-    let target = canvas_drop_target(&component_instance()?, position, true)?;
-    let component = palette_component("Image", "")?;
-    let size = CoreLogicalSize::new(size.width as f32, size.height as f32);
-    model()?.query(move |cache| target.image_geometry(cache, &component, size))
+    target.image_geometry(CoreLogicalSize::new(size.width as f32, size.height as f32))
 }
 
 fn drop_image(path: &Path, image: &slint::Image, position: LogicalPoint) {
-    let Some(geometry) = image_drop_geometry(image, position) else {
+    let Some(target) =
+        component_instance().and_then(|instance| canvas_drop_target(&instance, position, true))
+    else {
         return;
     };
-    let Some(mut component) = palette_component("Image", "") else {
-        return;
-    };
+    let Some(geometry) = image_drop_geometry(&target, image) else { return };
+    let Some(component) = palette_component("Image", "") else { return };
+    // Importing an external image can create a file. Check the target before copying.
+    let path = path.to_path_buf();
+    drop_location::validate(
+        move |cache| target.can_drop(cache, &component),
+        move |allowed| {
+            if allowed == Some(true) {
+                insert_image(&path, position, geometry);
+            }
+        },
+    );
+}
+
+fn insert_image(path: &Path, position: LogicalPoint, geometry: LogicalRect) {
+    let Some(mut component) = palette_component("Image", "") else { return };
     let Some(slint_file) = PREVIEW_STATE
         .with_borrow(|preview_state| preview_state.current_component())
         .and_then(|current| current.url.to_file_path().ok())
@@ -1494,23 +1514,6 @@ fn select_after_edit(location: ElementLocation, editing_text: bool) -> EditCallb
             );
         }
     })
-}
-
-fn submit_component_drop(
-    edit: lsp_types::WorkspaceEdit,
-    inserted: ElementLocation,
-    component_name: String,
-    kind: ui::ElementKind,
-) {
-    workspace_edit::send_with_post_edit(
-        format!("Add element {component_name}"),
-        edit,
-        false,
-        PostEdit {
-            callback: Some(select_after_edit(inserted, kind == ui::ElementKind::Text)),
-            ..Default::default()
-        },
-    );
 }
 
 fn delete_selected_element() {
