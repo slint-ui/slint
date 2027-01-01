@@ -360,63 +360,13 @@ fn drop_edit(
 ) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)> {
     let document_cache = super::document_cache()?;
     let url = Url::parse(target_uri.as_str()).ok()?;
-    let target_elem =
-        document_cache.element_at_offset(&url, TextSize::new(target_offset as u32))?;
-
-    let drop_info = if location == ui::DropLocation::Onto {
-        preview::drop_location::DropInformation {
-            insert_info: preview::drop_location::insert_position_at_end(&target_elem)?,
-            target_element_node: target_elem,
-            child_index: 0,
-        }
-    } else {
-        let parent = target_elem.parent()?;
-        let children = parent.children();
-        let index = children.iter().position(|c| c == &target_elem)?;
-        if location == ui::DropLocation::Before {
-            preview::drop_location::DropInformation {
-                insert_info: preview::drop_location::insert_position_before_child(&parent, index)?,
-                target_element_node: parent,
-                child_index: index,
-            }
-        } else if index == children.len() - 1 {
-            preview::drop_location::DropInformation {
-                insert_info: preview::drop_location::insert_position_at_end(&parent)?,
-                target_element_node: parent,
-                child_index: index,
-            }
-        } else {
-            preview::drop_location::DropInformation {
-                insert_info: preview::drop_location::insert_position_before_child(
-                    &parent,
-                    index + 1,
-                )?,
-                target_element_node: parent,
-                child_index: index + 1,
-            }
-        }
-    };
-
-    let workspace_edit = match drag_item {
-        DragItem::MoveElementInstance { uri: item_uri, offset: item_offset } => {
-            if *item_uri != *target_uri {
+    preview::get_url_from_cache(&url).ok()?;
+    let source = match drag_item {
+        DragItem::MoveElementInstance { uri, offset } => {
+            if uri != target_uri {
                 return None;
             }
-            let moving_element =
-                document_cache.element_at_offset(&url, TextSize::new(item_offset))?;
-            moving_element.parent()?;
-            let mut ancestor = Some(drop_info.target_element_node.clone());
-            while let Some(element) = ancestor {
-                if moving_element == element {
-                    return None;
-                }
-                ancestor = element.parent();
-            }
-            preview::drop_location::create_swap_element_workspace_edit(
-                &drop_info,
-                &moving_element,
-                document_cache.format,
-            )?
+            OutlineDrop::Move(TextSize::new(offset))
         }
         DragItem::NewComponent { kind, type_name, source_uri } => {
             let component = super::palette_component(&type_name, &source_uri)?;
@@ -426,42 +376,114 @@ fn drop_edit(
                     .as_ref()
                     .map(|ui| ui.global::<ui::ElementVisuals>().invoke_for_kind(kind).preview_size)
             })?;
-            let mut properties = Vec::new();
-            if !matches!(
-                kind,
+            let size = match kind {
                 ui::ElementKind::Text
-                    | ui::ElementKind::StyledText
-                    | ui::ElementKind::Widget
-                    | ui::ElementKind::Component
-            ) && !i_slint_compiler::layout::is_layout(
-                &drop_info.target_element_node.as_element().borrow().base_type,
-            ) {
-                properties.extend([
-                    i_slint_editor_preview::editing::PropertyChange::new(
-                        "width",
-                        format!("{}px", size.width),
-                    ),
-                    i_slint_editor_preview::editing::PropertyChange::new(
-                        "height",
-                        format!("{}px", size.height),
-                    ),
-                ]);
-            }
-            preview::drop_location::extend_with_new_properties(
-                &mut properties,
-                &component.default_properties,
-                preview::drop_location::visual_properties_for_drop(&component),
-            );
-            preview::drop_location::create_drop_element_workspace_edit_with_properties(
-                &document_cache,
-                &component,
-                &drop_info,
-                &properties,
-            )?
+                | ui::ElementKind::StyledText
+                | ui::ElementKind::Widget
+                | ui::ElementKind::Component => None,
+                _ => Some(i_slint_core::lengths::LogicalSize::new(size.width, size.height)),
+            };
+            OutlineDrop::Insert { component: Box::new(component), size }
         }
     };
+    super::PREVIEW_STATE.with_borrow(|state| {
+        source.edit(
+            &document_cache,
+            &url,
+            TextSize::new(target_offset as u32),
+            location,
+            &state.known_components,
+        )
+    })
+}
 
-    Some(workspace_edit)
+enum OutlineDrop {
+    Move(TextSize),
+    Insert {
+        component: Box<i_slint_editor_preview::component_catalog::ComponentInformation>,
+        size: Option<i_slint_core::lengths::LogicalSize>,
+    },
+}
+
+impl OutlineDrop {
+    fn edit(
+        self,
+        document_cache: &i_slint_editor_preview::DocumentCache,
+        url: &Url,
+        offset: TextSize,
+        location: ui::DropLocation,
+        components: &[i_slint_editor_preview::component_catalog::ComponentInformation],
+    ) -> Option<(lsp_types::WorkspaceEdit, object_tree::ElementLocation)> {
+        use preview::drop_location;
+        let target = document_cache.element_at_offset(url, offset)?;
+        let drop_info = if location == ui::DropLocation::Onto {
+            drop_location::DropInformation {
+                insert_info: drop_location::insert_position_at_end(&target)?,
+                target_element_node: target,
+            }
+        } else {
+            let parent = target.parent()?;
+            let children = parent.children();
+            let index = children.iter().position(|child| child == &target)?;
+            let before = if location == ui::DropLocation::Before { index } else { index + 1 };
+            let insert_info = if before == children.len() {
+                drop_location::insert_position_at_end(&parent)?
+            } else {
+                drop_location::insert_position_before_child(&parent, before)?
+            };
+            drop_location::DropInformation { insert_info, target_element_node: parent }
+        };
+
+        match self {
+            Self::Move(offset) => {
+                let moving_element = document_cache.element_at_offset(url, offset)?;
+                moving_element.parent()?;
+                let mut ancestor = Some(drop_info.target_element_node.clone());
+                while let Some(element) = ancestor {
+                    if moving_element == element {
+                        return None;
+                    }
+                    ancestor = element.parent();
+                }
+                drop_location::create_swap_element_workspace_edit(
+                    &drop_info,
+                    &moving_element,
+                    document_cache,
+                    components,
+                )
+            }
+            Self::Insert { component, size } => {
+                let mut properties = Vec::new();
+                if let Some(size) = size
+                    && !i_slint_compiler::layout::is_layout(
+                        &drop_info.target_element_node.as_element().borrow().base_type,
+                    )
+                {
+                    properties.extend([
+                        i_slint_editor_preview::editing::PropertyChange::new(
+                            "width",
+                            format!("{}px", size.width),
+                        ),
+                        i_slint_editor_preview::editing::PropertyChange::new(
+                            "height",
+                            format!("{}px", size.height),
+                        ),
+                    ]);
+                }
+                drop_location::extend_with_new_properties(
+                    &mut properties,
+                    &component.default_properties,
+                    drop_location::visual_properties_for_drop(&component),
+                );
+                drop_location::create_drop_element_workspace_edit_with_properties(
+                    document_cache,
+                    &component,
+                    &drop_info,
+                    &properties,
+                )
+            }
+        }
+    }
 }
 
 fn can_drop(
@@ -501,8 +523,13 @@ fn can_drop(
                 target_offset,
                 location,
             ) {
-                workspace_edit::compiles(&document_cache, &edit)
-                    == workspace_edit::CompilationResult::ChangeCompiles
+                workspace_edit::compiles(
+                    &document_cache,
+                    &edit,
+                    super::PREVIEW_STATE
+                        .with_borrow(super::PreviewState::previewed_document)
+                        .as_ref(),
+                ) == workspace_edit::CompilationResult::ChangeCompiles
             } else {
                 false
             };

@@ -305,10 +305,6 @@ mod tests {
         builtin_components(&document_cache, &mut components);
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
             state.known_components = components;
-            state.source_code.insert(
-                url.clone(),
-                crate::preview::SourceCodeCacheEntry { version: Some(1), code: source.into() },
-            );
         });
         let target = document_cache
             .element_at_offset(&url, (source.find("Rectangle").unwrap() as u32).into())
@@ -316,7 +312,6 @@ mod tests {
         let drop = drop_location::DropInformation {
             insert_info: drop_location::insert_position_at_end(&target).unwrap(),
             target_element_node: target,
-            child_index: 0,
         };
         for entry in PRIMITIVES {
             let component =
@@ -343,7 +338,7 @@ mod tests {
             .unwrap();
             let edited = text_edit::apply_workspace_edit(&document_cache, &edit).unwrap();
             assert_eq!(
-                workspace_edit::compiles(&document_cache, &edit),
+                workspace_edit::compiles(&document_cache, &edit, None),
                 workspace_edit::CompilationResult::ChangeCompiles,
                 "{}: {}",
                 entry.type_name,
@@ -351,7 +346,6 @@ mod tests {
             );
         }
         crate::preview::PREVIEW_STATE.with_borrow_mut(|state| {
-            state.source_code.clear();
             state.known_components.clear();
         });
     }
