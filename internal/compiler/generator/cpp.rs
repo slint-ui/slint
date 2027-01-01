@@ -1190,6 +1190,19 @@ fn expand_data_to_cpp_u8_array(data: &[u8]) -> String {
     init
 }
 
+/// Declares `data` as a static array, and returns a `Slice` of it that is valid in a constant initializer
+#[cfg(feature = "renderer-software")]
+fn static_byte_slice(declarations: &mut Vec<Declaration>, name: SmolStr, data: &[u8]) -> String {
+    declarations.push(Declaration::Var(Var {
+        ty: "const uint8_t".into(),
+        name: name.clone(),
+        array_size: Some(data.len().max(1)),
+        init: Some(expand_data_to_cpp_u8_array(data)),
+        ..Default::default()
+    }));
+    format!("::slint::private_api::make_slice({name}, {})", data.len())
+}
+
 fn embed_resource(
     resource: &crate::embedded_resources::EmbeddedResources,
     resource_id: crate::embedded_resources::EmbeddedResourcesIdx,
@@ -1263,7 +1276,7 @@ fn embed_resource(
                 ..Default::default()
             }));
             let init = format!(
-                "::slint::cbindgen_private::types::StaticTextures<::slint::cbindgen_private::StaticStorage> {{
+                "{{
                         .size = {{ {width}, {height} }},
                         .original_size = {{ {unscaled_width}, {unscaled_height} }},
                         .data = ::slint::private_api::make_slice({data_name} , {count} ),
@@ -1324,24 +1337,13 @@ fn embed_resource(
             for (glyphset_index, glyphset) in glyphs.iter().enumerate() {
                 let mut glyph_inits = Vec::with_capacity(glyphset.glyph_data.len());
                 for (glyph_index, glyph) in glyphset.glyph_data.iter().enumerate() {
-                    let data = if glyph.data.is_empty() {
-                        "::slint::private_api::make_slice<uint8_t>(nullptr, 0)".to_string()
-                    } else {
-                        let name = format_smolstr!(
+                    let data = static_byte_slice(
+                        declarations,
+                        format_smolstr!(
                             "slint_embedded_resource_{resource_id}_gs_{glyphset_index}_gd_{glyph_index}"
-                        );
-                        declarations.push(Declaration::Var(Var {
-                            ty: "const uint8_t".into(),
-                            name: name.clone(),
-                            array_size: Some(glyph.data.len()),
-                            init: Some(format!(
-                                "{{ {} }}",
-                                glyph.data.iter().map(ToString::to_string).join(", ")
-                            )),
-                            ..Default::default()
-                        }));
-                        format!("::slint::private_api::make_slice({name}, {})", glyph.data.len())
-                    };
+                        ),
+                        &glyph.data,
+                    );
                     glyph_inits.push(format!(
                         "{{ .x = {}, .y = {}, .width = {}, .height = {}, .x_advance = {}, .data = {data} }}",
                         glyph.x, glyph.y, glyph.width, glyph.height, glyph.x_advance
@@ -1379,7 +1381,7 @@ fn embed_resource(
             }));
 
             let init = format!(
-                "::slint::cbindgen_private::BitmapFont<::slint::cbindgen_private::StaticStorage> {{
+                "{{
                         .family_name = ::slint::private_api::make_slice({family_name_var} , {family_name_size}),
                         .character_map = ::slint::private_api::make_slice({charmap_var}, {charmap_size}),
                         .units_per_em = {units_per_em},
