@@ -164,10 +164,16 @@ window.Api.string_to_transfer = (text) => {
 };
 
 // A helper for reading plain text from a `DataTransfer` is also supplied.
-window.Api.transfer_to_string = (data) => data.plainText ?? "";
+window.Api.transfer_to_string = (data) => {
+    // Files dropped from another application
+    if (data.filePaths) {
+        return data.filePaths.join("\n");
+    }
+    return data.plainText ?? "";
+};
 
 // This helper abstracts over various "plain text" MIME types
-window.Api.can_drop = (data) => data.hasPlainText;
+window.Api.can_drop = (data) => data.hasPlainText || data.hasFilePaths;
 ```
 </TabItem>
 <TabItem label="Python" icon="seti:python">
@@ -187,12 +193,15 @@ class App(slint.loader.example.Example):
     # A helper for reading plain text from a `DataTransfer` is also supplied.
     @slint.callback(global_name="Api", name="transfer-to-string")
     def transfer_to_string(self, data: DataTransfer) -> str:
+        # Files dropped from another application
+        if data.file_paths:
+            return "\n".join(str(path) for path in data.file_paths)
         return data.plain_text or ""
 
     # This helper abstracts over various "plain text" MIME types
     @slint.callback(global_name="Api", name="can-drop")
     def can_drop(self, data: DataTransfer) -> bool:
-        return data.has_plain_text
+        return data.has_plain_text or data.has_file_paths
 ```
 </TabItem>
 </Tabs>
@@ -202,5 +211,4 @@ class App(slint.loader.example.Example):
 On Windows, macOS, and Linux, a <Link type="DropArea" /> also accepts files that the user drags from a file manager, and text and images from other applications.
 On the other platforms, and with the LinuxKMS backend, drag and drop works only within the window.
 
-In Rust and C++, you can get the paths of the dropped files, as in the example above.
-This isn't possible in Node.js and Python yet.
+You can get the paths of the dropped files, as in the example above.
