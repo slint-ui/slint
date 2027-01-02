@@ -21,8 +21,10 @@ as well as the peripherals of our board.
    add them to the build.
 7. Add C++ support to the generated CMake project by adding `CXX` to the `LANGUAGES` option
    of the `project` command.
-8. Open a web browser, navigate to <https://github.com/slint-ui/slint/releases/latest>, and download
-   and extract `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz`, replace `VERSION` with the version you see.
+8. Open the [latest release](https://github.com/slint-ui/slint/releases/latest), then download and extract the archive for your chip.
+   Replace `VERSION` with the version you see.
+    - Cortex-M4F and Cortex-M7F: `Slint-cpp-VERSION-thumbv7em-none-eabihf.tar.gz`
+    - Cortex-M33 with FPU: `Slint-cpp-VERSION-thumbv8m.main-none-eabihf.tar.gz`
 9. Set `CMAKE_PREFIX_PATH` to the extracted directory.
 10. Add a C++ source file to your project, for example `appmain.cpp`, with an `appmain` function and call it
     from the generated `main.c`.
