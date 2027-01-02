@@ -38,7 +38,17 @@ pub fn lower_accessibility_properties(component: &Rc<Component>, diag: &mut Buil
                     true
                 }
                 // maybe it was set on the parent
-                None => elem.borrow().is_binding_set("accessible-role", false),
+                None => {
+                    let inherited_none = crate::layout::find_binding(
+                        elem,
+                        "accessible-role",
+                        |b, _, _| matches!(b.value_expression(), Expression::EnumerationValue(v) if v.value == 0),
+                    );
+                    if inherited_none == Some(true) {
+                        return;
+                    }
+                    elem.borrow().is_binding_set("accessible-role", false)
+                }
             };
 
             for prop_name in crate::typeregister::reserved_accessibility_properties()
