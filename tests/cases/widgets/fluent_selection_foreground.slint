@@ -1,0 +1,36 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Fluent keeps selected text white on the selection blue in both color schemes, unlike the
+// accent foreground, which turns black in the dark scheme.
+//ignore: style-material, style-cupertino, style-cosmic, style-qt
+
+import { Palette } from "std-widgets.slint";
+
+export component TestCase inherits Window {
+    out property <color> selection-foreground: Palette.selection-foreground;
+    out property <color> accent-foreground: Palette.accent-foreground;
+
+    public function pick_scheme(dark: bool) {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+}
+
+/*
+
+```rust
+let instance = TestCase::new().unwrap();
+let white = slint::Color::from_rgb_u8(255, 255, 255);
+
+instance.invoke_pick_scheme(false);
+assert_eq!(instance.get_selection_foreground(), white, "light scheme selection text is white");
+
+instance.invoke_pick_scheme(true);
+assert_eq!(instance.get_selection_foreground(), white, "dark scheme selection text stays white");
+assert_ne!(
+    instance.get_selection_foreground(),
+    instance.get_accent_foreground(),
+    "selection text does not follow the black dark-scheme accent foreground"
+);
+```
+*/
