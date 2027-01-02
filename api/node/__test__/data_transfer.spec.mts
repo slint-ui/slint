@@ -11,8 +11,10 @@ test("default DataTransfer is empty", () => {
     const dt = new DataTransfer();
     expect(dt.hasPlainText).toBe(false);
     expect(dt.hasImage).toBe(false);
+    expect(dt.hasFilePaths).toBe(false);
     expect(dt.plainText).toBeNull();
     expect(dt.image).toBeNull();
+    expect(dt.filePaths).toBeNull();
     expect(dt.userData).toBeNull();
     expect(dt.isEmpty).toBe(true);
 });
@@ -96,6 +98,27 @@ test("DataTransfer assigning null clears image", () => {
     expect(dt.hasImage).toBe(false);
     expect(dt.image).toBeNull();
 });
+
+test("DataTransfer filePaths round-trip", () => {
+    const dt = new DataTransfer();
+    dt.filePaths = ["/tmp/a.txt", "/tmp/ü b.png"];
+    expect(dt.hasFilePaths).toBe(true);
+    expect(dt.filePaths).toEqual(["/tmp/a.txt", "/tmp/ü b.png"]);
+    expect(dt.hasPlainText).toBe(false);
+    expect(dt.isEmpty).toBe(false);
+});
+
+test.each([[[]], [null], [undefined]])(
+    "DataTransfer assigning %j clears filePaths",
+    (empty) => {
+        const dt = new DataTransfer();
+        dt.filePaths = ["/tmp/a.txt"];
+        dt.filePaths = empty;
+        expect(dt.hasFilePaths).toBe(false);
+        expect(dt.filePaths).toBeNull();
+        expect(dt.isEmpty).toBe(true);
+    },
+);
 
 test("DataTransfer userData round-trip plain object", () => {
     const dt = new DataTransfer();
