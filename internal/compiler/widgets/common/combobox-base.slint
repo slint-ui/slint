@@ -34,6 +34,22 @@ export component ComboBoxBase {
         root.selected(root.current-value);
     }
 
+    public function open-popup() {
+        if !root.enabled || root.popup-has-focus {
+            return;
+        }
+        root.focus();
+        root.show-popup();
+    }
+
+    public function toggle-popup() {
+        if root.popup-has-focus {
+            root.close-popup();
+        } else {
+            root.open-popup();
+        }
+    }
+
     public function move-selection-up() {
         root.select(Math.max(root.current-index - 1, 0));
     }
@@ -156,7 +172,7 @@ export component ComboBoxBase {
                 root.move-selection-down();
                 return accept;
             } else if (event.text == Key.Return) {
-                root.show-popup();
+                root.open-popup();
             }
             return reject;
         }
@@ -165,8 +181,7 @@ export component ComboBoxBase {
             enabled: root.enabled;
 
             clicked => {
-                root.focus();
-                root.show-popup();
+                root.open-popup();
             }
 
             scroll-event(event) => {

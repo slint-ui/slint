@@ -25,7 +25,8 @@ export component ComboBox {
     accessible-expandable: true;
     accessible-expanded: base.popup-has-focus;
     accessible-value <=> root.current-value;
-    accessible-action-expand => { base.show-popup(); }
+    accessible-action-default => { base.toggle-popup(); }
+    accessible-action-expand => { base.open-popup(); }
 
     states [
         disabled when !root.enabled : {
@@ -122,6 +123,7 @@ export component ComboBox {
                         is-selected: index == root.current-index;
                         has-hover: touch-area.has-hover;
                         pressed: touch-area.pressed;
+                        accessible-action-default => { touch-area.clicked(); }
 
                         touch-area := StateLayer {
                             clicked => {
