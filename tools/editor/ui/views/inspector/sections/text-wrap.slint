@@ -12,9 +12,9 @@ import { InspectorBindingGuard } from "../components/binding-guard.slint";
 export component InspectorTextWrapSection inherits InspectorSection {
     in property <InspectorStyle> style: Style.inspector-layout;
 
-    title: InspectorContext.is-text-selection() ? @tr("Text Wrap") : @tr("Lines");
+    title: InspectorContext.has-wrap-selection() ? @tr("Text Wrap") : @tr("Lines");
 
-    if InspectorContext.is-text-selection(): VerticalLayout {
+    if InspectorContext.has-wrap-selection(): VerticalLayout {
         padding-left: root.style.padding;
         padding-right: root.style.padding;
         spacing: Metrics.space-compact;
@@ -37,7 +37,7 @@ export component InspectorTextWrapSection inherits InspectorSection {
         }
     }
 
-    InspectorNumericPropertyRow {
+    if InspectorContext.has-max-lines-selection(): InspectorNumericPropertyRow {
         label: @tr("Max Lines");
         accessible-name: @tr("Max lines");
         property-name: "max-lines";

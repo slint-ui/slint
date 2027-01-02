@@ -875,6 +875,7 @@ fn map_value_and_type(
                 ),
                 value_type: PropertyValueType::Enum,
                 value_string: enumeration.name.as_str().into(),
+                is_builtin_enum: enumeration.node.is_none(),
                 default_selection: i32::try_from(enumeration.default_value).unwrap_or_default(),
                 value_int: i32::try_from(selected_value).unwrap_or_default(),
                 visual_items: Rc::new(VecModel::from(
@@ -1148,11 +1149,13 @@ fn enum_options(enum_name: SharedString) -> ModelRc<InspectorComboOption> {
 }
 
 fn combo_option_index(value: SharedString, options: ModelRc<InspectorComboOption>) -> i32 {
+    // The default of an unset property is a JSON string.
+    let value = value.trim_matches('"');
     let value = match value.split_once('.') {
         Some((enum_name, member)) if enum_name.starts_with(|c: char| c.is_ascii_uppercase()) => {
             member
         }
-        _ => value.as_str(),
+        _ => value,
     };
     options
         .iter()
@@ -1570,6 +1573,7 @@ pub fn ui_set_properties(
 #[cfg(test)]
 mod tests {
     use crate::preview::preview_data;
+    use i_slint_compiler::langtype::Type;
     use std::assert_matches;
 
     use slint::{
@@ -1595,6 +1599,10 @@ mod tests {
         assert_eq!(super::combo_option_index("center".into(), options.clone()), 1);
         assert_eq!(
             super::combo_option_index("TextHorizontalAlignment.right".into(), options.clone()),
+            2
+        );
+        assert_eq!(
+            super::combo_option_index("\"TextHorizontalAlignment.right\"".into(), options.clone()),
             2
         );
         assert_eq!(super::combo_option_index("root.left".into(), options.clone()), -1);
@@ -2537,7 +2545,7 @@ mod tests {
     }
 
     #[test]
-    fn checkable_row_follows_selected_element_type() {
+    fn checkable_row_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
@@ -2551,11 +2559,15 @@ mod tests {
         connect_has_property(&properties_api);
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [("MenuItem", true), ("CheckBox", false)] {
+        for (type_name, properties, expected) in [
+            ("MenuItem", &[("enabled", Type::Bool), ("checkable", Type::Bool)][..], true),
+            ("Custom", &[("checkable", Type::Bool)][..], true),
+            ("CheckBox", &[("enabled", Type::Bool)][..], false),
+        ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
-            set_test_properties(&properties_api, &["enabled", "checkable"]);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -2812,6 +2824,15 @@ mod tests {
                             value_resolved: true,
                             ..Default::default()
                         }
+                    } else if name == "checked" {
+                        PropertyValue {
+                            value_type: PropertyValueType::Boolean,
+                            ..Default::default()
+                        }
+                    } else if name == "progress" {
+                        super::map_value_and_type_to_property_value(&Type::Float32, &None, "")
+                    } else if name == "font-size" {
+                        super::map_value_and_type_to_property_value(&Type::LogicalLength, &None, "")
                     } else {
                         fallback
                     }
@@ -3284,10 +3305,11 @@ mod tests {
     }
 
     #[test]
-    fn checked_section_follows_selected_element_type() {
+    fn checked_section_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3296,10 +3318,17 @@ mod tests {
         api.set_selection(selection);
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [("CheckBox", true), ("Button", false), ("Rectangle", false)] {
+        for (type_name, properties, expected) in [
+            ("CheckBox", &[("checked", Type::Bool)][..], true),
+            ("Switch", &[("checked", Type::Bool)][..], true),
+            ("Button", &[("checked", Type::Bool), ("checkable", Type::Bool)][..], false),
+            ("Custom", &[("checked", Type::String)][..], false),
+            ("Rectangle", &[][..], false),
+        ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -3314,10 +3343,11 @@ mod tests {
     }
 
     #[test]
-    fn primary_section_follows_selected_element_type() {
+    fn primary_section_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3335,12 +3365,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in
-            [("Button", true), ("StandardButton", true), ("CheckBox", false), ("Rectangle", false)]
-        {
+        for (type_name, properties, expected) in [
+            ("Button", &[("primary", Type::Bool)][..], true),
+            ("StandardButton", &[("primary", Type::Bool)][..], true),
+            ("Custom", &[("primary", Type::String)][..], false),
+            ("CheckBox", &[("checked", Type::Bool)][..], false),
+        ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -3379,6 +3413,7 @@ mod tests {
             }]))
             .into()
         });
+        set_typed_properties(&properties_api, &[("primary", Type::Bool)]);
         properties_api.on_inspector_commit(|| true);
         let commits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = commits.clone();
@@ -3400,10 +3435,11 @@ mod tests {
     }
 
     #[test]
-    fn colorize_icon_section_follows_selected_element_type() {
+    fn colorize_icon_section_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3421,12 +3457,15 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in
-            [("Button", true), ("StandardButton", false), ("CheckBox", false), ("Rectangle", false)]
-        {
+        for (type_name, properties, expected) in [
+            ("Button", &[("colorize-icon", Type::Bool)][..], true),
+            ("StandardButton", &[("primary", Type::Bool)][..], false),
+            ("CheckBox", &[("checked", Type::Bool)][..], false),
+        ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -3466,6 +3505,7 @@ mod tests {
             .into()
         });
         let properties_api = editor.global::<super::Properties>();
+        set_typed_properties(&properties_api, &[("colorize-icon", Type::Bool)]);
         properties_api.on_inspector_commit(|| true);
         let commits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let recorded = commits.clone();
@@ -3489,10 +3529,11 @@ mod tests {
     }
 
     #[test]
-    fn progress_section_follows_selected_element_type() {
+    fn progress_section_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3510,15 +3551,25 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [
-            ("ProgressIndicator", true),
-            ("Spinner", true),
-            ("Slider", false),
-            ("Rectangle", false),
+        for (type_name, properties, expected) in [
+            (
+                "ProgressIndicator",
+                &[("progress", Type::Float32), ("indeterminate", Type::Bool)][..],
+                true,
+            ),
+            ("Spinner", &[("progress", Type::Float32), ("indeterminate", Type::Bool)][..], true),
+            ("Custom", &[("progress", Type::Float32)][..], false),
+            ("Slider", &[("value", Type::Float32)][..], false),
+            (
+                "Custom",
+                &[("progress", Type::LogicalLength), ("indeterminate", Type::Bool)][..],
+                false,
+            ),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             for label in ["Indeterminate", "Progress value"] {
                 assert_eq!(
@@ -3535,10 +3586,11 @@ mod tests {
     }
 
     #[test]
-    fn current_index_section_follows_selected_element_type() {
+    fn current_index_section_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3556,17 +3608,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, builtin_type_name, expected) in [
-            ("ComboBox", "", true),
-            ("CustomRadioGroup", "RadioGroup", false),
-            ("CustomTabs", "TabWidget", true),
-            ("Slider", "", false),
-            ("Rectangle", "Rectangle", false),
+        for (type_name, properties, expected) in [
+            ("ComboBox", &[("current-index", Type::Int32)][..], true),
+            ("CustomTabs", &[("current-index", Type::Int32)][..], true),
+            ("CustomRadioGroup", &[("orientation", builtin_enum("Orientation"))][..], false),
+            ("Custom", &[("current-index", Type::String)][..], false),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
-            element.builtin_type_name = builtin_type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -3639,10 +3690,12 @@ mod tests {
     }
 
     #[test]
-    fn input_type_combo_follows_selected_element_type() {
+    fn input_type_combo_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        properties_api.on_enum_options(super::enum_options);
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3659,12 +3712,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in
-            [("LineEdit", true), ("TextEdit", false), ("TextInput", false), ("Text", false)]
-        {
+        for (type_name, properties, expected) in [
+            ("LineEdit", &[("input-type", builtin_enum("InputType"))][..], true),
+            ("TextInput", &[("input-type", builtin_enum("InputType"))][..], true),
+            ("TextEdit", &[("wrap", builtin_enum("TextWrap"))][..], false),
+            ("Custom", &[("input-type", Type::String)][..], false),
+        ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -3720,10 +3777,12 @@ mod tests {
     }
 
     #[test]
-    fn standard_button_kind_combo_follows_selected_element_type() {
+    fn standard_button_kind_combo_follows_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        properties_api.on_enum_options(super::enum_options);
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3740,11 +3799,16 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 860.));
-        for (type_name, expected) in [("StandardButton", true), ("Button", false), ("Text", false)]
-        {
+        for (type_name, properties, expected) in [
+            ("StandardButton", &[("kind", builtin_enum("StandardButtonKind"))][..], true),
+            ("Button", &[("primary", Type::Bool)][..], false),
+            ("Custom", &[("kind", Type::String)][..], false),
+            ("Custom", &[("kind", builtin_enum("Orientation"))][..], false),
+        ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             assert_eq!(
                 i_slint_backend_testing::ElementHandle::find_by_accessible_label(
@@ -3760,10 +3824,12 @@ mod tests {
     }
 
     #[test]
-    fn alignment_rows_follow_selected_element_type() {
+    fn alignment_rows_follow_selected_element_properties() {
         i_slint_backend_testing::init_no_event_loop();
         let editor = super::EditorUi::new().unwrap();
         let api = editor.global::<super::Api>();
+        let properties_api = editor.global::<super::Properties>();
+        properties_api.on_enum_options(super::enum_options);
         editor
             .global::<super::Diagnostics>()
             .set_preview_availability(super::PreviewAvailability::Current);
@@ -3780,18 +3846,47 @@ mod tests {
         });
         editor.show().unwrap();
         editor.window().set_size(slint::LogicalSize::new(1360., 1600.));
-        for (type_name, horizontal, vertical) in [
-            ("Text", true, true),
-            ("StyledText", true, true),
-            ("LineEdit", true, false),
-            ("SpinBox", true, false),
-            ("TextEdit", true, false),
-            ("Rectangle", false, false),
+        for (type_name, properties, horizontal, vertical) in [
+            (
+                "Text",
+                &[
+                    ("horizontal-alignment", builtin_enum("TextHorizontalAlignment")),
+                    ("vertical-alignment", builtin_enum("TextVerticalAlignment")),
+                ][..],
+                true,
+                true,
+            ),
+            (
+                "StyledText",
+                &[
+                    ("horizontal-alignment", builtin_enum("TextHorizontalAlignment")),
+                    ("vertical-alignment", builtin_enum("TextVerticalAlignment")),
+                ][..],
+                true,
+                true,
+            ),
+            (
+                "LineEdit",
+                &[("horizontal-alignment", builtin_enum("TextHorizontalAlignment"))][..],
+                true,
+                false,
+            ),
+            (
+                "Image",
+                &[
+                    ("horizontal-alignment", builtin_enum("ImageHorizontalAlignment")),
+                    ("vertical-alignment", builtin_enum("ImageVerticalAlignment")),
+                ][..],
+                false,
+                false,
+            ),
+            ("Rectangle", &[][..], false, false),
         ] {
             let mut element = api.get_current_element();
             element.type_name = type_name.into();
             element.builtin_type_name = type_name.into();
             api.set_current_element(element);
+            set_typed_properties(&properties_api, properties);
             slint::platform::update_timers_and_animations();
             for (label, expected) in
                 [("Horizontal Alignment", horizontal), ("Vertical Alignment", vertical)]
@@ -4741,17 +4836,49 @@ mod tests {
         });
     }
 
-    fn set_test_properties(properties_api: &super::Properties<'_>, names: &[&str]) {
+    fn set_property_group(
+        properties_api: &super::Properties<'_>,
+        properties: Vec<PropertyInformation>,
+    ) {
         properties_api.set_properties(
             std::rc::Rc::new(VecModel::from(vec![super::PropertyGroup {
                 group_name: "".into(),
-                properties: std::rc::Rc::new(VecModel::from(
-                    names.iter().map(|name| create_test_property(name, "")).collect::<Vec<_>>(),
-                ))
-                .into(),
+                properties: std::rc::Rc::new(VecModel::from(properties)).into(),
             }]))
             .into(),
         );
+    }
+
+    fn set_test_properties(properties_api: &super::Properties<'_>, names: &[&str]) {
+        set_property_group(
+            properties_api,
+            names.iter().map(|name| create_test_property(name, "")).collect(),
+        );
+    }
+
+    fn builtin_enum(name: &str) -> Type {
+        i_slint_compiler::typeregister::TypeRegister::builtin().borrow().lookup(name)
+    }
+
+    fn set_typed_properties(properties_api: &super::Properties<'_>, properties: &[(&str, Type)]) {
+        connect_has_property(properties_api);
+        let properties_api_weak =
+            <super::Properties as slint::Global<'_, super::EditorUi>>::as_weak(properties_api);
+        properties_api.on_source_property_value_data(move |name, fallback| {
+            properties_api_weak
+                .upgrade()
+                .and_then(|properties_api| super::source_property_value_data(&properties_api, name))
+                .unwrap_or(fallback)
+        });
+        let properties = properties
+            .iter()
+            .map(|(name, ty)| PropertyInformation {
+                name: (*name).into(),
+                value: super::map_value_and_type_to_property_value(ty, &None, ""),
+                ..Default::default()
+            })
+            .collect();
+        set_property_group(properties_api, properties);
     }
 
     #[test]
