@@ -223,6 +223,11 @@ harness = false
 required-features = ["x11", "renderer-software"]
 
 [[test]]
+name = "initial_preferred_size"
+harness = false
+required-features = ["x11", "renderer-software"]
+
+[[test]]
 name = "reshow_keeps_window_attributes"
 harness = false
 

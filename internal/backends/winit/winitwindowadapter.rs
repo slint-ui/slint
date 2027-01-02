@@ -774,10 +774,6 @@ impl WinitWindowAdapter {
 
         let overriding_scale_factor = overriding_scale_factor();
 
-        if let Some(sf) = overriding_scale_factor {
-            apply_scale_factor_to_logical_sizes_in_attributes(&mut window_attributes, sf as f64)
-        }
-
         // Work around issue with menu bar appearing translucent in fullscreen (#8793)
         #[cfg(all(muda, target_os = "windows"))]
         if self.menubar().is_some() {
@@ -794,12 +790,20 @@ impl WinitWindowAdapter {
         // Create the window at its preferred size: the renderer's surface is created together
         // with the window, and on Wayland resizing it afterwards only takes effect after the
         // next present, so the first frame would be rendered at the pre-show size.
-        if !platform_dictates_window_size()
+        let initial_size = if !platform_dictates_window_size()
             && !self.has_explicit_size.get()
             && window_attributes.fullscreen.is_none()
-            && let Some(preferred_size) = self.preferred_size()
         {
-            window_attributes.surface_size = Some(preferred_size.into());
+            self.preferred_size()
+        } else {
+            None
+        };
+        if let Some(size) = initial_size {
+            window_attributes.surface_size = Some(size.into());
+        }
+
+        if let Some(sf) = overriding_scale_factor {
+            apply_scale_factor_to_logical_sizes_in_attributes(&mut window_attributes, sf as f64)
         }
 
         let winit_window =
@@ -907,6 +911,12 @@ impl WinitWindowAdapter {
                 self.self_weak.clone(),
             ),
         };
+
+        // Browsers only deliver the first resize event with the next frame, and
+        // `update_window_properties` can run before that (#15837).
+        if let Some(size) = initial_size {
+            self.resize_event(size.to_physical(scale_factor as f64))?;
+        }
 
         #[cfg(muda)]
         {
