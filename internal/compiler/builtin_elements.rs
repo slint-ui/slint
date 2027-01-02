@@ -2180,7 +2180,7 @@ fn build(l: &mut Loader) {
         /// On Android, the menu is shown with a long press.
         /// Call the `show()` function on the `ContextMenuArea` element to programmatically show the context menu.
         ///
-        /// One of the children of the `ContextMenuArea` must be a `Menu` element, which defines the menu to be shown.
+        /// Unless it has a `show` handler of its own (see below), one of the children of the `ContextMenuArea` must be a `Menu` element, which defines the menu to be shown.
         /// There can be at most one `Menu` child, all other children must be of a different type and will be shown as regular visual children.
         /// Define the structure of the menu by placing `MenuItem` or `Menu` elements inside that `Menu`.
         ///
@@ -2216,6 +2216,35 @@ fn build(l: &mut Loader) {
         ///     }
         /// }
         /// ```
+        ///
+        /// ## Showing a Menu of Your Own
+        ///
+        /// To show a menu of your own, for example a `PopupWindow` drawn to match your application,
+        /// declare a `show(position)` handler and no `Menu`.
+        /// A right click, the "Menu" key, a long press, and a call of `show()` then run the handler,
+        /// with the position relative to the `ContextMenuArea`.
+        /// `close()` does nothing in that case: close your popup yourself.
+        ///
+        /// ```slint
+        /// export component Example {
+        ///     property <length> menu-x;
+        ///     property <length> menu-y;
+        ///     area := ContextMenuArea {
+        ///         show(position) => {
+        ///             menu-x = position.x;
+        ///             menu-y = position.y;
+        ///             menu.show();
+        ///         }
+        ///     }
+        ///     menu := PopupWindow {
+        ///         x: menu-x;
+        ///         y: menu-y;
+        ///         width: 120px;
+        ///         height: 60px;
+        ///         Rectangle { background: lightgray; }
+        ///     }
+        /// }
+        /// ```
         /// \group:window
         @since("1.10") @expands_to_parent_geometry
         ContextMenuArea: Empty {
@@ -2224,6 +2253,7 @@ fn build(l: &mut Loader) {
             //! ### show(Point)
             //!
             //! Call this function to programmatically show the context menu at the given position relative to the `ContextMenuArea` element.
+            //! With a `show` handler of your own, calling it runs that handler.
             //!
             //! ## close()
             //!
