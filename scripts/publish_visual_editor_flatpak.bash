@@ -8,7 +8,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-. "$SCRIPT_DIR/helpers.sh"
+. "$SCRIPT_DIR/r2.sh"
 
 APP_ID="dev.slint.VisualEditor"
 APP_TITLE="Slint Visual Editor"
@@ -59,50 +59,6 @@ R2_BUCKET="${R2_BUCKET:-visual-editor-updates}"
 S3_BASE="s3://$R2_BUCKET/$CHANNEL"
 S3_REPO="$S3_BASE/flatpak"
 
-# R2 derives S3 credentials from an ordinary R2 API token, so publishing reuses
-# the token wrangler already uses instead of a second credential:
-#
-#   Access Key ID      the token's id
-#   Secret Access Key  SHA-256 of the token's value
-#
-# https://developers.cloudflare.com/r2/api/tokens/
-derive_s3_credentials() {
-    [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ] && return 0
-    require_tools curl
-    require_env CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
-
-    AWS_SECRET_ACCESS_KEY="$(printf "%s" "$CLOUDFLARE_API_TOKEN" | sha256sum | cut -d' ' -f1)"
-
-    # The id is not secret, so it can come from a plain variable. Account-owned
-    # tokens cannot be looked up through /user/tokens/verify, which is why the
-    # override exists at all.
-    if [ -n "${CLOUDFLARE_R2_TOKEN_ID:-}" ]; then
-        AWS_ACCESS_KEY_ID="$CLOUDFLARE_R2_TOKEN_ID"
-    else
-        require_tools jq
-        log "Looking up the token id"
-        AWS_ACCESS_KEY_ID="$(curl -sS --fail \
-            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            https://api.cloudflare.com/client/v4/user/tokens/verify |
-            jq -r '.result.id // empty')" ||
-            die "could not verify the API token; set CLOUDFLARE_R2_TOKEN_ID for an account-owned token"
-        [ -n "$AWS_ACCESS_KEY_ID" ] ||
-            die "the token verified but reported no id; set CLOUDFLARE_R2_TOKEN_ID"
-    fi
-
-    AWS_ENDPOINT_URL="${AWS_ENDPOINT_URL:-https://$CLOUDFLARE_ACCOUNT_ID.r2.cloudflarestorage.com}"
-    export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_ENDPOINT_URL
-}
-
-aws_s3() {
-    derive_s3_credentials
-    # R2 rejects the flexible checksums the CLI started sending by default.
-    AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-auto}" \
-    AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
-    AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
-        aws s3 "$@" --endpoint-url "$AWS_ENDPOINT_URL" --only-show-errors
-}
-
 # Content-addressed, so a given path never changes contents.
 IMMUTABLE_CACHE="public, max-age=31536000, immutable"
 # The mutable index. Cloudflare replaces a bare no-cache when the zone's browser
@@ -119,13 +75,6 @@ discard_gnupghome() {
         gpgconf --homedir "$GNUPGHOME_DIR" --kill all >/dev/null 2>&1 || true
     fi
     rm -rf "$GNUPGHOME_DIR"
-}
-
-require_tools() {
-    local tool
-    for tool in "$@"; do
-        command -v "$tool" >/dev/null || die "$tool is required but not on PATH"
-    done
 }
 
 # Merge every per-architecture repository into one. The build jobs run on

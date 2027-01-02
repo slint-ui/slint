@@ -20,6 +20,13 @@ require_env() {
     done
 }
 
+require_tools() {
+    local tool
+    for tool in "$@"; do
+        command -v "$tool" >/dev/null || die "$tool is required but not on PATH"
+    done
+}
+
 abs_path() {
     local path="$1"
     local dir
