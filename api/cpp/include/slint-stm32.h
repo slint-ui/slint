@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <type_traits>
+#include <utility>
 
 #if !defined(SLINT_STM32_BSP_NAME)
 #    error "Please define the SLINT_STM32_BSP_NAME pre-processor macro to the base name of the BSP, without quotes, such as SLINT_STM32_BSP_NAME=stm32h747i_disco"
@@ -84,6 +85,8 @@ struct StmSlintPlatform : public slint::platform::Platform
     slint::platform::SoftwareRenderer::RenderingRotation rotation;
     std::span<Pixel> buffer1;
     std::span<Pixel> buffer2;
+    uint32_t last_tick = 0;
+    uint64_t total_ms = 0;
 
     StmSlintPlatform(slint::PhysicalSize size,
                      slint::platform::SoftwareRenderer::RenderingRotation rotation,
@@ -112,7 +115,9 @@ struct StmSlintPlatform : public slint::platform::Platform
 
     std::chrono::milliseconds duration_since_start() override
     {
-        return std::chrono::milliseconds(HAL_GetTick());
+        uint32_t now = HAL_GetTick();
+        total_ms += uint32_t(now - std::exchange(last_tick, now));
+        return std::chrono::milliseconds(total_ms);
     }
 
     void run_event_loop() override

@@ -17,6 +17,7 @@
 #    include "esp_lcd_mipi_dsi.h"
 #endif
 #include "esp_log.h"
+#include "esp_timer.h"
 
 static const char *TAG = "slint_platform";
 
@@ -120,8 +121,7 @@ std::unique_ptr<slint::platform::WindowAdapter> EspPlatform<PixelType>::create_w
 template<typename PixelType>
 std::chrono::milliseconds EspPlatform<PixelType>::duration_since_start()
 {
-    auto ticks = xTaskGetTickCount();
-    return std::chrono::milliseconds(pdTICKS_TO_MS(ticks));
+    return std::chrono::milliseconds(esp_timer_get_time() / 1000);
 }
 
 #if SOC_LCD_RGB_SUPPORTED && ESP_IDF_VERSION_MAJOR >= 5
@@ -571,7 +571,8 @@ void EspPlatform<PixelType>::run_event_loop()
 
         TickType_t ticks_to_wait = max_ticks_to_wait;
         if (auto wait_time = slint::platform::duration_until_next_timer_update()) {
-            ticks_to_wait = std::min(ticks_to_wait, pdMS_TO_TICKS(wait_time->count()));
+            uint64_t ticks = (uint64_t(wait_time->count()) * configTICK_RATE_HZ + 999) / 1000;
+            ticks_to_wait = TickType_t(std::min<uint64_t>(ticks_to_wait, ticks));
         }
 
         ulTaskNotifyTake(/*reset to zero*/ pdTRUE, ticks_to_wait);
