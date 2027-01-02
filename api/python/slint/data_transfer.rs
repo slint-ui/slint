@@ -6,6 +6,7 @@ use pyo3::gc::PyVisit;
 use pyo3::prelude::*;
 
 use std::any::Any;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// Python representation of some form of type-indexed possibly-lazy data transfer.
@@ -70,8 +71,31 @@ impl PyDataTransfer {
         self.data_transfer.has_image()
     }
 
-    /// `True` if this `DataTransfer` carries no data: no plain text, no image, and no
-    /// user data.
+    /// The local file paths in this `DataTransfer`, or `None` if no file paths are
+    /// available. Assigning `None` or an empty list clears any previously-set file
+    /// paths; assigning any other list overwrites them.
+    #[getter]
+    fn file_paths(&self) -> Option<Vec<PathBuf>> {
+        self.data_transfer.file_paths().ok().map(|paths| paths.map(Path::to_path_buf).collect())
+    }
+
+    /// Sets the local file paths of this `DataTransfer`.
+    ///
+    /// Assigning `None` or an empty list clears any previously-set file paths;
+    /// assigning any other list overwrites them.
+    #[setter]
+    fn set_file_paths(&mut self, file_paths: Option<Vec<PathBuf>>) {
+        self.data_transfer.set_file_paths(file_paths.unwrap_or_default());
+    }
+
+    /// `True` if this `DataTransfer` advertises a list of file paths.
+    #[getter]
+    fn has_file_paths(&self) -> bool {
+        self.data_transfer.has_file_paths()
+    }
+
+    /// `True` if this `DataTransfer` carries no data: no plain text, no image, no
+    /// file paths, and no user data.
     #[getter]
     fn is_empty(&self) -> bool {
         self.data_transfer.is_empty()

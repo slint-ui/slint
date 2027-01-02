@@ -124,8 +124,30 @@ impl SlintDataTransfer {
         self.inner.has_image()
     }
 
-    /// `true` if this `DataTransfer` carries no data: no plain text, no image, and no
-    /// user data.
+    /// The local file paths in this `DataTransfer`, or `null` if no file paths
+    /// are available. Invalid Unicode in a path is replaced with U+FFFD.
+    #[napi(getter)]
+    pub fn file_paths(&self) -> Option<Vec<String>> {
+        let paths = self.inner.file_paths().ok()?;
+        Some(paths.map(|path| path.to_string_lossy().into_owned()).collect())
+    }
+
+    /// Sets the local file paths of this `DataTransfer`. Assigning `null`,
+    /// `undefined`, or an empty array clears any previously-set file paths;
+    /// assigning any other array overwrites them.
+    #[napi(setter)]
+    pub fn set_file_paths(&mut self, file_paths: Option<Vec<String>>) {
+        self.inner.set_file_paths(file_paths.unwrap_or_default());
+    }
+
+    /// `true` if this `DataTransfer` advertises a list of file paths.
+    #[napi(getter)]
+    pub fn has_file_paths(&self) -> bool {
+        self.inner.has_file_paths()
+    }
+
+    /// `true` if this `DataTransfer` carries no data: no plain text, no image,
+    /// no file paths, and no user data.
     #[napi(getter)]
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()

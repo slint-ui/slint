@@ -13,7 +13,7 @@ import gettext
 import os
 import pathlib
 import typing
-from collections.abc import Buffer, Callable, Coroutine
+from collections.abc import Buffer, Callable, Coroutine, Sequence
 from enum import Enum, auto
 from typing import Any, Self
 
@@ -177,10 +177,24 @@ class DataTransfer:
     has_image: bool
     r"""`True` if this `DataTransfer` advertises an image representation."""
 
+    @property
+    def file_paths(self) -> list[pathlib.Path] | None:
+        r"""
+        The local file paths in this `DataTransfer`, or `None` if no file paths are
+        available. Assigning `None` or an empty list clears any previously-set file
+        paths; assigning any other list overwrites them.
+        """
+
+    @file_paths.setter
+    def file_paths(self, value: Sequence[str | os.PathLike[str]] | None) -> None: ...
+
+    has_file_paths: bool
+    r"""`True` if this `DataTransfer` advertises a list of file paths."""
+
     is_empty: bool
     r"""
-    `True` if this `DataTransfer` carries no data: no plain text, no image, and no
-    user data.
+    `True` if this `DataTransfer` carries no data: no plain text, no image, no
+    file paths, and no user data.
     """
 
     user_data: object | None

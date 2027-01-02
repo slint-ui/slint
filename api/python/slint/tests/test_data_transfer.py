@@ -5,6 +5,8 @@ import gc
 import weakref
 from pathlib import Path
 
+import pytest
+
 import slint
 from slint import DataTransfer
 from slint import slint as native
@@ -14,8 +16,10 @@ def test_default_is_empty() -> None:
     dt = DataTransfer()
     assert dt.has_plain_text is False
     assert dt.has_image is False
+    assert dt.has_file_paths is False
     assert dt.plain_text is None
     assert dt.image is None
+    assert dt.file_paths is None
     assert dt.user_data is None
     assert dt.is_empty is True
 
@@ -86,6 +90,31 @@ def test_assigning_none_clears_image() -> None:
     dt.image = None
     assert dt.has_image is False
     assert dt.image is None
+
+
+def test_file_paths_round_trip() -> None:
+    dt = DataTransfer()
+    dt.file_paths = [Path("dir/a.txt"), "dir/ü b.png"]
+    assert dt.has_file_paths is True
+    assert dt.file_paths == [Path("dir/a.txt"), Path("dir/ü b.png")]
+    assert dt.has_plain_text is False
+    assert dt.is_empty is False
+
+
+def test_assigning_empty_list_or_none_clears_file_paths() -> None:
+    dt = DataTransfer()
+    for empty in ([], None):
+        dt.file_paths = ["a.txt"]
+        dt.file_paths = empty
+        assert dt.has_file_paths is False
+        assert dt.file_paths is None
+        assert dt.is_empty is True
+
+
+def test_file_paths_rejects_single_string() -> None:
+    dt = DataTransfer()
+    with pytest.raises(TypeError):
+        dt.file_paths = "a.txt"
 
 
 def test_user_data_round_trip_dict() -> None:
