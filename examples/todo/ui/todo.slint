@@ -13,7 +13,6 @@ import {
     VerticalBox,
     GridBox,
     StandardButton,
-    Palette,
 } from "std-widgets.slint";
 
 @rust-attr(derive(serde::Serialize, serde::Deserialize))
@@ -41,45 +40,31 @@ export component MainWindow inherits Window {
 
     callback todo-added(string);
     callback remove-done();
-    callback popup_confirmed;
-    callback show_confirm_popup;
+    callback quit-confirmed();
     callback apply_sorting_and_filtering();
-
-    show_confirm_popup => {
-        confirm_popup.show();
-    }
 
     preferred-width: 400px;
     preferred-height: 600px;
 
-    confirm_popup := PopupWindow {
-        x: 40px;
-        y: 100px;
-        width: min(confirm_popup_layout.preferred-width, root.width - 80px);
+    public function confirm-quit() {
+        confirm-dialog.show-modal(WindowModality.window-modal);
+    }
 
-        Rectangle {
-            background: Palette.background;
-            border-color: Palette.border;
-            border-width: 1px;
+    confirm-dialog := Dialog {
+        Text {
+            text: "Some items are not done, are you sure you wish to quit?";
+            wrap: word-wrap;
+            preferred-width: 250px;
         }
 
-        confirm_popup_layout := DialogLayout {
-            confirm_popup_text := Text {
-                text: "Some items are not done, are you sure you wish to quit?";
-                wrap: word-wrap;
-            }
-
-            StandardButton {
-                kind: yes;
-                clicked => {
-                    root.popup_confirmed();
-                }
-            }
-
-            StandardButton {
-                kind: no;
+        StandardButton {
+            kind: yes;
+            clicked => {
+                root.quit-confirmed();
             }
         }
+
+        StandardButton { kind: no; }
     }
 
     VerticalBox {

@@ -1,0 +1,194 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// When the backend can't open a Dialog declared within another component in a window of its own,
+// the Dialog is shown inside the window of that component.
+// It's centered in the window and blocks input to the rest of it.
+// Esc rejects it.
+
+import { StandardButton } from "std-widgets.slint";
+
+component ConfirmDialog inherits Dialog {
+    width: 100px;
+    height: 100px;
+    callback answered();
+    callback canceled();
+
+    TouchArea {
+        clicked => { root.answered(); }
+    }
+
+    StandardButton {
+        kind: cancel;
+        clicked => { root.canceled(); }
+    }
+}
+
+export component TestCase inherits Window {
+    preferred-width: 300px;
+    preferred-height: 300px;
+
+    in-out property <int> dialog-inits;
+    in-out property <int> answers;
+    in-out property <int> cancels;
+    in-out property <int> background-clicks;
+
+    public function open-modal() {
+        confirm.show-modal(WindowModality.window-modal);
+    }
+    public function open() {
+        confirm.show();
+    }
+    public function close-dialog() {
+        confirm.hide();
+    }
+    public function open-popup() {
+        popup.show();
+    }
+
+    TouchArea {
+        clicked => { root.background-clicks += 1; }
+    }
+
+    confirm := ConfirmDialog {
+        init => {
+            root.dialog-inits += 1;
+        }
+        answered => {
+            root.answers += 1;
+            self.hide();
+        }
+        canceled => {
+            root.cancels += 1;
+        }
+    }
+
+    popup := PopupWindow {
+        close-policy: no-auto-close;
+        width: 10px;
+        height: 10px;
+    }
+
+    out property <bool> test: dialog-inits == 0;
+}
+
+/*
+```rust
+use slint::{platform::WindowEvent, platform::PointerEventButton, LogicalPosition};
+
+fn click(window: &slint::Window, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    slint_testing::mock_elapsed_time(50);
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+let instance = TestCase::new().unwrap();
+slint_testing::access_testing_window(instance.window(), |w| w.use_native_dialog(false));
+instance.show().unwrap();
+instance.window().set_size(slint::LogicalSize::new(300., 300.));
+let inner = slint_testing::WindowInner::from_pub(instance.window());
+let dialog_position = || {
+    let popups = inner.sub_windows();
+    assert_eq!(popups.len(), 1, "one dialog is shown");
+    popups[0].embedded_position().expect("the dialog is in the window")
+};
+
+instance.invoke_open_modal();
+assert_eq!(instance.get_dialog_inits(), 1);
+assert!(slint_testing::access_testing_window(instance.window(), |w| w.child_windows()).is_empty());
+assert_eq!(dialog_position(), slint_testing::LogicalPoint::new(100., 100.), "centered");
+
+// Showing it again while it's shown does nothing
+instance.invoke_open_modal();
+assert_eq!(instance.get_dialog_inits(), 1);
+
+// The dialog blocks input to the rest of the window
+click(instance.window(), 10., 10.);
+assert_eq!(instance.get_background_clicks(), 0);
+
+// It stays centered when the window is resized
+instance.window().set_size(slint::LogicalSize::new(500., 400.));
+slint_testing::mock_elapsed_time(1);
+assert_eq!(dialog_position(), slint_testing::LogicalPoint::new(200., 150.));
+instance.window().set_size(slint::LogicalSize::new(300., 300.));
+slint_testing::mock_elapsed_time(1);
+
+// hide() from within the dialog
+click(instance.window(), 150., 120.);
+assert_eq!(instance.get_answers(), 1);
+assert!(inner.sub_windows().is_empty());
+click(instance.window(), 10., 10.);
+assert_eq!(instance.get_background_clicks(), 1, "the window gets input again");
+
+// A new instance is created when showing it again, and hide() from the enclosing component
+instance.invoke_open();
+assert_eq!(instance.get_dialog_inits(), 2);
+dialog_position();
+instance.invoke_close_dialog();
+assert!(inner.sub_windows().is_empty());
+
+// Esc rejects it: it clicks the cancel button and hides the dialog
+instance.invoke_open();
+instance.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+instance.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
+assert_eq!(instance.get_cancels(), 1);
+assert!(inner.sub_windows().is_empty());
+
+// So does its cancel button
+instance.invoke_open();
+let cancel = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Cancel").next();
+cancel.expect("the dialog's cancel button").invoke_accessible_default_action();
+assert_eq!(instance.get_cancels(), 2);
+assert!(inner.sub_windows().is_empty());
+
+// A popup of the same component doesn't close the dialog
+instance.invoke_open();
+instance.invoke_open_popup();
+let roles: Vec<_> = inner.sub_windows().iter().map(|w| w.role).collect();
+assert!(matches!(roles[..], [slint_testing::SubWindowRole::Dialog, slint_testing::SubWindowRole::Popup { .. }]));
+
+// Hiding the window hides the dialog and the popup
+instance.hide().unwrap();
+assert!(inner.sub_windows().is_empty());
+instance.show().unwrap();
+instance.invoke_open();
+assert_eq!(instance.get_dialog_inits(), 6, "it was hidden");
+```
+
+```cpp
+auto handle = TestCase::create();
+const TestCase &instance = *handle;
+slint_testing::set_use_native_dialog(&instance, false);
+handle->show();
+instance.window().set_size(slint::LogicalSize({300., 300.}));
+
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 1);
+assert_eq(slint_testing::active_popup_count(&instance), 1);
+
+// Showing it again while it's shown does nothing
+instance.invoke_open_modal();
+assert_eq(instance.get_dialog_inits(), 1);
+
+// The dialog blocks input to the rest of the window
+slint_testing::send_mouse_click(&instance, 10., 10.);
+assert_eq(instance.get_background_clicks(), 0);
+
+// hide() from within the dialog, which is centered
+slint_testing::send_mouse_click(&instance, 150., 120.);
+assert_eq(instance.get_answers(), 1);
+assert_eq(slint_testing::active_popup_count(&instance), 0);
+slint_testing::send_mouse_click(&instance, 10., 10.);
+assert_eq(instance.get_background_clicks(), 1);
+
+// A new instance is created when showing it again, and hide() from the enclosing component
+instance.invoke_open();
+assert_eq(instance.get_dialog_inits(), 2);
+assert_eq(slint_testing::active_popup_count(&instance), 1);
+instance.invoke_close_dialog();
+assert_eq(slint_testing::active_popup_count(&instance), 0);
+```
+*/

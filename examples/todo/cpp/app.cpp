@@ -35,14 +35,14 @@ AppState create_ui()
         }
     });
 
-    demo->on_popup_confirmed(
+    demo->on_quit_confirmed(
             [demo = slint::ComponentWeakHandle(demo)] { (*demo.lock())->window().hide(); });
 
     demo->window().on_close_requested([todo_model, demo = slint::ComponentWeakHandle(demo)] {
         int count = todo_model->row_count();
         for (int i = 0; i < count; ++i) {
             if (!todo_model->row_data(i)->checked) {
-                (*demo.lock())->invoke_show_confirm_popup();
+                (*demo.lock())->invoke_confirm_quit();
                 return slint::CloseRequestResponse::KeepWindowShown;
             }
         }

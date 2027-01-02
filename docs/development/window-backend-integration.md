@@ -191,11 +191,11 @@ The windows and popups shown from a window form a tree, defined in `internal/cor
 
 - `Native` is a window known to the windowing system, such as a native popup,
   or a window shown with a parent through `show_with_options`.
-- `Embedded` is an `EmbeddedWindow`: a popup drawn at a position inside the nearest native window.
+- `Embedded` is an `EmbeddedWindow`: a popup or a dialog drawn at a position inside the nearest native window.
   It has its own children, such as a popup opened from it.
 
 A native window's children belong to its own `WindowInner`.
-`WindowInner::sub_windows()` returns the sub-windows of one native window, such as popups, in the order they were opened.
+`WindowInner::sub_windows()` returns the sub-windows of one native window, such as popups and in-window dialogs, in the order they were opened.
 That's also their z-order, across all branches of the tree.
 It includes the native sub-windows shown from it, but not their own sub-windows.
 Each child with a role other than `WindowRole::Window` is a sub-window.

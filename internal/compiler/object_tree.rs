@@ -380,12 +380,15 @@ pub struct SubWindow {
 #[derive(Debug, Clone)]
 pub enum SubWindowKind {
     Popup(PopupWindow),
+    /// A `Dialog` declared within another component, shown with `show()` or `show-modal()`.
+    Dialog,
 }
 
 impl SubWindow {
     pub fn as_popup(&self) -> Option<&PopupWindow> {
         match &self.kind {
             SubWindowKind::Popup(p) => Some(p),
+            SubWindowKind::Dialog => None,
         }
     }
 
@@ -400,6 +403,7 @@ impl SubWindow {
                     vis(is_open);
                 }
             }
+            SubWindowKind::Dialog => {}
         }
     }
 }
@@ -910,6 +914,10 @@ impl Component {
         self.root_element.borrow().builtin_type().is_some_and(|b| b.name == "SystemTrayIcon")
     }
 
+    pub fn inherits_dialog(&self) -> bool {
+        self.root_element.borrow().builtin_type().is_some_and(|b| b.name == "Dialog")
+    }
+
     /// Returns the names of aliases to global singletons, exactly as
     /// specified in the .slint markup (not normalized).
     pub fn global_aliases(&self) -> Vec<SmolStr> {
@@ -942,6 +950,19 @@ impl Component {
     /// Panics if the Self::parent_element member is currently mutably borrowed
     pub fn parent_element(&self) -> Option<ElementRc> {
         self.parent_element.borrow().upgrade()
+    }
+
+    /// Whether this is a `Dialog` that its enclosing component opens with `show()` or `show-modal()`,
+    /// as opposed to one shown from native code or laid out in place.
+    pub fn is_dialog_sub_window(&self) -> bool {
+        self.parent_element()
+            .and_then(|parent| parent.borrow().enclosing_component.upgrade())
+            .is_some_and(|enclosing| {
+                enclosing.sub_windows.borrow().iter().any(|s| {
+                    std::ptr::eq(Rc::as_ptr(&s.component), self)
+                        && matches!(s.kind, SubWindowKind::Dialog)
+                })
+            })
     }
 
     /// Whether a state of this component changes `property_name` on its root element

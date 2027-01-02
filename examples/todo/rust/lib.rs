@@ -55,25 +55,22 @@ fn init() -> Result<State, slint::PlatformError> {
     });
 
     let weak_window = main_window.as_weak();
-    main_window.on_popup_confirmed(move || {
-        let window = weak_window.unwrap();
-        window.hide().unwrap();
+    main_window.on_quit_confirmed(move || {
+        weak_window.unwrap().hide().unwrap();
     });
 
-    {
+    main_window.window().on_close_requested({
         let weak_window = main_window.as_weak();
         let todo_model = todo_model.clone();
-        main_window.window().on_close_requested(move || {
-            let window = weak_window.unwrap();
-
+        move || {
             if todo_model.iter().any(|t| !t.checked) {
-                window.invoke_show_confirm_popup();
+                weak_window.unwrap().invoke_confirm_quit();
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
                 slint::CloseRequestResponse::HideWindow
             }
-        });
-    }
+        }
+    });
 
     main_window.on_apply_sorting_and_filtering({
         let weak_window = main_window.as_weak();

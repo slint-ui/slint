@@ -1,0 +1,84 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+//edition: 1.19
+
+// Before edition 1.20, the accept and reject buttons hide a Dialog opened with `show()`,
+// but not one shown from native code. Esc and closing the window don't click its reject button either.
+
+import { StandardButton } from "std-widgets.slint";
+
+export component NativeDialog inherits Dialog {
+    Rectangle {
+        preferred-width: 100px;
+        preferred-height: 100px;
+    }
+
+    ok-button := StandardButton { kind: ok; }
+    cancel-button := StandardButton { kind: cancel; }
+}
+
+export component TestCase inherits Window {
+    width: 300px;
+    height: 300px;
+
+    in-out property <int> cancels;
+
+    public function open() {
+        nested.show();
+    }
+
+    nested := Dialog {
+        width: 100px;
+        height: 100px;
+
+        TouchArea { }
+
+        StandardButton {
+            kind: cancel;
+            clicked => { root.cancels += 1; }
+        }
+    }
+}
+
+/*
+```rust
+use slint::platform::{PointerEventButton, WindowEvent};
+use std::{cell::Cell, rc::Rc};
+
+let click = |window: &slint::Window, x: f32, y: f32| {
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+};
+
+let native = NativeDialog::new().unwrap();
+let clicks = Rc::new(Cell::new(0));
+native.on_ok_clicked({ let clicks = clicks.clone(); move || clicks.set(clicks.get() + 1) });
+native.on_cancel_clicked({ let clicks = clicks.clone(); move || clicks.set(clicks.get() + 10) });
+native.show().unwrap();
+for (id, expected) in [("ok-button", 1), ("cancel-button", 11)] {
+    let id = format!("NativeDialog::{id}");
+    let button = slint_testing::ElementHandle::find_by_element_id(&native, &id).next().unwrap();
+    let (pos, size) = (button.absolute_position(), button.size());
+    click(native.window(), pos.x + size.width / 2., pos.y + size.height / 2.);
+    assert_eq!(clicks.get(), expected);
+    assert!(native.window().is_visible(), "{id} hid the dialog");
+}
+native.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+assert!(native.window().is_visible());
+native.window().dispatch_event(WindowEvent::CloseRequested);
+assert!(!native.window().is_visible());
+assert_eq!(clicks.get(), 11);
+
+let instance = TestCase::new().unwrap();
+instance.show().unwrap();
+instance.invoke_open();
+let dialog = slint_testing::access_testing_window(instance.window(), |w| w.child_windows())[0].clone();
+let size = dialog.window().size().to_logical(dialog.window().scale_factor());
+click(dialog.window(), size.width - 20., size.height - 20.);
+assert_eq!(instance.get_cancels(), 1);
+assert!(!dialog.window().is_visible());
+```
+*/

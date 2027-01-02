@@ -1,0 +1,158 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Esc and closing the window click the cancel button of a Dialog, or its only reject button,
+// unless the button is disabled or the application keeps the window open.
+
+import { Button, StandardButton } from "std-widgets.slint";
+
+export component SaveDialog inherits Dialog {
+    in property <bool> can-cancel: true;
+    out property <string> clicked;
+
+    Rectangle {
+        preferred-width: 100px;
+        preferred-height: 100px;
+    }
+
+    StandardButton { kind: yes; clicked => { root.clicked += "yes,"; } }
+    StandardButton { kind: no; clicked => { root.clicked += "no,"; } }
+    StandardButton {
+        kind: cancel;
+        enabled: root.can-cancel;
+        clicked => { root.clicked += "cancel,"; }
+    }
+}
+
+export component AmbiguousDialog inherits Dialog {
+    out property <string> clicked;
+
+    Rectangle {
+        preferred-width: 100px;
+        preferred-height: 100px;
+    }
+
+    StandardButton { kind: no; clicked => { root.clicked += "no,"; } }
+    StandardButton { kind: abort; clicked => { root.clicked += "abort,"; } }
+}
+
+global Log {
+    in-out property <string> text;
+}
+
+component LoggingStandardButton inherits StandardButton {
+    clicked => { Log.text += "standard,"; }
+}
+
+component LoggingButton {
+    callback clicked <=> inner.clicked;
+    inner := Button {
+        text: "Custom";
+        clicked => { Log.text += "custom,"; }
+    }
+}
+
+component DerivedLoggingButton inherits LoggingButton { }
+
+// The buttons' own handlers run although the Dialog adds code to them.
+export component InheritedHandlerDialog inherits Dialog {
+    out property <string> log: Log.text;
+
+    Rectangle {
+        preferred-width: 100px;
+        preferred-height: 100px;
+    }
+
+    LoggingStandardButton { kind: cancel; }
+    accept-button := DerivedLoggingButton { dialog-button-role: accept; }
+
+    public function click-accept() {
+        accept-button.clicked();
+    }
+}
+
+export component TestCase inherits Window {
+    out property <bool> test: true;
+}
+
+/*
+```rust
+use slint::platform::{Key, WindowEvent};
+use std::{cell::Cell, rc::Rc};
+
+let press_escape = |window: &slint::Window| {
+    window.dispatch_event(WindowEvent::KeyPressed { text: Key::Escape.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: Key::Escape.into() });
+};
+
+// The cancel button wins over the no button before it
+let dialog = SaveDialog::new().unwrap();
+dialog.show().unwrap();
+press_escape(dialog.window());
+assert_eq!(dialog.get_clicked(), "cancel,");
+assert!(!dialog.window().is_visible());
+dialog.show().unwrap();
+dialog.window().dispatch_event(WindowEvent::CloseRequested);
+assert_eq!(dialog.get_clicked(), "cancel,cancel,");
+assert!(!dialog.window().is_visible());
+
+// A disabled cancel button keeps the dialog open
+dialog.set_can_cancel(false);
+dialog.show().unwrap();
+press_escape(dialog.window());
+dialog.window().dispatch_event(WindowEvent::CloseRequested);
+assert_eq!(dialog.get_clicked(), "cancel,cancel,");
+assert!(dialog.window().is_visible());
+dialog.set_can_cancel(true);
+
+// The application can keep the dialog open, and then nothing is clicked
+let requests = Rc::new(Cell::new(0));
+let response = Rc::new(Cell::new(slint::CloseRequestResponse::KeepWindowShown));
+dialog.window().on_close_requested({
+    let (requests, response) = (requests.clone(), response.clone());
+    move || {
+        requests.set(requests.get() + 1);
+        response.get()
+    }
+});
+press_escape(dialog.window());
+dialog.window().dispatch_event(WindowEvent::CloseRequested);
+assert_eq!(requests.get(), 2);
+assert_eq!(dialog.get_clicked(), "cancel,cancel,");
+assert!(dialog.window().is_visible());
+response.set(slint::CloseRequestResponse::HideWindow);
+dialog.window().dispatch_event(WindowEvent::CloseRequested);
+assert_eq!(requests.get(), 3);
+assert_eq!(dialog.get_clicked(), "cancel,cancel,cancel,");
+assert!(!dialog.window().is_visible());
+
+// Without a cancel button, several reject buttons are ambiguous
+let dialog = AmbiguousDialog::new().unwrap();
+dialog.show().unwrap();
+press_escape(dialog.window());
+assert!(dialog.window().is_visible());
+dialog.window().dispatch_event(WindowEvent::CloseRequested);
+assert!(!dialog.window().is_visible());
+assert_eq!(dialog.get_clicked(), "");
+
+let dialog = InheritedHandlerDialog::new().unwrap();
+let canceled = Rc::new(Cell::new(0));
+dialog.on_cancel_clicked({ let canceled = canceled.clone(); move || canceled.set(canceled.get() + 1) });
+dialog.show().unwrap();
+press_escape(dialog.window());
+assert_eq!(dialog.get_log(), "standard,");
+assert_eq!(canceled.get(), 1);
+assert!(!dialog.window().is_visible());
+dialog.show().unwrap();
+dialog.invoke_click_accept();
+assert_eq!(dialog.get_log(), "standard,custom,");
+assert!(!dialog.window().is_visible());
+```
+
+```cpp
+auto handle = InheritedHandlerDialog::create();
+const InheritedHandlerDialog &instance = *handle;
+instance.invoke_click_accept();
+assert_eq(instance.get_log(), "custom,");
+```
+*/
