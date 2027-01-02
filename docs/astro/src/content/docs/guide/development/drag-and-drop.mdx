@@ -2,8 +2,6 @@
 title: Drag and Drop
 description: DragArea and DropArea elements.
 ---
-{/* cSpell: ignore cout endl */}
-
 import Link from '@slint/common-files/src/components/Link.astro';
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
@@ -104,10 +102,17 @@ fn main() {
     let api = app.global::<Api>();
     api.on_string_to_transfer(Into::into);
     // A helper for reading plain text from a `DataTransfer` is also supplied.
-    api.on_transfer_to_string(|data| data.plain_text().unwrap_or_default());
+    api.on_transfer_to_string(|data| {
+        // Files dropped from another application
+        if let Ok(paths) = data.file_paths() {
+            let paths: Vec<_> = paths.map(|path| path.display().to_string()).collect();
+            return paths.join("\n").into();
+        }
+        data.plain_text().unwrap_or_default()
+    });
     api.on_can_drop(|data| {
         // This helper abstracts over various "plain text" MIME types
-        data.has_plain_text()
+        data.has_plain_text() || data.has_file_paths()
     });
     // ...
 }
@@ -126,11 +131,19 @@ int main()
     api.on_string_to_transfer(
             [](const slint::SharedString &text) { return slint::DataTransfer(text); });
     // A helper for reading plain text from a `DataTransfer` is also supplied.
-    api.on_transfer_to_string(
-            [](const slint::DataTransfer &data) { return data.plain_text().value_or(""); });
+    api.on_transfer_to_string([](const slint::DataTransfer &data) {
+        // Files dropped from another application
+        if (auto paths = data.file_paths()) {
+            std::string text;
+            for (const auto &path : *paths)
+                text += path.string() + "\n";
+            return slint::SharedString(text);
+        }
+        return data.plain_text().value_or("");
+    });
     api.on_can_drop([](const slint::DataTransfer &data) {
         // This helper abstracts over various "plain text" MIME types
-        return data.has_plain_text();
+        return data.has_plain_text() || data.has_file_paths();
     });
     // ...
 }
@@ -186,71 +199,8 @@ class App(slint.loader.example.Example):
 
 ## Drops from Other Applications
 
-A <Link type="DropArea" /> accepts files that the user drags from a file manager, and text and images from other applications.
-Support depends on the [backend](/guide/backends-and-renderers/backends_and_renderers/) and the platform:
+On Windows, macOS, and Linux, a <Link type="DropArea" /> also accepts files that the user drags from a file manager, and text and images from other applications.
+On the other platforms, and with the LinuxKMS backend, drag and drop works only within the window.
 
-| Backend                             | Windows | macOS | Linux with X11 | Linux with Wayland |
-|-------------------------------------|---------|-------|----------------|--------------------|
-| winit, the default, from Slint 1.20 | Yes     | Yes   | Yes            | No                 |
-| Qt, from Slint 1.18                 | Yes     | Yes   | Yes            | Yes                |
-
-On Android, iOS, the web, and with the LinuxKMS backend, drag and drop works only within the window.
-
-Read the paths of dropped files in Rust or C++.
-The Node.js and Python APIs don't provide them.
-
-```slint
-export global Api {
-    pure callback has-files(data-transfer) -> bool;
-    callback open-files(data-transfer);
-}
-
-export component Example inherits Window {
-    width: 300px;
-    height: 200px;
-
-    drop := DropArea {
-        can-drop(event) => {
-            Api.has-files(event.data) ? DragAction.copy : DragAction.none
-        }
-        dropped(event) => {
-            Api.open-files(event.data);
-            return DragAction.copy;
-        }
-    }
-    Text { text: drop.has-drag ? "Release to open" : "Drop files here"; }
-}
-```
-
-<Tabs syncKey="dev-language">
-<TabItem label="Rust" icon="seti:rust">
-
-```rust
-let api = app.global::<Api>();
-api.on_has_files(|data| data.has_file_paths());
-api.on_open_files(|data| {
-    if let Ok(paths) = data.file_paths() {
-        for path in paths {
-            println!("{}", path.display());
-        }
-    }
-});
-```
-
-</TabItem>
-<TabItem label="C++" icon="seti:cpp">
-
-```cpp
-const auto &api = app->global<Api>();
-api.on_has_files([](const slint::DataTransfer &data) { return data.has_file_paths(); });
-api.on_open_files([](const slint::DataTransfer &data) {
-    if (auto paths = data.file_paths()) {
-        for (const auto &path : *paths) {
-            std::cout << path.string() << std::endl;
-        }
-    }
-});
-```
-
-</TabItem>
-</Tabs>
+In Rust and C++, you can get the paths of the dropped files, as in the example above.
+This isn't possible in Node.js and Python yet.
