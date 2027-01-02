@@ -82,6 +82,17 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.package_suffix }}
                   path: ${{ runner.workspace }}/cppbuild/Slint-cpp-*
+            # CMake can't use the installer, so make an archive too
+            - name: cpack archive (windows)
+              if: runner.os == 'Windows'
+              working-directory: ${{ runner.workspace }}/cppbuild
+              run: cpack -C Release -G TGZ -B archive
+            - name: "Upload C++ archive (windows)"
+              if: runner.os == 'Windows'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: cpp_bin-archive-${{ matrix.package_suffix }}
+                  path: ${{ runner.workspace }}/cppbuild/archive/Slint-cpp-*.tar.gz
 
     cmake_package_mcu_arm:
         env:
@@ -198,6 +209,59 @@ jobs:
               with:
                   name: cpp_bin-${{ matrix.rust_target }}
                   path: build/Slint-cpp-*
+
+    # A small archive for CMake's FetchContent, which downloads the package for the target platform
+    cmake_package_prebuilt:
+        needs: [cmake_package_desktop, cmake_package_arm_linux, cmake_slint_compiler]
+        runs-on: ubuntu-22.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: cpp_bin-*
+                  path: packages
+                  merge-multiple: true
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: slint-compiler-bin-*
+                  path: packages
+                  merge-multiple: true
+            - name: Create the archive
+              run: ./scripts/package_cpp_prebuilt.sh slint-cpp-prebuilt.tar.gz packages/*.tar.gz
+            - name: "Upload the archive"
+              uses: actions/upload-artifact@v7
+              with:
+                  name: cpp_bin-prebuilt
+                  path: slint-cpp-prebuilt.tar.gz
+
+    cmake_package_prebuilt_test:
+        needs: [cmake_package_prebuilt]
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-22.04, ubuntu-22.04-arm, macos-15, windows-2022, windows-11-arm]
+        runs-on: ${{ matrix.os }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: ./.github/actions/install-linux-dependencies
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: cpp_bin-*
+                  path: packages
+                  merge-multiple: true
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: slint-compiler-bin-*
+                  path: packages
+                  merge-multiple: true
+            - name: Build and run a program
+              shell: bash
+              run: |
+                  cmake -S api/cpp/tests/prebuilt -B build -DSLINT_PREBUILT_BASE_URL="${{ github.workspace }}/packages"
+                  # Configure again, with the values in the cache
+                  cmake build
+                  cmake --build build --config Release
+                  ctest --test-dir build -C Release --output-on-failure
 
     cmake_slint_compiler:
         env:

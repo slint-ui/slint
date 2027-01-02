@@ -671,6 +671,7 @@ jobs:
                   mkdir artifacts
                   mv Slint-cpp-*-win64*.exe artifacts/
                   mv Slint-cpp-*.tar.gz artifacts/
+                  mv slint-cpp-prebuilt.tar.gz artifacts/
                   mv slint-viewer-*.tar.gz artifacts/
                   mv slint-viewer-*.zip artifacts/
                   mv slint-lsp-*.tar.gz artifacts/

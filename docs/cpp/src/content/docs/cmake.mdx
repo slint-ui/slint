@@ -26,6 +26,41 @@ To install Slint, either download the [binary packages](#install-binary-packages
 ### Install Binary Packages
 
 The Slint binary packages work without any Rust development environment.
+On Debian and Ubuntu, install the libraries that they use:
+
+```sh
+sudo apt install libfontconfig1 libgbm1 libinput10 libxkbcommon0
+```
+
+The easiest way is to let CMake download them.
+Add the following to your `CMakeLists.txt`, where "XXX" is the version of the [latest release](https://github.com/slint-ui/slint/releases):
+
+```cmake
+include(FetchContent)
+FetchContent_Declare(Slint URL https://github.com/slint-ui/slint/releases/download/vXXX/slint-cpp-prebuilt.tar.gz)
+FetchContent_MakeAvailable(Slint)
+```
+
+CMake downloads only the package for the platform you build for:
+
+* Linux on x86-64, arm64, and armhf
+* macOS on Apple silicon
+* Windows on x86-64 and arm64, with MSVC
+
+This also works when cross-compiling, for example with a Yocto SDK.
+
+On Windows, copy the Slint DLL next to your program, so that it's found:
+
+```cmake
+add_custom_command(TARGET my_application POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_RUNTIME_DLLS:my_application> $<TARGET_FILE_DIR:my_application>
+    COMMAND_EXPAND_LISTS)
+```
+
+To download from your own server, copy `slint-cpp-prebuilt.tar.gz` and the packages there.
+Then use its address in `FetchContent_Declare`, and set the CMake variable `SLINT_PREBUILT_BASE_URL` to the directory of the packages.
+
+Alternatively, download and install a single package yourself.
 
 Steps:
 
@@ -35,11 +70,6 @@ Steps:
    For microcontrollers, see the [microcontroller guides](../mcu/intro/).
 
 3. Unpack the downloaded archive (Linux) or run the installer executable (Windows).
-   On Debian and Ubuntu, also install the libraries that the package uses:
-
-   ```sh
-   sudo apt install libfontconfig1 libgbm1 libinput10 libxkbcommon0
-   ```
 
 4. Set environment variables
 

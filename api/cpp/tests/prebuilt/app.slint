@@ -1,0 +1,13 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+export global Logic {
+    in property <int> value;
+    out property <int> doubled: value * 2;
+}
+
+export component App inherits Window {
+    Text {
+        text: Logic.doubled;
+    }
+}

@@ -159,6 +159,7 @@ material_components:
 
 api_cpp:
  - 'api/cpp/**'
+ - 'scripts/package_cpp_prebuilt.sh'
  - 'cmake/**'
  - 'tools/compiler/**'
  - 'internal/compiler/generator/cpp*{,/**}'
@@ -169,6 +170,8 @@ api_cpp:
 cpp_cmake_config:
  - 'api/cpp/{CMakeLists.txt,Cargo.toml}'
  - 'api/cpp/cmake/**'
+ - 'api/cpp/tests/prebuilt/**'
+ - 'scripts/package_cpp_prebuilt.sh'
  - 'cmake/**'
 
 # What the C++ test driver's live-preview mode exercises beyond its normal mode.
