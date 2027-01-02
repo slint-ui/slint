@@ -69,13 +69,13 @@ impl UnusedBudget {
     }
 }
 
-/// Returns the size in bytes that `SLINT_IMAGE_CACHE_SIZE` sets in MB.
+/// Returns the size in bytes that `SLINT_IMAGE_CACHE_SIZE` sets in MiB.
 fn size_from_env() -> Option<usize> {
     let value = std::env::var("SLINT_IMAGE_CACHE_SIZE").ok()?;
     match value.trim().parse::<usize>() {
         Ok(megabytes) => Some(megabytes.saturating_mul(1024 * 1024)),
         Err(_) => {
-            crate::debug_log!("Ignoring SLINT_IMAGE_CACHE_SIZE={value}: expected a size in MB");
+            crate::debug_log!("Ignoring SLINT_IMAGE_CACHE_SIZE={value}: expected a size in MiB");
             None
         }
     }
@@ -108,6 +108,16 @@ impl<K: CacheKey, V> Entries<K, V> {
             self.total_weight -= old.weight;
         }
     }
+
+    fn remove_if(&mut self, remove: impl Fn(&Entry<V>) -> bool) {
+        self.entries.retain(|_, entry| {
+            let dropped = remove(entry);
+            if dropped {
+                self.total_weight -= entry.weight;
+            }
+            !dropped
+        });
+    }
 }
 
 /// The entries of a cache, whatever their type, for [`drop_unused`] to drop some of them.
@@ -130,19 +140,23 @@ fn drop_unused(counted: &[&dyn Trim], dropped: &[&dyn Trim], budget: usize, kept
     for cache in counted {
         cache.unused(kept_since, &mut unused);
     }
-    let mut remaining: usize = unused.iter().map(|(_, weight)| weight).sum();
+    let remaining: usize = unused.iter().map(|(_, weight)| weight).sum();
     if remaining <= budget {
         return;
     }
-    unused.sort_unstable_by_key(|(last_use, _)| *last_use);
-    let cutoff = unused.into_iter().find_map(|(last_use, weight)| {
-        remaining -= weight;
-        (remaining <= budget).then_some(last_use)
-    });
-    let Some(cutoff) = cutoff else { return };
+    let Some(cutoff) = eviction_cutoff(unused, remaining - budget) else { return };
     for cache in dropped {
         cache.drop_unused(kept_since, cutoff);
     }
+}
+
+/// Returns the cutoff for evicting at least `needed` bytes, or `None` if the candidates don't suffice.
+fn eviction_cutoff(mut unused: Vec<(u64, usize)>, mut needed: usize) -> Option<u64> {
+    unused.sort_unstable_by_key(|(last_use, _)| *last_use);
+    unused.into_iter().find_map(|(last_use, weight)| {
+        needed = needed.saturating_sub(weight);
+        (needed == 0).then_some(last_use)
+    })
 }
 
 /// Identifies what an image cache keeps.
@@ -188,14 +202,9 @@ impl<K: CacheKey, V> Trim for ImageCache<K, V> {
     }
 
     fn drop_unused(&self, kept_since: u64, cutoff: u64) {
-        let Entries { entries, total_weight } = &mut *self.entries.borrow_mut();
-        entries.retain(|_, entry| {
-            let dropped = entry.is_unused(kept_since) && entry.last_use <= cutoff;
-            if dropped {
-                *total_weight -= entry.weight;
-            }
-            !dropped
-        });
+        self.entries
+            .borrow_mut()
+            .remove_if(|entry| entry.is_unused(kept_since) && entry.last_use <= cutoff);
     }
 }
 
@@ -319,6 +328,8 @@ pub struct ImageCaches {
     uses: UseCounter,
     renderers: RefCell<HashMap<TypeId, Rc<dyn AnyImageCache>>>,
     svg_cache: SvgCache,
+    #[cfg(feature = "svg")]
+    svg_rasters: core::cell::OnceCell<alloc::boxed::Box<SvgRasters>>,
     /// The `<img>` elements by what they load.
     /// Loads of one source share an element, which loads asynchronously and becomes one texture.
     #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
@@ -342,6 +353,8 @@ impl ImageCaches {
                 #[cfg(feature = "svg")]
                 ImageCache::new(uses.clone()),
             ),
+            #[cfg(feature = "svg")]
+            svg_rasters: Default::default(),
             #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
             html_images: ImageCache::new(uses.clone()),
             budget: RefCell::new(UnusedBudget::with_size(size)),
@@ -366,8 +379,18 @@ impl ImageCaches {
         &self.svg_cache
     }
 
+    #[cfg(feature = "svg")]
+    fn svg_rasters(&self) -> &SvgRasters {
+        self.svg_rasters.get_or_init(|| {
+            alloc::boxed::Box::new(SvgRasters {
+                images: ImageCache::new(self.uses.clone()),
+                frame_ends: Default::default(),
+            })
+        })
+    }
+
     /// Returns the SVG document of `key`, or parses it with `parse`.
-    /// It drops the least recently used documents that nothing holds, beyond the budget,
+    /// It drops idle SVG documents and rasters beyond the budget,
     /// since documents can be loaded while no window is drawn.
     #[cfg(feature = "svg")]
     pub(super) fn load_svg(
@@ -381,7 +404,14 @@ impl ImageCaches {
             Some((svg, weight))
         })?;
         let budget = self.budget.borrow().get().unwrap_or(BUDGET_BEFORE_DRAWING);
-        self.with_caches(|all| drop_unused(all, &[&self.svg_cache.0], budget, u64::MAX));
+        self.with_caches(|all| {
+            let documents = &self.svg_cache.0;
+            if let Some(rasters) = self.svg_rasters.get() {
+                drop_unused(all, &[documents, &**rasters], budget, u64::MAX);
+            } else {
+                drop_unused(all, &[documents], budget, u64::MAX);
+            }
+        });
         Some(svg)
     }
 
@@ -412,7 +442,13 @@ impl ImageCaches {
     /// What was used since the window's previous drawing is kept,
     /// since the window may draw it again without holding it.
     pub fn trim_after_drawing(&self, window_size: PhysicalSize, last_drawing: &LastDrawing) {
-        let kept_since = last_drawing.0.replace(self.uses.next_use());
+        let frame_end = self.uses.next_use();
+        let kept_since = last_drawing.0.replace(frame_end);
+        #[cfg(feature = "svg")]
+        if let Some(rasters) = self.svg_rasters.get() {
+            let [_, previous, last] = rasters.frame_ends.get();
+            rasters.frame_ends.set([previous, last, frame_end]);
+        }
         self.budget.borrow_mut().window_drawn(window_size);
         let Some(budget) = self.budget.borrow().get() else { return };
         self.with_caches(|caches| drop_unused(caches, caches, budget, kept_since));
@@ -425,7 +461,12 @@ impl ImageCaches {
         let mut caches: Vec<&dyn Trim> =
             renderers.iter().map(|cache| &**cache as &dyn Trim).collect();
         #[cfg(feature = "svg")]
-        caches.push(&self.svg_cache.0);
+        {
+            caches.push(&self.svg_cache.0);
+            if let Some(rasters) = self.svg_rasters.get() {
+                caches.push(&**rasters);
+            }
+        }
         #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
         caches.push(&self.html_images);
         f(&caches);
@@ -468,6 +509,175 @@ impl<K: CacheKey + 'static, V: 'static> RendererImageCache<K, V> {
     /// Like [`ImageCaches::trim_after_drawing`].
     pub fn trim_after_drawing(&self, window_size: PhysicalSize, last_drawing: &LastDrawing) {
         self.caches.trim_after_drawing(window_size, last_drawing);
+    }
+}
+
+/// A window resize can request a different size on every frame.
+/// Wait for a second draw at the same size before retaining pixels.
+#[cfg(feature = "svg")]
+struct SvgRaster {
+    /// Detect a reload without keeping the parsed document alive.
+    document: alloc::rc::Weak<super::ParsedSVG>,
+    size: euclid::Size2D<u32, crate::lengths::PhysicalPx>,
+    pixels: Option<SharedImageBuffer>,
+}
+
+#[cfg(feature = "svg")]
+struct SvgRasters {
+    images: ImageCache<ImageCacheKey, SvgRaster>,
+    /// Use counters at the end of the last three drawings, oldest first.
+    frame_ends: Cell<[u64; 3]>,
+}
+
+#[cfg(feature = "svg")]
+impl Trim for SvgRasters {
+    fn total_weight(&self) -> usize {
+        self.images.total_weight()
+    }
+
+    fn unused(&self, kept_since: u64, unused: &mut Vec<(u64, usize)>) {
+        // Loading another SVG between frames can trim documents. Counting pixels from
+        // the latest frame as idle here could evict the very document they depend on.
+        self.images.unused(kept_since.min(self.frame_ends.get()[1]), unused);
+    }
+
+    fn drop_unused(&self, kept_since: u64, cutoff: u64) {
+        // Documents are trimmed first. Pixels whose document is gone can never be reused.
+        let kept_since = kept_since.min(self.frame_ends.get()[1]);
+        self.images.entries.borrow_mut().remove_if(|entry| {
+            (entry.last_use <= cutoff && entry.is_unused(kept_since))
+                || entry.data.as_ref().is_some_and(|raster| raster.document.strong_count() == 0)
+        });
+    }
+}
+
+#[cfg(feature = "svg")]
+impl SvgRasters {
+    fn make_room_for_large_raster(&self, budget: usize, additional: usize) -> bool {
+        let mut cache = self.images.entries.borrow_mut();
+        let target = budget - additional;
+        if cache.total_weight <= target {
+            return true;
+        }
+
+        // A background must sit out a full frame before another can replace it.
+        // Give icons an extra frame, since a partial repaint may skip them.
+        let [icons, backgrounds, _] = self.frame_ends.get();
+        let idle = |entry: &Entry<SvgRaster>| {
+            entry.last_use <= if entry.weight > budget / 4 { backgrounds } else { icons }
+        };
+        let needed = cache.total_weight - target;
+        let candidates = cache.entries.values().filter(|e| idle(e));
+        if candidates.clone().map(|e| e.weight).sum::<usize>() < needed {
+            return false;
+        }
+        let unused = candidates.map(|e| (e.last_use, e.weight)).collect();
+        let Some(cutoff) = eviction_cutoff(unused, needed) else { return false };
+        cache.remove_if(|entry| entry.last_use <= cutoff && idle(entry));
+        true
+    }
+
+    fn render(
+        &self,
+        key: &ImageCacheKey,
+        document: &Rc<super::ParsedSVG>,
+        size: euclid::Size2D<u32, crate::lengths::PhysicalPx>,
+        budget: usize,
+        last_use: u64,
+    ) -> Option<SharedImageBuffer> {
+        let metadata = key.data_size() + core::mem::size_of::<SvgRaster>();
+        let mut cache = self.images.entries.borrow_mut();
+        let Entries { entries, total_weight } = &mut *cache;
+        let repeated = if let Some(entry) = entries.get_mut(key)
+            && let Some(raster) = entry.data.as_mut().and_then(Rc::get_mut)
+        {
+            entry.last_use = last_use;
+            if raster.size != size || raster.document.as_ptr() != Rc::as_ptr(document) {
+                raster.size = size;
+                raster.document = Rc::downgrade(document);
+                raster.pixels = None;
+                *total_weight -= entry.weight - metadata;
+                entry.weight = metadata;
+                drop(cache);
+                return document.render_to_buffer(Some(size));
+            }
+            if let Some(pixels) = &raster.pixels {
+                return Some(pixels.clone());
+            }
+            true
+        } else {
+            false
+        };
+        drop(cache);
+
+        let pixels = document.render_to_buffer(Some(size))?;
+        let bytes = buffer_weight(&pixels);
+        let weight = metadata.saturating_add(bytes);
+        let additional = if repeated { bytes } else { metadata };
+        if weight > budget
+            || (weight > budget / 4 && !self.make_room_for_large_raster(budget, additional))
+        {
+            return Some(pixels);
+        }
+
+        let raster = SvgRaster {
+            document: Rc::downgrade(document),
+            size,
+            pixels: repeated.then(|| pixels.clone()),
+        };
+        self.images.entries.borrow_mut().insert(
+            key.clone(),
+            Entry {
+                data: Some(Rc::new(raster)),
+                weight: if repeated { weight } else { metadata },
+                last_use,
+            },
+        );
+        if self.total_weight() > budget {
+            // Leave room for more icons to avoid sorting the cache on every insertion.
+            // Draw commands own their pixels, so even this frame's entries can be evicted.
+            let rasters: &[&dyn Trim] = &[&self.images];
+            drop_unused(rasters, rasters, budget - budget / 32, u64::MAX);
+        }
+        Some(pixels)
+    }
+}
+
+impl RendererImageCache<ImageCacheKey, SharedImageBuffer> {
+    /// Creates a software renderer cache with a budget that includes the first frame.
+    pub fn for_drawing(caches: Rc<ImageCaches>, window_size: PhysicalSize) -> Self {
+        if cfg!(feature = "svg") {
+            caches.budget.borrow_mut().window_drawn(window_size);
+        }
+        Self::new(caches)
+    }
+
+    /// Renders an image for software drawing.
+    /// A second request for the same SVG at the same size can retain its pixels for later draws.
+    pub fn render_to_buffer(
+        &self,
+        image: &super::ImageInner,
+        size: euclid::Size2D<u32, crate::lengths::PhysicalPx>,
+    ) -> Option<SharedImageBuffer> {
+        #[cfg(feature = "svg")]
+        if let super::ImageInner::Encoded(encoded) = image
+            && image.is_svg()
+        {
+            let Some(budget @ 1..) = self.caches.budget.borrow().get() else {
+                return self.svg_cache().get(encoded)?.render_to_buffer(Some(size));
+            };
+            // Age the pixels before their document so trimming can free just the pixels.
+            let last_use = self.caches.uses.next_use();
+            let svg = self.svg_cache().get(encoded)?;
+            return self.caches.svg_rasters().render(
+                encoded.source(),
+                &svg,
+                size,
+                budget,
+                last_use,
+            );
+        }
+        self.svg_cache().render_to_buffer(image, Some(size))
     }
 }
 
@@ -582,6 +792,342 @@ mod tests {
         let data = crate::SharedVector::from_slice(&[0; 1000]);
         assert!(cache.get_or_create(ImageCacheKey::Data(data.into()), || None).is_none());
         assert!(cache.total_weight() >= 1000);
+    }
+
+    #[cfg(feature = "svg")]
+    mod svg_rasters {
+        use super::*;
+        use crate::graphics::Image;
+
+        type SoftwareCache = RendererImageCache<ImageCacheKey, SharedImageBuffer>;
+
+        fn svg(color: u32) -> Image {
+            let source = alloc::format!(
+                r##"<svg width="1" height="1" xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1" fill="#{color:06x}"/></svg>"##
+            );
+            Image::load_from_svg_data(source.as_bytes()).unwrap()
+        }
+
+        fn draw(cache: &SoftwareCache, image: &Image, side: u32) -> SharedImageBuffer {
+            cache.render_to_buffer(&image.0, euclid::size2(side, side)).unwrap()
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn reuse_requires_the_same_document_and_size() {
+            // Windows can share a raster after two matching draws.
+            // Changing size starts over.
+            let caches = caches(BUDGET);
+            let first = SoftwareCache::for_drawing(caches.clone(), window());
+            let second = SoftwareCache::for_drawing(caches.clone(), window());
+            let image = svg(0xff0000);
+            let a = draw(&first, &image, 100);
+            let b = draw(&second, &image, 100);
+            assert_ne!(a, b);
+            assert_eq!(b, draw(&first, &image, 100));
+            assert_ne!(b, draw(&second, &svg(0x0000ff), 100));
+            assert_eq!(draw(&first, &image, 50).size().width, 50);
+            assert_ne!(b, draw(&first, &image, 100));
+            let c = draw(&first, &image, 100);
+            assert_eq!(c, draw(&second, &image, 100));
+
+            // Reloading a document under the same key invalidates the old pixels.
+            let documents: &[&dyn Trim] = &[&caches.svg_cache.0];
+            drop_unused(documents, documents, 0, u64::MAX);
+            assert_eq!(caches.svg_cache.0.total_weight(), 0);
+            assert_ne!(c, draw(&first, &image, 100));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn first_drawing_obeys_the_budget() {
+            // Two items can request the same oversized SVG before the first post-draw trim.
+            let image = svg(0);
+            for fixed in [None, Some(0), Some(1024)] {
+                let caches = Rc::new(ImageCaches::with_budget(fixed));
+                let cache = SoftwareCache::for_drawing(caches.clone(), window());
+                let rasters = caches.svg_rasters();
+                let side = if fixed.is_some() { 100 } else { 200 };
+                let _ = draw(&cache, &image, side);
+                let a = draw(&cache, &image, side);
+                assert_ne!(a, draw(&cache, &image, side));
+                assert_eq!(rasters.total_weight(), 0);
+            }
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn the_largest_window_sets_the_default_budget() {
+            // A second window can make room for an SVG that didn't fit at first.
+            let caches = Rc::new(ImageCaches::with_budget(None));
+            let small = SoftwareCache::for_drawing(caches.clone(), window());
+            let image = svg(0);
+            let _ = draw(&small, &image, 150);
+            let large = SoftwareCache::for_drawing(caches.clone(), PhysicalSize::new(200, 200));
+            let a = draw(&large, &image, 150);
+            let b = draw(&large, &image, 150);
+            assert_ne!(a, b);
+            let small = SoftwareCache::for_drawing(caches, window());
+            assert_eq!(b, draw(&small, &image, 150));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn a_large_raster_protects_recent_icons() {
+            // A background fits alone but would displace a set of small icons.
+            let budget = 40_000;
+            let caches = caches(budget);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let icons = [svg(1), svg(2), svg(3), svg(4)];
+            let background = svg(5);
+            let warm = icons.each_ref().map(|icon| {
+                let _ = draw(&cache, icon, 16);
+                draw(&cache, icon, 16)
+            });
+            let rasters = caches.svg_rasters();
+            let _ = draw(&cache, &background, 96);
+            let a = draw(&cache, &background, 96);
+            assert_ne!(a, draw(&cache, &background, 96));
+            assert!(rasters.total_weight() <= budget);
+            for (icon, pixels) in icons.iter().zip(warm) {
+                assert_eq!(pixels, draw(&cache, icon, 16));
+            }
+
+            // The same background at a slightly smaller size fits beside the icons.
+            let _ = draw(&cache, &background, 90);
+            let b = draw(&cache, &background, 90);
+            assert_eq!(b, draw(&cache, &background, 90));
+            assert!(rasters.total_weight() <= budget);
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn a_new_background_can_replace_an_idle_one() {
+            // Alternating backgrounds keep one cache hit per pair.
+            // Staying on the new screen lets its background take over.
+            let caches = caches(BUDGET);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let first = svg(1);
+            let next = svg(2);
+            let last = LastDrawing::default();
+            let frame = |image| {
+                let pixels = draw(&cache, image, 100);
+                cache.trim_after_drawing(window(), &last);
+                pixels
+            };
+            frame(&first);
+            let a = frame(&first);
+            frame(&next);
+            assert_eq!(a, frame(&first));
+            let b = frame(&next);
+            assert_eq!(a, frame(&first));
+            assert_ne!(b, frame(&next));
+            let c = frame(&next);
+            assert_eq!(c, frame(&next));
+            assert_ne!(a, frame(&first));
+            assert!(caches.svg_rasters().total_weight() <= BUDGET);
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn loading_an_icon_preserves_a_visible_background() {
+            // The background's pixels and document together exceed the idle budget.
+            // Loading a new icon between draws mustn't evict the background's document.
+            let budget = 44_000;
+            let caches = caches(budget);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let last = LastDrawing::default();
+            let image = svg(1);
+            draw(&cache, &image, 100);
+            let pixels = draw(&cache, &image, 100);
+            cache.trim_after_drawing(window(), &last);
+            for i in 2..12 {
+                let icon = svg(i);
+                let crate::graphics::ImageInner::Encoded(encoded) = &icon.0 else { unreachable!() };
+                caches.load_svg(encoded.source().clone(), || encoded.parse_svg()).unwrap();
+                assert!(pixels == draw(&cache, &image, 100));
+                draw(&cache, &icon, 16);
+                cache.trim_after_drawing(window(), &last);
+            }
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn idle_pixels_are_evicted_before_their_document() {
+            // A partial repaint touches only the third image.
+            // Dropping the first image's pixels leaves room for both idle documents.
+            let caches = caches(32_000);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let last = LastDrawing::default();
+            let images = [svg(1), svg(2), svg(3)];
+            let pixels = images.each_ref().map(|image| {
+                draw(&cache, image, 50);
+                draw(&cache, image, 50)
+            });
+            cache.trim_after_drawing(window(), &last);
+            draw(&cache, &images[2], 50);
+            cache.trim_after_drawing(window(), &last);
+            assert_eq!(caches.svg_cache.0.entries.borrow().entries.len(), 3);
+            assert!(pixels[0] != draw(&cache, &images[0], 50));
+            assert!(pixels[1] == draw(&cache, &images[1], 50));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn loading_without_drawing_releases_obsolete_pixels() {
+            // A burst of loads can displace the document from the last frame.
+            // Its raster should then release both the source and the pixels.
+            let budget = 44_000;
+            let caches = caches(budget);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let image = svg(1);
+            draw(&cache, &image, 100);
+            draw(&cache, &image, 100);
+            cache.trim_after_drawing(window(), &LastDrawing::default());
+            assert!(caches.svg_rasters().total_weight() >= 40_000);
+            for i in 2..32 {
+                let icon = svg(i);
+                let crate::graphics::ImageInner::Encoded(encoded) = &icon.0 else { unreachable!() };
+                let key = encoded.source();
+                let doc = caches.load_svg(key.clone(), || encoded.parse_svg()).unwrap();
+                let in_use = key.data_size() + doc.weight_in_bytes();
+                assert!(caches.svg_cache.0.total_weight() <= budget + in_use);
+            }
+            assert_eq!(caches.svg_rasters().total_weight(), 0);
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn idle_icons_make_room_for_a_new_screen() {
+            // A partial repaint can skip a visible icon for a frame.
+            // Icons that stay idle should eventually give way to the new screen.
+            let caches = caches(125_000);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let last = LastDrawing::default();
+            for icon in [svg(1), svg(2), svg(3), svg(4)] {
+                draw(&cache, &icon, 40);
+                draw(&cache, &icon, 40);
+            }
+            cache.trim_after_drawing(window(), &last);
+            let background = svg(5);
+            let frame = || {
+                let pixels = draw(&cache, &background, 159);
+                cache.trim_after_drawing(window(), &last);
+                pixels
+            };
+            frame();
+            let second = frame();
+            let third = frame();
+            assert!(second != third);
+            assert!(third == frame());
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn an_idle_background_can_make_room_for_the_first_request() {
+            // Even the new image's key doesn't fit next to the old pixels.
+            let caches = caches(40_200);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let last = LastDrawing::default();
+            let first = svg(1);
+            let next = svg(2);
+            draw(&cache, &first, 100);
+            draw(&cache, &first, 100);
+            cache.trim_after_drawing(window(), &last);
+            let frame = || {
+                let pixels = draw(&cache, &next, 90);
+                cache.trim_after_drawing(window(), &last);
+                pixels
+            };
+            frame();
+            frame();
+            assert!(frame() == frame());
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn repeated_items_in_one_frame_do_not_evict_each_other() {
+            // Both images are drawn twice per frame. Only one raster fits.
+            let cache = SoftwareCache::for_drawing(caches(BUDGET), window());
+            let last = LastDrawing::default();
+            let (a, b) = (svg(1), svg(2));
+            draw(&cache, &a, 100);
+            let pixels = draw(&cache, &a, 100);
+            for _ in 0..3 {
+                draw(&cache, &b, 100);
+                draw(&cache, &b, 100);
+                cache.trim_after_drawing(window(), &last);
+                assert!(pixels == draw(&cache, &a, 100));
+                assert!(pixels == draw(&cache, &a, 100));
+            }
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn only_the_oldest_background_needs_to_go() {
+            // Two out of three large rasters fit.
+            let cache = SoftwareCache::for_drawing(caches(BUDGET), window());
+            let last = LastDrawing::default();
+            let (a, b, c) = (svg(1), svg(2), svg(3));
+            draw(&cache, &a, 83);
+            let first = draw(&cache, &a, 83);
+            draw(&cache, &b, 83);
+            let second = draw(&cache, &b, 83);
+            cache.trim_after_drawing(window(), &last);
+            draw(&cache, &c, 83);
+            cache.trim_after_drawing(window(), &last);
+            let third = draw(&cache, &c, 83);
+            assert!(third == draw(&cache, &c, 83));
+            assert!(second == draw(&cache, &b, 83));
+            assert!(first != draw(&cache, &a, 83));
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn recently_used_icons_survive_eviction() {
+            // Drawing commands can still reference pixels after the cache gives up its copy.
+            let budget = 5_000;
+            let caches = caches(budget);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let icons = [svg(1), svg(2), svg(3), svg(4), svg(5)];
+            let warm = |icon| {
+                let _ = draw(&cache, icon, 16);
+                draw(&cache, icon, 16)
+            };
+            let first = warm(&icons[0]);
+            let second = warm(&icons[1]);
+            warm(&icons[2]);
+            warm(&icons[3]);
+            assert_eq!(first, draw(&cache, &icons[0], 16));
+            warm(&icons[4]);
+            assert_eq!(first, draw(&cache, &icons[0], 16));
+            assert_ne!(second, draw(&cache, &icons[1], 16));
+            let SharedImageBuffer::RGBA8Premultiplied(pixels) = second else { unreachable!() };
+            assert_eq!(&pixels.as_bytes()[..4], &[0, 0, 2, 255]);
+            assert!(caches.svg_rasters().total_weight() <= budget);
+        }
+
+        #[test]
+        #[cfg_attr(miri, ignore)]
+        fn idle_rasters_share_the_image_budget() {
+            // Once the SVG is idle, a decoded image can displace both the document and its pixels.
+            let caches = caches(BUDGET);
+            let cache = SoftwareCache::for_drawing(caches.clone(), window());
+            let image = svg(0);
+            let _ = draw(&cache, &image, 100);
+            let pixels = draw(&cache, &image, 100);
+            let rasters = caches.svg_rasters();
+            let last = LastDrawing::default();
+            cache.trim_after_drawing(window(), &last);
+            assert!(rasters.total_weight() >= buffer_weight(&pixels));
+            let other = caches.images::<usize, u32>();
+            other.get_or_create(1, || Some((1, BUDGET))).unwrap();
+            cache.trim_after_drawing(window(), &last);
+            cache.trim_after_drawing(window(), &last);
+            assert_eq!(rasters.total_weight(), 0);
+            assert_eq!(caches.svg_cache.0.total_weight(), 0);
+            assert!(is_cached(&other, 1));
+        }
     }
 
     #[cfg(feature = "svg")]
