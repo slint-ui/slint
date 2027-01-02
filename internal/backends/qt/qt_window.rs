@@ -20,7 +20,7 @@ use i_slint_core::input::{
 };
 use i_slint_core::item_rendering::{
     CachedRenderingData, ItemCache, ItemRenderer, RenderBorderRectangle, RenderImage,
-    RenderRectangle, RenderText,
+    RenderRectangle, RenderText, flatten_border_color,
 };
 use i_slint_core::item_tree::{
     ItemTreeRc, ItemTreeRef, ItemTreeRefPin, ItemTreeWeak, ParentItemTraversalMode,
@@ -2166,6 +2166,14 @@ impl QtItemRenderer<'_> {
         if border_color.is_transparent() {
             border_width = 0.;
         };
+        let translucent = cpp! { unsafe [painter as "QPainterPtr*"] -> bool as "bool" {
+            return (*painter)->opacity() < 1;
+        }};
+        let flat_border_color = (translucent && border_width > 0.)
+            .then(|| flatten_border_color(&border_color, &brush))
+            .flatten();
+        let separate_fill = flat_border_color.is_some();
+        let border_color = flat_border_color.unwrap_or(border_color);
         let brush: qttypes::QBrush = into_qbrush(brush, rect.width, rect.height);
         let border_color: qttypes::QBrush = into_qbrush(border_color, rect.width, rect.height);
         let top_left_radius = border_radius.top_left;
@@ -2178,6 +2186,7 @@ impl QtItemRenderer<'_> {
                 brush as "QBrush",
                 border_color as "QBrush",
                 border_width as "float",
+                separate_fill as "bool",
                 top_left_radius as "float",
                 top_right_radius as "float",
                 bottom_left_radius as "float",
@@ -2186,6 +2195,18 @@ impl QtItemRenderer<'_> {
             (*painter)->save();
             auto cleanup = qScopeGuard([&] { (*painter)->restore(); });
             (*painter)->setBrush(brush);
+            if (separate_fill) {
+                // The opacity applies to the fill and to the pen separately, so they must not overlap:
+                // stop the fill at the inner edge of the border.
+                QRectF inner = rect.adjusted(border_width, border_width, -border_width, -border_width);
+                if (!inner.isEmpty()) {
+                    (*painter)->setPen(Qt::NoPen);
+                    (*painter)->drawPath(to_painter_path(inner,
+                        qMax(0.0f, top_left_radius - border_width), qMax(0.0f, top_right_radius - border_width),
+                        qMax(0.0f, bottom_right_radius - border_width), qMax(0.0f, bottom_left_radius - border_width)));
+                }
+                (*painter)->setBrush(QBrush());
+            }
             QPen pen = border_width > 0 ? QPen(border_color, border_width, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin) : Qt::NoPen;
             if (top_left_radius <= 0 && top_right_radius <= 0 && bottom_left_radius <= 0 && bottom_right_radius <= 0) {
                 if (!border_color.isOpaque() && border_width > 1) {

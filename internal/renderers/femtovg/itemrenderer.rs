@@ -305,9 +305,12 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         size: LogicalSize,
         _: &CachedRenderingData,
     ) {
-        let Some(layout) = BorderRectLayout::new(rect, size, self.scale_factor) else {
+        let Some(mut layout) = BorderRectLayout::new(rect, size, self.scale_factor) else {
             return;
         };
+        if self.state.last().unwrap().global_alpha < 1.0 {
+            layout = layout.without_overlap(&rect.background());
+        }
 
         let fill_paint = self.brush_to_paint(rect.background(), layout.brush_size);
 
@@ -321,7 +324,9 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
         };
 
         let mut canvas = self.canvas.borrow_mut();
-        if let Some(paint) = fill_paint {
+        if !layout.background_rect.is_empty()
+            && let Some(paint) = fill_paint
+        {
             let background_path =
                 rect_with_radius_to_path(layout.background_rect, layout.background_radius);
             canvas.fill_path(&background_path, &paint);

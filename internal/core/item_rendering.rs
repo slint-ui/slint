@@ -6,7 +6,7 @@
 
 use super::items::*;
 use crate::graphics::{
-    Color, FontRequest, Image, IntRect, adjust_rect_and_border_for_inner_drawing,
+    Color, FontRequest, Image, IntRect, RgbaColor, adjust_rect_and_border_for_inner_drawing,
 };
 use crate::item_tree::ItemTreeRc;
 use crate::item_tree::{ItemVisitor, ItemVisitorVTable, VisitChildrenResult};
@@ -487,6 +487,48 @@ impl BorderRectLayout {
             border_color,
         })
     }
+
+    /// Stops the background at the inner edge of the border, for an opacity that applies to
+    /// the two separately. Leaves the layout alone when [`flatten_border_color`] can't help.
+    pub fn without_overlap(mut self, background: &Brush) -> Self {
+        let half_border = self.border_width / 2.;
+        if half_border.get() > 0.
+            && let Some(border_color) = flatten_border_color(&self.border_color, background)
+        {
+            self.border_color = border_color;
+            self.background_rect = self.border_rect.inflate(-half_border.get(), -half_border.get());
+            self.background_radius = self.border_radius.inner(half_border);
+        }
+        self
+    }
+}
+
+/// The color of a border as it looks on top of the background, so that the background doesn't
+/// have to be drawn below it. `None` if the border is translucent and a gradient is involved.
+pub fn flatten_border_color(border_color: &Brush, background: &Brush) -> Option<Brush> {
+    if border_color.is_opaque() || border_color.is_transparent() || background.is_transparent() {
+        return Some(border_color.clone());
+    }
+    let (Brush::SolidColor(border), Brush::SolidColor(background)) = (border_color, background)
+    else {
+        return None;
+    };
+    let border: RgbaColor<f32> = (*border).into();
+    let background: RgbaColor<f32> = (*background).into();
+    let background_alpha = background.alpha * (1. - border.alpha);
+    let alpha = border.alpha + background_alpha;
+    let blend = |border_channel: f32, background_channel: f32| {
+        (border_channel * border.alpha + background_channel * background_alpha) / alpha
+    };
+    Some(Brush::SolidColor(
+        RgbaColor {
+            alpha,
+            red: blend(border.red, background.red),
+            green: blend(border.green, background.green),
+            blue: blend(border.blue, background.blue),
+        }
+        .into(),
+    ))
 }
 
 /// The region children are clipped to when `clip` is enabled on an element with a

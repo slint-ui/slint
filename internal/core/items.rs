@@ -28,7 +28,9 @@ use crate::input::{
     FocusEvent, FocusEventResult, InputEventFilterResult, InputEventResult, InternalKeyEvent,
     KeyEventResult, KeyEventType, Keys, MouseEvent,
 };
-use crate::item_rendering::{CachedRenderingData, RenderBorderRectangle, RenderRectangle};
+use crate::item_rendering::{
+    CachedRenderingData, RenderBorderRectangle, RenderRectangle, RenderText, flatten_border_color,
+};
 use crate::item_tree::ItemTreeRc;
 pub use crate::item_tree::{ItemRc, ItemTreeVTable};
 use crate::layout::LayoutInfo;
@@ -951,8 +953,9 @@ impl Item for Opacity {
 }
 
 impl Opacity {
-    /// A layer and per-item opacity only differ where drawn primitives overlap,
-    /// so a single childless item is drawn without one.
+    /// A layer and per-item opacity differ only where drawn primitives overlap.
+    /// One childless item is drawn without a layer, unless that item itself
+    /// paints overlapping primitives.
     /// `Clip` and `Transform` draw nothing themselves and are looked through.
     /// The compiler injects them for `visible` and the transform properties,
     /// see `passes/visible.rs` and `lower_transform_properties`.
@@ -970,12 +973,46 @@ impl Opacity {
             if ItemRef::downcast_pin::<Clip>(item_ref).is_none()
                 && ItemRef::downcast_pin::<Transform>(item_ref).is_none()
             {
-                return item.first_child().is_some();
+                return item.first_child().is_some()
+                    || item_paints_overlapping_primitives(item_ref);
             }
             child = item.first_child();
         }
         false
     }
+}
+
+/// Whether the item draws primitives on top of each other, such as a stroke over a fill or text
+/// over its selection. Per-primitive opacity darkens that overlap, so the item needs a layer.
+/// The renderers draw rectangles without overlap, except for what `flatten_border_color` can't do.
+fn item_paints_overlapping_primitives(item_ref: Pin<ItemRef<'_>>) -> bool {
+    if let Some(rect) = ItemRef::downcast_pin::<BasicBorderRectangle>(item_ref) {
+        return border_needs_layer(rect);
+    }
+    if let Some(rect) = ItemRef::downcast_pin::<BorderRectangle>(item_ref) {
+        return border_needs_layer(rect);
+    }
+    if let Some(text) = ItemRef::downcast_pin::<ComplexText>(item_ref) {
+        return !text.color().is_transparent() && !text.stroke().is_transparent();
+    }
+    if let Some(text) = ItemRef::downcast_pin::<StyledTextItem>(item_ref) {
+        return text.selection().is_some_and(|selection| !selection.range.is_empty());
+    }
+    if let Some(input) = ItemRef::downcast_pin::<TextInput>(item_ref) {
+        return input.has_selection() || !input.preedit_text().is_empty();
+    }
+    #[cfg(feature = "path")]
+    if let Some(path) = ItemRef::downcast_pin::<Path>(item_ref) {
+        return path.stroke_width().get() > 0 as Coord
+            && !path.fill().is_transparent()
+            && !path.stroke().is_transparent();
+    }
+    false
+}
+
+fn border_needs_layer(rect: Pin<&dyn RenderBorderRectangle>) -> bool {
+    rect.border_width().get() > 0 as Coord
+        && flatten_border_color(&rect.border_color(), &rect.background()).is_none()
 }
 
 impl ItemConsts for Opacity {

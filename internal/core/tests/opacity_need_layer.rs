@@ -35,7 +35,7 @@ slint::slint! {
 
 // The `Opacity` items directly below the root, in declaration order.
 // Repeated elements contribute one item per instance.
-fn opacity_items(instance: &TestCase) -> Vec<ItemRc> {
+fn opacity_items(instance: &impl ComponentHandle) -> Vec<ItemRc> {
     let mut items = Vec::new();
     let mut child =
         ItemRc::new_root(WindowInner::from_pub(instance.window()).component()).first_child();
@@ -101,4 +101,61 @@ fn leaf_behind_injected_wrappers_needs_no_layer() {
     assert_eq!(need_layer(0.5), expected);
 
     assert_eq!(need_layer(1.0), [false; 7]);
+}
+
+slint::slint! {
+    #[edition = "1.20"]
+    export component OverlappingPrimitives inherits Window {
+        width: 200px;
+        height: 40px;
+        public function select-all() { input.select-all(); }
+        // Rectangles: the renderers keep the fill and the border apart.
+        Rectangle { background: red; opacity: 0.5; }
+        Rectangle { background: red; border-width: 4px; border-color: blue; opacity: 0.5; }
+        Rectangle { background: red; border-width: 4px; border-color: #0000ff80; opacity: 0.5; }
+        Rectangle { border-width: 4px; border-color: #0000ff80; opacity: 0.5; }
+        // A translucent border can't be flattened when a gradient is involved.
+        Rectangle {
+            background: @linear-gradient(90deg, red, green);
+            border-width: 4px;
+            border-color: #0000ff80;
+            opacity: 0.5;
+        }
+        Path {
+            opacity: 0.5;
+            fill: red;
+            stroke: blue;
+            stroke-width: 4px;
+            commands: "M 0 0 L 40 0 L 40 40 Z";
+        }
+        Path {
+            opacity: 0.5;
+            stroke: blue;
+            stroke-width: 4px;
+            commands: "M 0 0 L 40 40";
+        }
+        Text { text: "plain"; opacity: 0.5; }
+        Text { text: "stroked"; stroke: blue; stroke-width: 1px; opacity: 0.5; }
+        input := TextInput { text: "input"; opacity: 0.5; }
+    }
+}
+
+// Per-primitive opacity darkens the pixels that an item paints twice (#13671).
+#[test]
+fn overlapping_primitives_need_a_layer() {
+    i_slint_backend_testing::init_no_event_loop();
+    let instance = OverlappingPrimitives::new().unwrap();
+    let items = opacity_items(&instance);
+    let need_layer = |opacity| -> Vec<bool> {
+        items.iter().map(|item| Opacity::need_layer(item, opacity)).collect()
+    };
+    let mut expected = [false, false, false, false, true, true, false, false, true, false];
+    assert_eq!(need_layer(0.5), expected);
+
+    // The glyphs are on top of the selection background.
+    instance.invoke_select_all();
+    expected[9] = true;
+    assert_eq!(need_layer(0.5), expected);
+
+    assert_eq!(need_layer(1.0), [false; 10]);
 }
