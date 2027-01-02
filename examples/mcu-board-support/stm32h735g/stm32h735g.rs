@@ -7,7 +7,7 @@ extern crate alloc;
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 pub use cortex_m_rt::entry;
 use defmt_rtt as _;
 use embedded_display_controller::{DisplayController, DisplayControllerLayer};
@@ -61,6 +61,8 @@ struct StmBackendInner {
 struct StmBackend {
     window: RefCell<Option<Rc<slint::platform::software_renderer::MinimalSoftwareWindow>>>,
     timer: hal::timer::Timer<pac::TIM2>,
+    last_counter: Cell<u32>,
+    total_ticks: Cell<u64>,
     inner: RefCell<StmBackendInner>,
 }
 
@@ -308,6 +310,8 @@ impl Default for StmBackend {
         Self {
             window: RefCell::default(),
             timer,
+            last_counter: Cell::new(0),
+            total_ticks: Cell::new(0),
             inner: RefCell::new(StmBackendInner { scb: cp.SCB, delay, layer, touch_i2c }),
         }
     }
@@ -391,9 +395,12 @@ impl slint::platform::Platform for StmBackend {
     }
 
     fn duration_since_start(&self) -> core::time::Duration {
-        // FIXME! the timer can overflow
-        let val = self.timer.counter() / 10;
-        core::time::Duration::from_millis(val.into())
+        // The 32-bit counter overflows after five days, so add up the ticks between calls.
+        let counter = self.timer.counter();
+        let elapsed = counter.wrapping_sub(self.last_counter.replace(counter));
+        let ticks = self.total_ticks.get() + u64::from(elapsed);
+        self.total_ticks.set(ticks);
+        core::time::Duration::from_micros(ticks * 100)
     }
 
     fn debug_log(&self, arguments: core::fmt::Arguments) {
