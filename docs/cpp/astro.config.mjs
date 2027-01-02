@@ -117,6 +117,7 @@ export default defineSlintDocsConfig({
                         { label: "Generated Code", slug: "generated-code" },
                     ],
                 },
+                { label: "Embedded Linux", slug: "embedded-linux" },
                 {
                     label: "Microcontrollers",
                     items: [
