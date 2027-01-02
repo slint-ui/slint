@@ -35,6 +35,14 @@ fn main() {
         slint_build::compile_with_config(".", config).unwrap();
         generate_third_party_licenses();
     }
+    #[cfg(not(feature = "remote"))]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        // Termux builds the command-line viewer for Android.
+        println!(
+            "cargo:warning=Building for Android without the `remote` feature: \
+             only the command-line viewer works, the Viewer app library has no `android_main`"
+        );
+    }
 }
 
 /// Write `$OUT_DIR/third-party-licenses.json` for the in-app third-party
