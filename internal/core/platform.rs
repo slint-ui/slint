@@ -574,8 +574,8 @@ pub enum InternalEvent {
     Mouse {
         /// The pointer event, as the backend received it.
         event: crate::input::BackendMouseEvent,
-        /// Original sample time on the animation clock, independent of event delivery.
-        event_time: Option<crate::animations::Instant>,
+        /// See [`crate::input::EventTime`].
+        event_time: Option<crate::input::EventTime>,
     },
     /// A key event, including input method composition updates.
     Key(crate::input::InternalKeyEvent),
@@ -589,8 +589,8 @@ pub enum InternalEvent {
         position: crate::lengths::LogicalPoint,
         /// Whether the finger was put down, moved, lifted or cancelled.
         phase: crate::input::TouchPhase,
-        /// Original sample time on the animation clock, independent of event delivery.
-        event_time: Option<crate::animations::Instant>,
+        /// See [`crate::input::EventTime`].
+        event_time: Option<crate::input::EventTime>,
         /// Movement samples coalesced into this event.
         history: crate::input::TouchHistory,
     },
