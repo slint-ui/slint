@@ -1326,6 +1326,11 @@ impl WindowInner {
 
         let window_adapter = self.window_adapter();
         let mut mouse_input_state = self.mouse_input_state.take();
+        if mouse_input_state.should_deliver_press_early(&event) {
+            self.mouse_input_state.set(mouse_input_state);
+            self.process_delayed_event();
+            mouse_input_state = self.mouse_input_state.take();
+        }
 
         let old_cursor = core::mem::replace(
             &mut mouse_input_state.cursor,
