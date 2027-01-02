@@ -137,6 +137,9 @@ export component SpinBoxBase {
         }
 
         edited => {
+            if root.minimum < 0 && self.text == "-" {
+                return;
+            }
             if self.text.is-float() && self.text.to-float() != root.value {
                 root.update-value-from-text(self.text.to-float());
             } else if !self.text.is-float() && self.text != "" {
