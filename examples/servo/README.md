@@ -116,11 +116,11 @@ To build on Windows, you will need Visual Studio installed. Cargo requires the `
 ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "platforms;android-36"
 ```
 
-### Add rust target and install cargo-apk2
+### Add rust target and install cargo-apk
 
 ```bash
 rustup target add aarch64-linux-android
-cargo install cargo-apk2
+cargo install cargo-apk
 ```
 
 ### Setup Bindgen for Android
@@ -134,5 +134,5 @@ export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android30 --sysroot=$AND
 ### Run on android emulator or device
 
 ```bash
-cargo apk2 run --target aarch64-linux-android --lib
+cargo apk run --target aarch64-linux-android --lib
 ```

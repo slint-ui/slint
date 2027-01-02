@@ -2,7 +2,7 @@
 title: Android
 description: Android Platform Guide
 ---
-{/* cSpell: ignore xbuild textfields abifilters gradlew logcat armeabi androideabi myproject libapp */}
+{/* cSpell: ignore textfields abifilters gradlew logcat armeabi androideabi myproject libapp */}
 
 import LangRefLink from '@slint/common-files/src/components/LangRefLink.astro';
 import Link from '@slint/common-files/src/components/Link.astro';
@@ -329,6 +329,23 @@ because that's the activity type Slint's Android backend supports.
 This section covers some common tools that can package such an app.
 None of them needs Android Studio.
 
+### cargo-apk
+
+[cargo-apk](https://crates.io/crates/cargo-apk) generates the Android manifest,
+including the `NativeActivity`, from your `Cargo.toml`.
+Install it and run your app on the connected device:
+
+```sh
+cargo install cargo-apk
+cargo apk run --target aarch64-linux-android --lib
+```
+
+Set additional manifest values in the `[package.metadata.android]` table of your `Cargo.toml`.
+See the [cargo-apk README](https://github.com/rust-mobile/cargo-apk/tree/main/cargo-apk#manifest) for the available keys.
+
+To build a release APK, run `cargo apk build --target aarch64-linux-android --lib --release`.
+The APK is then located in `target/release/apk/`.
+
 ### cargo-apk2
 
 [cargo-apk2](https://crates.io/crates/cargo-apk2) builds, signs, and installs the APK from your `Cargo.toml`,
@@ -360,23 +377,6 @@ See the [cargo-apk2 README](https://github.com/mzdk100/cargo-apk2#manifest) for 
 To build a release APK, run `cargo apk2 build --target aarch64-linux-android --lib --release`.
 The APK is then located in `target/release/apk/`.
 
-### cargo-apk
-
-[cargo-apk](https://crates.io/crates/cargo-apk) generates the Android manifest,
-including the `NativeActivity`, from your `Cargo.toml`.
-Install it and run your app on the connected device:
-
-```sh
-cargo install cargo-apk
-cargo apk run --target aarch64-linux-android --lib
-```
-
-Set additional manifest values in the `[package.metadata.android]` table of your `Cargo.toml`.
-See the [cargo-apk README](https://github.com/rust-mobile/cargo-apk/tree/main/cargo-apk#manifest) for the available keys.
-
-To build a release APK, run `cargo apk build --target aarch64-linux-android --lib --release`.
-The APK is then located in `target/release/apk/`.
-
 ### cargo-ndk and Gradle
 
 [cargo-ndk](https://crates.io/crates/cargo-ndk) builds only the native library.
@@ -393,40 +393,6 @@ cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --release --lib
 Declare a `NativeActivity` in `AndroidManifest.xml`, with `android.app.lib_name` set to your library name.
 The C++ tab of this page shows such a manifest,
 and the [Slint Viewer](https://github.com/slint-ui/slint/tree/master/tools/viewer/android) is a complete example.
-
-### xbuild
-
-[xbuild](https://github.com/rust-mobile/xbuild) builds for Android and iOS.
-The release on crates.io (0.2.0) is outdated, so install the git version:
-
-```sh
-cargo install --git https://github.com/rust-mobile/xbuild.git
-```
-
-The command line tool is called `x`.
-List the connected devices with `x devices`.
-For Android devices it talks to `adb`, so a device you connected with `adb` shows up here too.
-
-To build your project, navigate to the directory containing your `Cargo.toml` and run
-
-```sh
-x run --device <id>
-```
-
-Where `<id>` is shown in `x devices` as the leftmost column and is something like `adb:emulator-1234`
-for virtual Android devices.
-To recompile and test changes, press ctrl-c and run the same command again.
-
-If `x run` doesn't work, run `x doctor` to check that xbuild finds all the tools it needs.
-
-To build an APK for distribution, use something like
-
-```sh
-x build --platform android --arch arm64 --format apk --release
-```
-
-The APK is then located in `target/x/release/android/<name>.apk`.
-Run `x build --help` for the other formats.
 
 </TabItem>
 <TabItem label="C++" icon="seti:cpp">
