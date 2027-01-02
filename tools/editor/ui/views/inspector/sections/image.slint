@@ -4,8 +4,9 @@
 import { Images } from "../../../images/index.slint";
 import { Style, Theme, Colors, Metrics, Typography, InspectorStyle } from "../../../style.slint";
 import { Properties } from "../../../properties.slint";
-import { InspectorComboBox, InspectorFieldLabel, InspectorImageAlignment, InspectorImageSourceField, InspectorInfoIcon, InspectorSection, InspectorPreviewToggle } from "../../../components/inspector/index.slint";
+import { InspectorComboBox, InspectorFieldLabel, InspectorImageAlignment, InspectorInfoIcon, InspectorSection, InspectorPreviewToggle } from "../../../components/inspector/index.slint";
 import { InspectorEnumOptions } from "../components/enum-options.slint";
+import { InspectorImageSourceRow } from "../components/image-source-row.slint";
 import { InspectorContext } from "../context.slint";
 import { InspectorBindingGuard } from "../components/binding-guard.slint";
 
@@ -36,22 +37,9 @@ export component InspectorImageSection inherits InspectorSection {
         padding-right: root.style.padding;
         spacing: Metrics.space-compact;
 
-        VerticalLayout {
-            spacing: Metrics.space-compact;
-
-            InspectorFieldLabel {
-                text: @tr("Source");
-            }
-
-            InspectorBindingGuard {
-                bound: Properties.editor-property-value-data("source").is-expression;
-                property-name: "source";
-                accessible-name: @tr("Image source");
-                InspectorImageSourceField {
-                    value: Properties.image-source-file-name(Properties.source-property-value("source", ""));
-                    browse => { InspectorContext.choose-image-source(); }
-                }
-            }
+        InspectorImageSourceRow {
+            accessible-name: @tr("Image source");
+            property-name: "source";
         }
 
         VerticalLayout {

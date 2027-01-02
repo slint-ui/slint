@@ -3488,6 +3488,115 @@ mod tests {
         assert_eq!(switch.accessible_checked(), Some(true));
     }
 
+    /// Choosing a file in the Icon section writes the image expression to `icon`, not to `source`.
+    #[test]
+    fn choosing_button_icon_commits_icon_property() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        let api = editor.global::<super::Api>();
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        let mut element = api.get_current_element();
+        element.type_name = "Button".into();
+        element.source_uri = "file:///test.slint".into();
+        api.set_current_element(element);
+        let mut selection = api.get_selection();
+        selection.highlight_index = 0;
+        api.set_selection(selection);
+        api.on_highlight_positions(|_, _| {
+            std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle {
+                width: 100.,
+                height: 20.,
+                describes_element: true,
+                ..Default::default()
+            }]))
+            .into()
+        });
+        let properties_api = editor.global::<super::Properties>();
+        properties_api.on_has_property(|name| name == "icon");
+        properties_api.on_choose_image_file(|source_uri| {
+            assert_eq!(source_uri, "file:///test.slint");
+            r#"@image-url("open.svg")"#.into()
+        });
+        properties_api.on_test_code_binding(|_, _, _, _, _| true);
+        let commits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let recorded = commits.clone();
+        properties_api.on_set_code_binding(move |_, _, _, name, value| {
+            recorded.borrow_mut().push((name.to_string(), value.to_string()));
+            true
+        });
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
+        slint::platform::update_timers_and_animations();
+        assert!(
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                &editor,
+                "Icon source"
+            )
+            .next()
+            .is_some()
+        );
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+            &editor,
+            "Choose image file",
+        )
+        .next()
+        .unwrap()
+        .invoke_accessible_default_action();
+        assert_eq!(
+            *commits.borrow(),
+            [("icon".to_string(), r#"@image-url("open.svg")"#.to_string())]
+        );
+    }
+
+    /// A custom component named `Button` has no icon to choose unless it declares the property.
+    #[test]
+    fn icon_source_is_hidden_without_icon_property() {
+        i_slint_backend_testing::init_no_event_loop();
+        let editor = super::EditorUi::new().unwrap();
+        let api = editor.global::<super::Api>();
+        editor
+            .global::<super::Diagnostics>()
+            .set_preview_availability(super::PreviewAvailability::Current);
+        let mut element = api.get_current_element();
+        element.type_name = "Button".into();
+        element.source_uri = "file:///test.slint".into();
+        api.set_current_element(element);
+        let mut selection = api.get_selection();
+        selection.highlight_index = 0;
+        api.set_selection(selection);
+        api.on_highlight_positions(|_, _| {
+            std::rc::Rc::new(VecModel::from(vec![super::SelectionRectangle {
+                width: 100.,
+                height: 20.,
+                describes_element: true,
+                ..Default::default()
+            }]))
+            .into()
+        });
+        editor.global::<super::Properties>().on_has_property(|name| name == "colorize-icon");
+        editor.show().unwrap();
+        editor.window().set_size(slint::LogicalSize::new(1360., 1200.));
+        slint::platform::update_timers_and_animations();
+        assert!(
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                &editor,
+                "Colorize Icon"
+            )
+            .next()
+            .is_some()
+        );
+        assert!(
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+                &editor,
+                "Icon source"
+            )
+            .next()
+            .is_none()
+        );
+    }
+
     #[test]
     fn progress_section_follows_selected_element_type() {
         i_slint_backend_testing::init_no_event_loop();

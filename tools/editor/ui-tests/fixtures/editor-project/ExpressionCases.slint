@@ -5,6 +5,7 @@ import { Button, LineEdit } from "std-widgets.slint";
 
 export component ExpressionCases inherits Window {
     in-out property <bool> toggle: true;
+    in property <image> picture;
 
     width: 640px;
     height: 480px;
@@ -13,6 +14,7 @@ export component ExpressionCases inherits Window {
         x: 32px;
         y: 32px;
         text: "Plain";
+        icon: @image-url("assets/checker.svg");
     }
 
     bound-button := Button {
@@ -20,6 +22,7 @@ export component ExpressionCases inherits Window {
         y: 96px;
         text: "Bound";
         checkable: root.toggle == true ? true : false;
+        icon: root.picture;
     }
 
     bound-card := Rectangle {

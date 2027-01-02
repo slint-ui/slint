@@ -385,10 +385,10 @@ export global InspectorContext {
         );
     }
 
-    public function choose-image-source() {
+    public function choose-image-source(property-name: string) {
         let expression = Properties.choose-image-file(InspectorContext.element-information.source-uri);
         if expression != "" {
-            InspectorContext.commit-code("source", expression);
+            InspectorContext.commit-code(property-name, expression);
         }
     }
 

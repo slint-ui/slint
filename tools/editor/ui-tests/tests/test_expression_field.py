@@ -31,10 +31,16 @@ def test_bound_properties_show_an_expression_field_instead_of_their_editor(
         select(window, "plain-button", "Button")
         inspector_field(window, "Checkable", Role.Switch)
         expect(query(window, "Checkable", role=Role.Button)).to_be_hidden()
+        expect(inspector_field(window, "Icon source", Role.Text)).to_have_value(
+            "checker.svg"
+        )
+        expect(query(window, "Icon source", role=Role.Button)).to_be_hidden()
 
         select(window, "bound-button", "Button")
         inspector_field(window, "Checkable", Role.Button)
         expect(query(window, "Checkable", role=Role.Switch)).to_be_hidden()
+        inspector_field(window, "Icon source", Role.Button)
+        expect(query(window, "Icon source", role=Role.Text)).to_be_hidden()
 
         select(window, "bound-card", "Rectangle")
         inspector_field(window, "Rectangle background", Role.Button)
