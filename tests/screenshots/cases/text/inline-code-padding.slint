@@ -1,0 +1,36 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// Skia font rendering is not consistent across platforms
+//ignore:skia
+// The embedded bitmap-font fast path in the software renderer doesn't draw the
+// inline code capsule, so the embed variant wouldn't exercise this feature.
+//ignore: software-embed-assets
+// SIZE=240x360
+
+component Case inherits StyledText {
+    default-font-size: 18px;
+    default-color: #111;
+}
+
+// Code at the start of the text, in the middle, wrapped over two lines, and with a symbol that
+// comes from a fallback font. Then where a line may break around the code's left padding: code
+// that starts the text and is wider than the line, code glued to a parenthesis at the end of a
+// line, and code that doesn't fit after the words before it, centered.
+export component TestCase inherits Window {
+    width: 240px;
+    height: 360px;
+    background: white;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        alignment: start;
+        Case { text: @markdown("`start` of the text"); }
+        Case { text: @markdown("in the `middle` of it"); }
+        Case { text: @markdown("code that wraps: `one two three four five`"); }
+        Case { text: @markdown("fallback `a●b` font"); }
+        Case { width: 150px; text: @markdown("`a_long_piece_of_code` first"); }
+        Case { width: 150px; text: @markdown("some words (`code`) end"); }
+        Case { width: 140px; horizontal-alignment: center; text: @markdown("centered text `code`"); }
+    }
+}

@@ -791,3 +791,123 @@ fn drawn_lines_skip_lines_clipped_off_the_top() {
     let everything = PhysicalLength::new(f32::MIN)..PhysicalLength::new(f32::MAX);
     assert_eq!(drawn_line_indices(&layout, &everything, last), [last]);
 }
+
+fn styled_layout(markdown: &str) -> Layout {
+    layout_markdown_with_builder(
+        markdown,
+        super::shaping::plain_builder_for_tests(),
+        LayoutOptions::default(),
+    )
+}
+
+#[test]
+fn inline_code_padding_is_an_object_outside_the_text() {
+    // Parley wants a U+FFFC in the text for each inline box that takes room, so the left padding
+    // of each code has one in the layout's text, but not in the paragraph's.
+    let layout = styled_layout("a `b` c `d`");
+    let paragraph = &layout.paragraphs[0];
+    assert_eq!(paragraph.range, 0.."a b c d".len());
+    assert_eq!(paragraph.objects, [2, 6]);
+    assert_eq!(paragraph.code_ranges, [8..9, 18..19]);
+    for offset in 0..=paragraph.range.len() {
+        assert_eq!(paragraph.text_offset(paragraph.layout_offset(offset)), offset);
+    }
+    // On or right after what the layout added before a code is the start of that code.
+    assert_eq!(paragraph.text_offset(3), 2);
+    assert_eq!(paragraph.text_offset(5), 2);
+    assert_eq!(paragraph.text_offset(8), 2);
+    assert_eq!(paragraph.text_offset(9), 3);
+}
+
+/// For each inline code padding at `width`: its line, and whether it is the first or the last
+/// item of that line.
+fn paddings_at(markdown: &str, width: f32) -> Vec<(usize, bool, bool)> {
+    let layout = layout_markdown(
+        markdown,
+        LayoutOptions { max_width: Some(LogicalLength::new(width)), ..Default::default() },
+    );
+    let mut paddings = Vec::new();
+    for (index, line) in layout.paragraphs[0].layout.lines().enumerate() {
+        let items: Vec<_> = line
+            .items()
+            .filter(|item| match item {
+                parley::PositionedLayoutItem::GlyphRun(run) => run.glyphs().next().is_some(),
+                parley::PositionedLayoutItem::InlineBox(_) => true,
+            })
+            .collect();
+        for (at, item) in items.iter().enumerate() {
+            if let parley::PositionedLayoutItem::InlineBox(_) = item {
+                paddings.push((index, at == 0, at + 1 == items.len()));
+            }
+        }
+    }
+    paddings
+}
+
+#[test]
+fn inline_code_padding_stays_with_its_code() {
+    // Code that starts the paragraph and is wider than the line, code that doesn't fit after
+    // the padding, and code after a space: the padding never ends a line.
+    for markdown in
+        ["`one_long_piece_of_code` and text", "text `one_long_piece_of_code`", "a `b c d e f`"]
+    {
+        for width in (10..=400).step_by(3) {
+            for (line, _, last) in paddings_at(markdown, width as f32) {
+                assert!(!last, "{markdown:?} at {width}: a padding ends line {line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn inline_code_padding_breaks_where_the_text_does() {
+    // Glued to the character before it, code doesn't start a line, as without the padding. (Not
+    // where the line is too narrow for the word the code is part of: overflow-wrap breaks it up.)
+    for markdown in ["text text (`code`)", "text text word`code`"] {
+        for width in (100..=400).step_by(3) {
+            for (line, first, _) in paddings_at(markdown, width as f32) {
+                assert!(
+                    line == 0 || !first,
+                    "{markdown:?} at {width}: a padding starts line {line}"
+                );
+            }
+        }
+    }
+    // After a space, it can.
+    let starts_a_line =
+        |width| paddings_at("text text `code`", width).iter().any(|p| p.0 > 0 && p.1);
+    assert!((10..=400).step_by(3).any(|width| starts_a_line(width as f32)));
+}
+
+#[test]
+fn inline_code_cursor_positions_hit_test_back_to_their_offsets() {
+    use crate::items::TextCursorAffinity;
+
+    let text = "a `b` c `d`";
+    let layout = styled_layout(text);
+    let cursor_width = PhysicalLength::new(1.0);
+    let x_at = |offset| {
+        layout
+            .cursor_rect_for_byte_offset(offset, TextCursorAffinity::NextCharacter, cursor_width)
+            .origin
+            .x
+    };
+    let len = layout.paragraphs[0].range.len();
+    for offset in 0..=len {
+        let (hit, _) = layout.byte_offset_from_point(PhysicalPoint::new(x_at(offset), 1.));
+        assert_eq!(hit, offset, "cursor at {offset}");
+    }
+    // The left padding is a box with room, starting where the cursor before the code is.
+    let boxes: Vec<_> = layout.paragraphs[0]
+        .layout
+        .lines()
+        .flat_map(|line| line.items())
+        .filter_map(|item| match item {
+            parley::PositionedLayoutItem::InlineBox(inline_box) => Some(inline_box),
+            parley::PositionedLayoutItem::GlyphRun(_) => None,
+        })
+        .collect();
+    assert_eq!(boxes.len(), 2);
+    assert!(boxes[0].width > 1.0);
+    assert!((boxes[0].x - x_at(2)).abs() < 0.5, "{} vs {}", boxes[0].x, x_at(2));
+}

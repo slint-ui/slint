@@ -2164,6 +2164,7 @@ dependencies = [
  "objc2-foundation",
  "once_cell",
  "parley",
+ "parley_engine",
  "pin-project",
  "pin-weak",
  "portable-atomic",

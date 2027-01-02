@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// cSpell: ignore uncacheable unrepresentable
+// cSpell: ignore FFFC uncacheable unrepresentable
 
 //! From text to shaped paragraphs.
 //!
@@ -20,6 +20,63 @@ const INLINE_CODE_FONT_SCALE: f32 = 0.85;
 // Proportions of GitHub's Markdown style.
 pub(super) const QUOTE_INDENT_EM: f32 = 1.25;
 pub(super) const QUOTE_BAR_WIDTH_EM: f32 = 0.2;
+/// Room between an inline `code` run's capsule edges and its first and last glyph, as a
+/// fraction of the run's font size. The left room is an inline box before the code and the right
+/// room is spacing after its last character, so the capsule never covers its neighbors;
+/// `draw_inline_code_backgrounds` paints the capsule over it.
+pub(super) const INLINE_CODE_PADDING: f32 = 0.35;
+
+/// The character that holds the place of an inline box in a layout's text: parley requires one
+/// for each box that takes up room.
+const OBJECT_REPLACEMENT: char = '\u{FFFC}';
+
+/// Before the U+FFFC of a code's padding, one of these says whether a line may break before the
+/// padding: where the text without them has a soft wrap opportunity before the code, and only
+/// there. Both are default ignorable, so they take no room. A line never breaks between the
+/// padding and its code. See [`padding_line_breaks`].
+const BREAK_BEFORE_PADDING: char = '\u{200B}'; // ZERO WIDTH SPACE
+const NO_BREAK_BEFORE_PADDING: char = '\u{2060}'; // WORD JOINER
+
+/// The bytes the layout's text has before each code that its paragraph's text doesn't: one of the
+/// two above and a U+FFFC.
+const PADDING_LEN: usize = BREAK_BEFORE_PADDING.len_utf8() + OBJECT_REPLACEMENT.len_utf8();
+const _: () = assert!(BREAK_BEFORE_PADDING.len_utf8() == NO_BREAK_BEFORE_PADDING.len_utf8());
+
+/// Parley lets a line break on either side of an inline box. For a code's left padding, the
+/// character before its U+FFFC decides the break before it, and there is none after it.
+fn padding_line_breaks(cx: parley::LineBreakContext) -> Option<bool> {
+    match (cx.before_before, cx.before, cx.after) {
+        (_, BREAK_BEFORE_PADDING, OBJECT_REPLACEMENT) => Some(true),
+        (_, NO_BREAK_BEFORE_PADDING, OBJECT_REPLACEMENT) => Some(false),
+        (Some(BREAK_BEFORE_PADDING | NO_BREAK_BEFORE_PADDING), OBJECT_REPLACEMENT, _) => {
+            Some(false)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `text` has a soft wrap opportunity before each of `offsets` (sorted byte offsets of
+/// characters), as parley finds them under `word_break`.
+fn soft_wrap_opportunities(
+    text: &str,
+    offsets: &[usize],
+    word_break: parley::style::WordBreak,
+) -> Vec<bool> {
+    let line_break =
+        [(0..text.len(), parley_engine::LineBreakConfig { word_break, ..Default::default() })];
+    let options = parley_engine::AnalysisOptions { line_break: &line_break, ..Default::default() };
+    let mut analysis = parley_engine::Analysis::new();
+    parley_engine::Analyzer::new().analyze(text, &options, &mut analysis, &Default::default());
+    let mut chars = text.char_indices().map(|(offset, _)| offset).zip(analysis.char_info());
+    offsets
+        .iter()
+        .map(|&offset| {
+            chars
+                .find(|&(at, _)| at >= offset)
+                .is_some_and(|(at, info)| at == offset && info.is_soft_wrap_opportunity())
+        })
+        .collect()
+}
 
 std::thread_local! {
     static LAYOUT_CONTEXT: RefCell<parley::LayoutContext<Brush>> = Default::default();
@@ -48,6 +105,14 @@ pub(super) struct LayoutWithoutLineBreaksBuilder {
 }
 
 impl LayoutWithoutLineBreaksBuilder {
+    fn word_break(&self) -> parley::style::WordBreak {
+        match self.text_wrap {
+            TextWrap::NoWrap => parley::style::WordBreak::KeepAll,
+            TextWrap::WordWrap => parley::style::WordBreak::Normal,
+            TextWrap::CharWrap => parley::style::WordBreak::BreakAll,
+        }
+    }
+
     /// The x offset of one block quote level, in whole pixels.
     pub(super) fn quote_step(&self) -> PhysicalLength {
         PhysicalLength::new((self.pixel_size * self.scale_factor * QUOTE_INDENT_EM).get().round())
@@ -140,11 +205,7 @@ impl LayoutWithoutLineBreaksBuilder {
             }));
         }
         builder.push_default(parley::StyleProperty::FontSize(self.pixel_size.get()));
-        builder.push_default(parley::StyleProperty::WordBreak(match self.text_wrap {
-            TextWrap::NoWrap => parley::style::WordBreak::KeepAll,
-            TextWrap::WordWrap => parley::style::WordBreak::Normal,
-            TextWrap::CharWrap => parley::style::WordBreak::BreakAll,
-        }));
+        builder.push_default(parley::StyleProperty::WordBreak(self.word_break()));
         builder.push_default(parley::StyleProperty::OverflowWrap(
             match (self.text_wrap, self.overflow_wrap_anywhere) {
                 (TextWrap::NoWrap, _) | (_, false) => parley::style::OverflowWrap::Normal,
@@ -187,6 +248,7 @@ impl LayoutWithoutLineBreaksBuilder {
 
         LAYOUT_CONTEXT.with_borrow_mut(|layout_ctx| {
             let mut builder = self.ranged_builder(layout_ctx, font_context, text);
+            let mut code_ranges = alloc::vec::Vec::new();
 
             // filter empty ranges otherwise parley will panic on assert
             for span in formatting.into_iter().filter(|s| !s.range.is_empty()) {
@@ -207,6 +269,7 @@ impl LayoutWithoutLineBreaksBuilder {
                         );
                     }
                     Style::Code => {
+                        code_ranges.push(span.range.clone());
                         builder.push(
                             parley::StyleProperty::FontFamily(parley::style::FontFamily::Single(
                                 parley::style::FontFamilyName::Generic(
@@ -249,6 +312,48 @@ impl LayoutWithoutLineBreaksBuilder {
                             span.range,
                         );
                     }
+                }
+            }
+
+            // The padding inside inline code's capsule. The left one is an inline box at the
+            // U+FFFC that `paragraph_from_text` put before the code, so it takes room without
+            // being part of the paragraph's text. The right one is spacing after the code's last
+            // character, so the capsule never ends on its neighbor.
+            let padding = self.pixel_size.get() * INLINE_CODE_FONT_SCALE * INLINE_CODE_PADDING;
+            if !code_ranges.is_empty() {
+                builder.set_line_break_override(Some(&padding_line_breaks));
+            }
+            let mut last_object = None;
+            for (id, code) in code_ranges.iter().enumerate() {
+                let Some(index) =
+                    code.start.checked_sub(OBJECT_REPLACEMENT.len_utf8()).filter(|&index| {
+                        last_object != Some(index) && text[index..].starts_with(OBJECT_REPLACEMENT)
+                    })
+                else {
+                    continue;
+                };
+                last_object = Some(index);
+                builder.push_inline_box(parley::InlineBox {
+                    id: id as u64,
+                    index,
+                    width: padding,
+                    height: 0.,
+                    baseline: None,
+                    vertical_align: parley::VerticalAlign::BASELINE,
+                });
+            }
+            let letter_spacing = self
+                .font_request
+                .as_ref()
+                .and_then(|font_request| font_request.letter_spacing)
+                .map_or(0., |letter_spacing| letter_spacing.get());
+            for code in &code_ranges {
+                if let Some(last) = text[code.clone()].char_indices().next_back() {
+                    let start = code.start + last.0;
+                    builder.push(
+                        parley::StyleProperty::LetterSpacing(letter_spacing + padding),
+                        start..start + last.1.len_utf8(),
+                    );
                 }
             }
 
@@ -368,11 +473,65 @@ struct ParagraphSource<'a> {
     styled: Option<&'a i_slint_common::styled_text::StyledTextParagraph>,
 }
 
-impl ParagraphSource<'_> {
-    fn build(&self, source: &TextSource, font_context: &mut FontContext) -> parley::Layout<Brush> {
-        let formatting = self.styled.into_iter().flat_map(|styled| styled.formatting.clone());
+/// A paragraph's layout, with the text and the formatting that the layout was built from.
+struct ParagraphLayout<'a> {
+    layout: parley::Layout<Brush>,
+    text: std::borrow::Cow<'a, str>,
+    code_ranges: Vec<Range<usize>>,
+    /// See [`TextParagraph::objects`].
+    objects: Vec<usize>,
+}
+
+impl<'a> ParagraphSource<'a> {
+    fn build(&self, source: &TextSource, font_context: &mut FontContext) -> ParagraphLayout<'a> {
+        let is_code = |s: &i_slint_common::styled_text::FormattedSpan| {
+            matches!(s.style, i_slint_common::styled_text::Style::Code) && !s.range.is_empty()
+        };
+        let mut formatting =
+            self.styled.map(|styled| styled.formatting.clone()).unwrap_or_default();
+        let mut objects: Vec<usize> =
+            formatting.iter().filter(|s| is_code(s)).map(|s| s.range.start).collect();
+        objects.sort_unstable();
+        objects.dedup();
+
+        // Before each piece of code, the U+FFFC of the inline box of its left padding, after the
+        // character that says whether a line may break before it. The formatting moves with the
+        // text: a span starting at a code's start starts after its U+FFFC, and one ending there
+        // ends before the two.
+        let text: std::borrow::Cow<str> = if objects.is_empty() {
+            self.text.into()
+        } else {
+            let breaks = soft_wrap_opportunities(self.text, &objects, source.builder.word_break());
+            let mut layout_text =
+                std::string::String::with_capacity(self.text.len() + objects.len() * PADDING_LEN);
+            let mut copied = 0;
+            for (&object, break_before) in objects.iter().zip(breaks) {
+                layout_text.push_str(&self.text[copied..object]);
+                layout_text.push(if break_before {
+                    BREAK_BEFORE_PADDING
+                } else {
+                    NO_BREAK_BEFORE_PADDING
+                });
+                layout_text.push(OBJECT_REPLACEMENT);
+                copied = object;
+            }
+            layout_text.push_str(&self.text[copied..]);
+            let shift =
+                |offset: usize, objects_before: usize| offset + objects_before * PADDING_LEN;
+            for span in &mut formatting {
+                let start = span.range.start;
+                let end = span.range.end;
+                span.range = shift(start, objects.partition_point(|&o| o <= start))
+                    ..shift(end, objects.partition_point(|&o| o < end));
+            }
+            layout_text.into()
+        };
+
+        let code_ranges =
+            formatting.iter().filter(|s| is_code(s)).map(|s| s.range.clone()).collect();
         let link_color = self.styled.map(|_| source.link_color);
-        source.builder.build(font_context, self.text, formatting, link_color)
+        let layout = source.builder.build(font_context, &text, formatting, link_color);
+        ParagraphLayout { layout, text, code_ranges, objects }
     }
 
     fn quote_depth(&self) -> u8 {
@@ -398,22 +557,12 @@ pub(super) fn create_text_paragraphs(
 ) -> Vec<TextParagraph> {
     let mut paragraphs =
         source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-            let layout = paragraph.build(source, font_context);
-            let (links, code_ranges) = paragraph
-                .styled
-                .map(|styled| {
-                    let code_ranges = styled
-                        .formatting
-                        .iter()
-                        .filter(|s| matches!(s.style, i_slint_common::styled_text::Style::Code))
-                        .map(|s| s.range.clone())
-                        .collect();
-                    (styled.links.clone(), code_ranges)
-                })
-                .unwrap_or_default();
+            let links = paragraph.styled.map(|styled| styled.links.clone()).unwrap_or_default();
             let quote_depth = paragraph.quote_depth();
+            let ParagraphLayout { layout, text, code_ranges, objects } =
+                paragraph.build(source, font_context);
             let mut shaped =
-                TextParagraph::new(paragraph.text, paragraph.range, layout, links, code_ranges);
+                TextParagraph::new(&text, paragraph.range, layout, links, code_ranges, objects);
             shaped.quote_depth = quote_depth;
             shaped
         });
@@ -432,7 +581,7 @@ pub(super) fn paragraph_content_widths(
 ) -> Vec<parley::ContentWidths> {
     let quote_step = source.builder.quote_step();
     source.map_paragraphs(font_context, previous, |font_context, paragraph| {
-        let mut widths = paragraph.build(source, font_context).calculate_content_widths();
+        let mut widths = paragraph.build(source, font_context).layout.calculate_content_widths();
         let x = (quote_step * paragraph.quote_depth() as f32).get();
         widths.min += x;
         widths.max += x;
@@ -530,11 +679,11 @@ pub(super) struct TextParagraph {
     pub(super) y: PhysicalLength,
     pub(super) layout: parley::Layout<Brush>,
     pub(super) links: std::vec::Vec<(Range<usize>, std::string::String)>,
-    /// Byte ranges within the paragraph's text that carry `Style::Code`. Drawn with a
+    /// Byte ranges within the layout's text that carry `Style::Code`. Drawn with a
     /// translucent rounded background by `draw` for visual parity with common markdown
     /// renderers.
     pub(super) code_ranges: std::vec::Vec<Range<usize>>,
-    /// Ascending byte offsets of the control characters in the paragraph's text.
+    /// Ascending byte offsets of the control characters in the layout's text.
     pub(super) control_characters: std::vec::Vec<usize>,
     /// The maximum width and alignment that the lines of `layout` are broken for.
     pub(super) broken_for: Option<(Option<PhysicalLength>, parley::Alignment)>,
@@ -542,6 +691,11 @@ pub(super) struct TextParagraph {
     pub(super) unconstrained_size: Option<PhysicalSize>,
     /// See [`i_slint_common::styled_text::StyledTextParagraph::quote_depth`].
     pub(super) quote_depth: u8,
+    /// Ascending byte offsets in the paragraph's text before which the layout's text has a
+    /// U+FFFC that isn't in the paragraph's text: the place of the inline box that pads the
+    /// code starting there. Offsets into the layout go through [`Self::layout_offset`] and
+    /// [`Self::text_offset`].
+    pub(super) objects: std::vec::Vec<usize>,
 }
 
 impl TextParagraph {
@@ -551,6 +705,7 @@ impl TextParagraph {
         layout: parley::Layout<Brush>,
         links: std::vec::Vec<(Range<usize>, std::string::String)>,
         code_ranges: std::vec::Vec<Range<usize>>,
+        objects: std::vec::Vec<usize>,
     ) -> Self {
         Self {
             range,
@@ -562,10 +717,35 @@ impl TextParagraph {
                 .char_indices()
                 .filter_map(|(index, c)| c.is_control().then_some(index))
                 .collect(),
+            objects,
             broken_for: None,
             unconstrained_size: None,
             quote_depth: 0,
         }
+    }
+
+    /// The layout's byte offset for `offset` in the paragraph's text. An offset at the start of a
+    /// code is before the characters of its padding, so a cursor there stays outside the capsule
+    /// and a selection from there covers all of it.
+    pub(super) fn layout_offset(&self, offset: usize) -> usize {
+        offset + self.objects.partition_point(|&o| o < offset) * PADDING_LEN
+    }
+
+    /// The paragraph text's byte offset for `offset` in the layout's text. An offset on or right
+    /// after the characters that the layout added before a code is the start of that code.
+    pub(super) fn text_offset(&self, offset: usize) -> usize {
+        let mut added = 0;
+        for &object in &self.objects {
+            let at = object + added;
+            if offset <= at {
+                break;
+            }
+            if offset <= at + PADDING_LEN {
+                return object;
+            }
+            added += PADDING_LEN;
+        }
+        offset - added
     }
 
     /// The paragraph's x offset in the layout.
