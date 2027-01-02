@@ -37,7 +37,7 @@
     "@shikijs/types": "4.8.2",
     "@types/node": "catalog:",
     "@vitest/browser-playwright": "catalog:",
-    "jszip": "3.10.2",
+    "fflate": "0.8.4",
     "playwright": "catalog:",
     "shiki": "4.8.2",
     "typescript": "catalog:",

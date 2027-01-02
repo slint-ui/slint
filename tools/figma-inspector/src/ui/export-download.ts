@@ -1,38 +1,32 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
-import JSZip from "jszip";
+import { strToU8, zipSync, type Zippable } from "fflate";
+import { base64ToBytes } from "../asset-transport";
 import { isExportPackage, type ExportPackage } from "../protocol";
 
-export async function exportZip(value: ExportPackage): Promise<Uint8Array> {
+const COMPRESSED_IMAGE = /\.(?:png|jpe?g|gif)$/;
+
+export function exportZip(value: ExportPackage): Uint8Array<ArrayBuffer> {
     if (!isExportPackage(value)) throw Error("Invalid export package");
-    const zip = new JSZip();
-    const date = new Date(1980, 0, 1);
-    zip.file("main.slint", value.source, { date });
-    zip.file("assets/", "", { dir: true, date });
-    zip.file("fonts/", "", { dir: true, date });
+    const files: Zippable = {
+        "main.slint": strToU8(value.source),
+        "assets/": [new Uint8Array(), { level: 0 }],
+        "fonts/": [new Uint8Array(), { level: 0 }],
+    };
     for (const file of value.files)
-        zip.file(file.path, file.data, {
-            base64: file.encoding === "base64",
-            date,
-            createFolders: false,
-        });
-    return zip.generateAsync({
-        type: "uint8array",
-        compression: "DEFLATE",
-        compressionOptions: { level: 6 },
-    });
+        files[file.path] = [
+            file.encoding === "base64"
+                ? base64ToBytes(file.data)
+                : strToU8(file.data),
+            { level: COMPRESSED_IMAGE.test(file.path) ? 0 : 6 },
+        ];
+    return zipSync(files, { mtime: new Date(1980, 0, 1) });
 }
 
-export async function downloadExport(
-    value: ExportPackage,
-    name: string,
-    isCurrent: () => boolean = () => true,
-): Promise<void> {
-    const bytes = await exportZip(value);
-    if (!isCurrent()) return;
+export function downloadExport(value: ExportPackage, name: string): void {
     const url = URL.createObjectURL(
-        new Blob([bytes as Uint8Array<ArrayBuffer>], {
+        new Blob([exportZip(value)], {
             type: "application/zip",
         }),
     );
