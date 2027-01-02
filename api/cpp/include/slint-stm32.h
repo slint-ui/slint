@@ -115,7 +115,6 @@ struct StmSlintPlatform : public slint::platform::Platform
 
     std::chrono::milliseconds duration_since_start() override
     {
-        // The 32-bit tick overflows after 49 days, so add up the time between calls.
         uint32_t now = HAL_GetTick();
         total_ms += uint32_t(now - std::exchange(last_tick, now));
         return std::chrono::milliseconds(total_ms);

@@ -121,7 +121,6 @@ std::unique_ptr<slint::platform::WindowAdapter> EspPlatform<PixelType>::create_w
 template<typename PixelType>
 std::chrono::milliseconds EspPlatform<PixelType>::duration_since_start()
 {
-    // Not the FreeRTOS tick count, which overflows because it has 32 bits.
     return std::chrono::milliseconds(esp_timer_get_time() / 1000);
 }
 
@@ -572,7 +571,6 @@ void EspPlatform<PixelType>::run_event_loop()
 
         TickType_t ticks_to_wait = max_ticks_to_wait;
         if (auto wait_time = slint::platform::duration_until_next_timer_update()) {
-            // pdMS_TO_TICKS rounds down, so it wouldn't wait in the last tick before the timer.
             uint64_t ticks = (uint64_t(wait_time->count()) * configTICK_RATE_HZ + 999) / 1000;
             ticks_to_wait = TickType_t(std::min<uint64_t>(ticks_to_wait, ticks));
         }
