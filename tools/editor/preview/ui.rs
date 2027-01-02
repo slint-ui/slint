@@ -2762,6 +2762,7 @@ mod tests {
             ("primary", "Button", "Primary", false),
             ("checkable", "Button", "Checked", false),
             ("mouse-drag-pan-enabled", "ScrollView", "Mouse Drag Pan", false),
+            ("selectable", "StyledText", "Selectable", false),
             ("focus-on-click", "FocusScope", "Focus on Click", true),
             ("focus-on-tab-navigation", "FocusScope", "Focus on Tab Navigation", true),
         ] {

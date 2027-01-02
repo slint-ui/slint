@@ -31,6 +31,11 @@ export component InspectorInteractionSection inherits InspectorSection {
         property-name: "mouse-drag-pan-enabled";
     }
 
+    if InspectorContext.has-selectable-selection(): InspectorBooleanPropertyRow {
+        label: @tr("Selectable");
+        property-name: "selectable";
+    }
+
     if root.enabled && InspectorContext.has-focus-on-click-selection(): InspectorBooleanPropertyRow {
         label: @tr("Focus on Click");
         property-name: "focus-on-click";
