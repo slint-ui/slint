@@ -439,6 +439,10 @@ fn loaded_files(diag: &BuildDiagnostics) -> Vec<PathBuf> {
 /// In all three cases the workarounds are to either rewrite the literal in a form Rust can
 /// tokenize (e.g. `rgb(11, 247, 7)` in place of `#0bf707`), or to move the Slint code into a
 /// `.slint` file and compile it via [`slint-build`](https://crates.io/crates/slint-build).
+///
+/// rust-analyzer may report a subtraction such as `foo-bar - 10` as an unknown identifier
+/// `foo-bar-10`, even though `cargo build` accepts it.
+/// To avoid this, put the operand before the `-` in parentheses: `(foo-bar) - 10`.
 #[proc_macro]
 pub fn slint(stream: TokenStream) -> TokenStream {
     let token_iter = stream.into_iter();
