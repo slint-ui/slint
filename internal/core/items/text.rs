@@ -1049,7 +1049,9 @@ fn text_layout_info(
                 None => {
                     let unwrapped_width = implicit_size(width_text, None).width;
                     let min = match text.overflow() {
-                        TextOverflow::Elide => unwrapped_width.min(
+                        TextOverflow::Elide
+                        | TextOverflow::ElideStart
+                        | TextOverflow::ElideMiddle => unwrapped_width.min(
                             window_adapter
                                 .renderer()
                                 .char_size(

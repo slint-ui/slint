@@ -4,7 +4,7 @@
 //! Painting a [`Layout`] through a [`GlyphRenderer`]: glyph runs, decorations, inline-code
 //! capsules, and the clip-based recoloring of selected glyphs.
 
-use super::layout::ElisionCut;
+use super::layout::DrawnLines;
 use super::selection::{RunCoverage, SelectionSpan, SelectionSpans, run_coverage};
 use super::shaping::{Brush, QUOTE_BAR_WIDTH_EM, QUOTE_INDENT_EM, TextParagraph};
 use super::*;
@@ -218,7 +218,7 @@ impl TextParagraph {
         &self,
         layout: &Layout,
         paragraph_index: usize,
-        visible_extent: Option<ElisionCut>,
+        lines: DrawnLines,
         visible_band: &Range<PhysicalLength>,
         // `None` when eliding.
         visible_x_range: Option<&Range<PhysicalLength>>,
@@ -228,29 +228,10 @@ impl TextParagraph {
         default_text_color: Color,
         selection: Option<&SelectionRendering<'_, R>>,
     ) {
-        let para_y = layout.y_offset + self.y;
-
-        let line_count = self.layout.lines().len();
-
-        // For `overflow: elide` with a height limit (`overflow: clip` applies a hard pixel clip
-        // instead) and for `max-lines`, `visible_extent` decides -- across all paragraphs -- the
-        // last line to keep and where the vertical-truncation ellipsis goes. Translate it to this
-        // paragraph. `last_drawn` is the deepest line of this paragraph that we draw; it carries
-        // the horizontal ellipsis when it overflows the width. `vertical_truncation` marks the
-        // single global last kept line that must also show an ellipsis when lines below it were
-        // dropped.
-        let (last_drawn, vertical_truncation) = match visible_extent {
-            // Entirely below the kept block: drop the paragraph (don't redraw a stray first line,
-            // and don't paint inline-code backgrounds under text that isn't rendered).
-            Some(cut) if paragraph_index > cut.last_paragraph => return,
-            // The paragraph where the cut falls: stop at the global last kept line.
-            Some(cut) if paragraph_index == cut.last_paragraph => {
-                (cut.last_line, cut.needs_ellipsis)
-            }
-            // A paragraph fully above the cut, or no cut at all: draw every line that fits
-            // the box; the last visual line still elides horizontally when it is too wide.
-            _ => (line_count.saturating_sub(1), false),
-        };
+        let para_y = layout.y_offset + self.y - lines.shift;
+        // The deepest line of this paragraph that we draw; it carries the horizontal ellipsis when
+        // it overflows the width.
+        let last_drawn = lines.last;
 
         let x = self.x(layout.quote_step);
         let origin = PhysicalPoint::from_lengths(x, para_y);
@@ -266,22 +247,23 @@ impl TextParagraph {
 
         let mut drawn_extent: Option<Range<f32>> = None;
         for (index, line) in self.drawn_lines(layout, para_y, visible_band, last_drawn) {
+            if index < lines.first {
+                continue;
+            }
             let metrics = line.metrics();
             let top = drawn_extent.map_or(metrics.block_min_coord, |extent| extent.start);
             drawn_extent = Some(top..metrics.block_max_coord);
             let line_height =
                 PhysicalLength::new(metrics.block_max_coord - metrics.block_min_coord);
-            let last_line = index == last_drawn;
-            // The last drawn line should show an ellipsis if real lines below it were dropped for
-            // the height, even when it fits the width.
-            let vertically_truncated = last_line && vertical_truncation;
+            // A line next to dropped ones shows an ellipsis even when it fits the width.
+            let vertically_truncated = lines.ellipsis_line == Some(index);
             let line_spans =
                 selection.map(|selection| selection.spans.for_line(paragraph_index, index));
             // Padded for ink overhanging the advance, like the vertical filtering of lines.
             let padded_x_range = visible_x_range
                 .map(|x_range| (x_range.start - x - line_height)..(x_range.end - x + line_height));
             let control_glyphs = self.control_glyphs(&line);
-            let elision = last_line
+            let elision = (index == last_drawn || vertically_truncated)
                 .then(|| layout.line_elision(&line, self.layout.is_rtl(), vertically_truncated, x))
                 .flatten();
             let mut glyph_index = 0;
@@ -322,7 +304,7 @@ impl TextParagraph {
                                 default_stroke_brush,
                                 origin,
                                 glyph_x_range,
-                                &mut elision.glyphs(&glyph_run).filter(&mut is_printable),
+                                &mut elision.glyphs(this_run, &glyph_run, &mut is_printable),
                                 selection.map(|selection| &selection.foreground),
                                 line_spans.unwrap_or_default(),
                             );
@@ -854,6 +836,33 @@ impl Layout {
         // The ellipsis is positioned from the overflowing run, so don't cull while eliding.
         let visible_x_range = (!self.is_eliding()).then(|| visible_x_range(item_renderer));
 
+        if let Some(kept) = &self.kept_lines {
+            for after_dropped in [false, true] {
+                let mut first_line = 0;
+                for (paragraph_index, paragraph) in self.paragraphs.iter().enumerate() {
+                    let line_count = paragraph.layout.lines().len();
+                    if let Some(lines) =
+                        self.drawn_kept_lines(kept, after_dropped, first_line, line_count)
+                    {
+                        paragraph.draw(
+                            self,
+                            paragraph_index,
+                            lines,
+                            &visible_band,
+                            visible_x_range.as_ref(),
+                            item_renderer,
+                            &default_fill_brush,
+                            &default_stroke_brush,
+                            default_text_color,
+                            selection,
+                        );
+                    }
+                    first_line += line_count;
+                }
+            }
+            return;
+        }
+
         // Paragraphs are stacked in order, so binary-search the first one whose box reaches the
         // band. Start one paragraph earlier and stop one past the band: glyph ink may overhang
         // its line's metrics box, and the line-level cull in [`TextParagraph::draw`] trims those
@@ -870,10 +879,32 @@ impl Layout {
                 break;
             }
             past_band = self.y_offset + paragraph.y > visible_band.end;
+            // For `overflow: elide` with a height limit (`overflow: clip` applies a hard pixel clip
+            // instead) and for `max-lines`, `visible_extent` decides -- across all paragraphs --
+            // the last line to keep and where the vertical-truncation ellipsis goes. Translate it
+            // to this paragraph.
+            let (last, needs_ellipsis) = match visible_extent {
+                // Entirely below the kept block: drop the paragraph (don't redraw a stray first
+                // line, and don't paint inline-code backgrounds under text that isn't rendered).
+                Some(cut) if paragraph_index > cut.last_paragraph => break,
+                // The paragraph where the cut falls: stop at the global last kept line.
+                Some(cut) if paragraph_index == cut.last_paragraph => {
+                    (cut.last_line, cut.needs_ellipsis)
+                }
+                // A paragraph fully above the cut, or no cut at all: draw every line that fits
+                // the box; the last visual line still elides horizontally when it is too wide.
+                _ => (paragraph.layout.lines().len().saturating_sub(1), false),
+            };
+            let lines = DrawnLines {
+                first: 0,
+                last,
+                ellipsis_line: needs_ellipsis.then_some(last),
+                shift: PhysicalLength::zero(),
+            };
             paragraph.draw(
                 self,
                 paragraph_index,
-                visible_extent,
+                lines,
                 &visible_band,
                 visible_x_range.as_ref(),
                 item_renderer,

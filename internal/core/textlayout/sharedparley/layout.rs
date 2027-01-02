@@ -130,12 +130,14 @@ pub(super) fn layout(
     if let Some(line_breaking) =
         line_breaking.filter(|line_breaking| line_breaking.inputs == inputs)
     {
+        let kept_lines = kept_lines(&paragraphs, &options, max_physical_height);
         return Layout {
             y_offset: vertical_offset(
                 max_physical_height,
                 options.vertical_align,
-                line_breaking.height,
+                kept_lines.as_ref().map_or(line_breaking.height, |kept| kept.height),
             ),
+            kept_lines,
             paragraphs,
             max_width: line_breaking.max_width,
             height: line_breaking.height,
@@ -162,8 +164,10 @@ pub(super) fn layout(
         Some((glyph, run.run().font().clone()))
     };
 
-    let elision_info = if let (TextOverflow::Elide, Some(max_physical_width)) =
-        (options.text_overflow, max_physical_width)
+    let elision_info = if let (
+        TextOverflow::Elide | TextOverflow::ElideStart | TextOverflow::ElideMiddle,
+        Some(max_physical_width),
+    ) = (options.text_overflow, max_physical_width)
     {
         get_ellipsis_glyph(font_context).map(|(ellipsis_glyph, font_for_ellipsis_glyph)| {
             ElisionInfo { ellipsis_glyph, font_for_ellipsis_glyph, max_physical_width }
@@ -188,8 +192,10 @@ pub(super) fn layout(
         para_y += para.layout.height();
     }
 
-    let line_limit_cut =
-        options.max_lines.and_then(|max_lines| line_limit_cut(&paragraphs, max_lines));
+    let line_limit_cut = options
+        .max_lines
+        .filter(|_| !elides_start_or_middle(options.text_overflow))
+        .and_then(|max_lines| line_limit_cut(&paragraphs, max_lines));
     let visible_paragraph_count =
         line_limit_cut.map_or(paragraphs.len(), |(last_paragraph, _)| last_paragraph + 1);
 
@@ -237,9 +243,15 @@ pub(super) fn layout(
             .map_or(PhysicalLength::zero(), |p| p.y + PhysicalLength::new(p.layout.height())),
     };
 
-    let y_offset = vertical_offset(max_physical_height, options.vertical_align, height);
+    let kept_lines = kept_lines(&paragraphs, &options, max_physical_height);
+    let y_offset = vertical_offset(
+        max_physical_height,
+        options.vertical_align,
+        kept_lines.as_ref().map_or(height, |kept| kept.height),
+    );
 
     Layout {
+        kept_lines,
         paragraphs,
         y_offset,
         elision_info,
@@ -326,6 +338,85 @@ fn line_limit_cut(paragraphs: &[TextParagraph], max_lines: usize) -> Option<(usi
     unreachable!("total_lines > max_lines, so the paragraph with the last kept line exists")
 }
 
+fn elides_start_or_middle(text_overflow: TextOverflow) -> bool {
+    matches!(text_overflow, TextOverflow::ElideStart | TextOverflow::ElideMiddle)
+}
+
+/// Which lines `overflow: elide-start` and `overflow: elide-middle` show of a text that has too
+/// many. Lines count across all paragraphs.
+/// Unlike `line_limit_cut`, this depends on the height, so it isn't retained.
+pub(super) struct KeptLines {
+    /// How many lines are shown from the start of the text. None with `elide-start`.
+    head: usize,
+    /// The first line shown after the dropped ones.
+    tail_start: usize,
+    /// How far the lines after the dropped ones move up.
+    tail_shift: PhysicalLength,
+    height: PhysicalLength,
+}
+
+/// Chooses the lines to show with `overflow: elide-start` and `overflow: elide-middle`.
+/// Returns `None` when all lines fit. At least one line is kept, even if it's too tall.
+fn kept_lines(
+    paragraphs: &[TextParagraph],
+    options: &LayoutOptions,
+    max_height: Option<PhysicalLength>,
+) -> Option<KeptLines> {
+    let LayoutOptions { text_overflow, max_lines, .. } = *options;
+    if !elides_start_or_middle(text_overflow) || (max_lines.is_none() && max_height.is_none()) {
+        return None;
+    }
+    let lines: Vec<Range<f32>> = paragraphs
+        .iter()
+        .flat_map(|paragraph| {
+            paragraph.layout.lines().map(move |line| {
+                let metrics = line.metrics();
+                paragraph.y.get() + metrics.block_min_coord
+                    ..paragraph.y.get() + metrics.block_max_coord
+            })
+        })
+        .collect();
+    let fits = |line_count: usize, height: f32| {
+        max_lines.is_none_or(|max_lines| line_count <= max_lines)
+            && max_height.is_none_or(|max_height| line_fits_height(height, max_height))
+    };
+    let (first, last) = (lines.first()?, lines.last()?);
+    if fits(lines.len(), last.end - first.start) {
+        return None;
+    }
+
+    let (mut head, mut tail) = (0, 0);
+    let mut height = 0.;
+    while head + tail < lines.len() {
+        // `elide-middle` keeps as many lines of both ends, and one more of the start for an odd
+        // number.
+        let take_head = text_overflow == TextOverflow::ElideMiddle && head == tail;
+        let line = if take_head { &lines[head] } else { &lines[lines.len() - 1 - tail] };
+        let new_height = height + (line.end - line.start);
+        if head + tail > 0 && !fits(head + tail + 1, new_height) {
+            break;
+        }
+        height = new_height;
+        if take_head {
+            head += 1;
+        } else {
+            tail += 1;
+        }
+    }
+    let tail_start = lines.len() - tail;
+    if head == tail_start {
+        return None;
+    }
+    let head_end = head.checked_sub(1).map_or(first.start, |line| lines[line].end);
+    let tail_shift = lines.get(tail_start).map_or(0., |line| line.start - head_end);
+    Some(KeptLines {
+        head,
+        tail_start,
+        tail_shift: PhysicalLength::new(tail_shift),
+        height: PhysicalLength::new(height),
+    })
+}
+
 struct ElisionInfo {
     ellipsis_glyph: parley::layout::Glyph,
     font_for_ellipsis_glyph: parley::FontData,
@@ -350,8 +441,21 @@ pub(super) struct ElisionCut {
     pub(super) needs_ellipsis: bool,
 }
 
+/// The lines of a paragraph that are drawn together.
+pub(super) struct DrawnLines {
+    pub(super) first: usize,
+    pub(super) last: usize,
+    /// The line that shows an ellipsis even if it fits the width, because of lines dropped next
+    /// to it.
+    pub(super) ellipsis_line: Option<usize>,
+    /// How far the lines move up, because of lines dropped above them.
+    pub(super) shift: PhysicalLength,
+}
+
 pub(super) struct Layout {
     pub(super) paragraphs: Vec<TextParagraph>,
+    /// Set when `overflow: elide-start` or `overflow: elide-middle` drops lines.
+    pub(super) kept_lines: Option<KeptLines>,
     pub(super) y_offset: PhysicalLength,
     pub(super) max_width: PhysicalLength,
     pub(super) height: PhysicalLength,
@@ -432,6 +536,34 @@ impl Layout {
         }
     }
 
+    /// The lines to draw of the paragraph whose first line is `first_line`, of the kept lines
+    /// before the dropped ones, or of those after them if `after_dropped` is set.
+    pub(super) fn drawn_kept_lines(
+        &self,
+        kept: &KeptLines,
+        after_dropped: bool,
+        first_line: usize,
+        line_count: usize,
+    ) -> Option<DrawnLines> {
+        let lines = if after_dropped { kept.tail_start..usize::MAX } else { 0..kept.head };
+        let first = lines.start.max(first_line);
+        let end = lines.end.min(first_line + line_count);
+        if first >= end {
+            return None;
+        }
+        // The ellipsis takes the place of the dropped lines: at the start of the first line after
+        // them, or at the end of the last line before them.
+        let ellipsis_line = if kept.head == 0 { kept.tail_start } else { kept.head - 1 };
+        Some(DrawnLines {
+            first: first - first_line,
+            last: end - 1 - first_line,
+            ellipsis_line: (first..end)
+                .contains(&ellipsis_line)
+                .then(|| ellipsis_line - first_line),
+            shift: if after_dropped { kept.tail_shift } else { PhysicalLength::zero() },
+        })
+    }
+
     /// Returns true if the very first line is taller than the available height, meaning the
     /// vertical line dropping used for `overflow: elide` would discard it and render nothing.
     /// In that case the caller keeps drawing the first line but applies a hard pixel clip to
@@ -440,6 +572,9 @@ impl Layout {
         let Some(max_physical_height) = self.max_physical_height else {
             return false;
         };
+        if let Some(kept) = &self.kept_lines {
+            return !line_fits_height(kept.height.get(), max_physical_height);
+        }
         self.paragraphs.first().and_then(|paragraph| paragraph.layout.lines().next()).is_some_and(
             |line| !line_fits_height(line.metrics().block_max_coord, max_physical_height),
         )
@@ -456,6 +591,8 @@ impl Layout {
         block_max: f32,
     ) -> bool {
         match self.max_physical_height {
+            // `kept_lines` drops the lines that don't fit.
+            _ if elides_start_or_middle(self.line_breaking_inputs.text_overflow) => true,
             Some(max_physical_height) if self.elision_info.is_some() => {
                 let para_y = self.y_offset + paragraph.y;
                 // `line_fits_height` rounds the bottom up by a pixel; allow the same slack at the
@@ -476,6 +613,9 @@ impl Layout {
     fn elision_extent(&self) -> Option<ElisionCut> {
         self.max_physical_height?;
         self.elision_info.as_ref()?;
+        if elides_start_or_middle(self.line_breaking_inputs.text_overflow) {
+            return None;
+        }
 
         // The deepest line still within the box, scanning paragraphs and their lines from the
         // bottom up. Bottom/center alignment clips lines off the top, so the visible block can
@@ -601,8 +741,8 @@ impl Layout {
         // parley right-aligns an overflowing right-to-left line whatever the alignment,
         // so it overflows on the left.
         is_rtl: bool,
-        // When set, place an ellipsis even if the line fits the width. Used when lines below were
-        // dropped for the height, so the last visible line signals the vertical truncation.
+        // When set, place an ellipsis even if the line fits the width. Used when the lines next to
+        // it were dropped, so that it signals the vertical truncation.
         force_elision: bool,
         paragraph_x: PhysicalLength,
     ) -> Option<LineElision> {
@@ -614,11 +754,16 @@ impl Layout {
         // right-to-left text. Trailing spaces (e.g. left at a word-wrap break) neither overflow
         // nor push the ellipsis away from the text.
         let metrics = line.metrics();
+        let hanging_advance = if self.line_breaking_inputs.text_overflow == TextOverflow::Elide {
+            metrics.hanging_advance
+        } else {
+            metrics.hanging_advance.max(trailing_spaces_advance(line, is_rtl))
+        };
         let line_left = metrics.inline_min_coord + metrics.offset;
         let (content_left, content_right) = if is_rtl {
-            (line_left + metrics.hanging_advance, line_left + metrics.advance)
+            (line_left + hanging_advance, line_left + metrics.advance)
         } else {
-            (line_left, line_left + metrics.advance - metrics.hanging_advance)
+            (line_left, line_left + metrics.advance - hanging_advance)
         };
         let overflows = if is_rtl {
             content_left.ceil() < 0.
@@ -630,30 +775,37 @@ impl Layout {
         }
 
         let cut = GlyphCut { is_rtl, ellipsis_advance, max_width };
-        let runs = || {
-            line.items().filter_map(|item| match item {
-                parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
-                parley::PositionedLayoutItem::InlineBox(_) => None,
-            })
+        let runs = || glyph_runs(line);
+        let elide_start_or_middle = match self.line_breaking_inputs.text_overflow {
+            TextOverflow::ElideStart => true,
+            // The lines dropped from the middle of the text are below this one.
+            TextOverflow::ElideMiddle => overflows,
+            _ => false,
         };
         // positioned_glyphs() yields a run's glyphs in visual order, left to right, and the runs
         // come in visual order too, so the first kept (or cut) glyph decides where the ellipsis
         // goes. The ellipsis belongs to the run of the text it follows: right of it for
         // right-to-left text, left of it otherwise.
-        let (ellipsis_x, ellipsis_run) = if is_rtl {
+        let (cut, ellipsis_x, ellipsis_run) = if elide_start_or_middle {
+            let content = content_left..content_right;
+            let (kept, ellipsis_x, ellipsis_run) =
+                self.cut_start_or_middle(line, is_rtl, content, ellipsis_advance, max_width)?;
+            (LineCut::StartOrMiddle(kept), ellipsis_x, ellipsis_run)
+        } else if is_rtl {
             let ellipsis_end = runs()
                 .find_map(|run| run.positioned_glyphs().find(|glyph| cut.keeps(glyph)))
                 .map_or(content_right, |glyph| glyph.x)
                 .max(content_left);
             let run = runs().position(|run| run.offset() + run.advance() > ellipsis_end);
-            (ellipsis_end - ellipsis_advance, run.unwrap_or(runs().count().saturating_sub(1)))
+            let run = run.unwrap_or(runs().count().saturating_sub(1));
+            (LineCut::End(cut), ellipsis_end - ellipsis_advance, run)
         } else {
             let ellipsis_start = runs()
                 .find_map(|run| run.positioned_glyphs().find(|glyph| !cut.keeps(glyph)))
                 .map_or(content_right, |glyph| glyph.x)
                 .min(content_right);
             let run = runs().take_while(|run| run.offset() < ellipsis_start).count();
-            (ellipsis_start, run.saturating_sub(1))
+            (LineCut::End(cut), ellipsis_start, run.saturating_sub(1))
         };
         let run = runs().nth(ellipsis_run)?;
 
@@ -669,14 +821,158 @@ impl Layout {
             ellipsis: (ellipsis_glyph, info.font_for_ellipsis_glyph.clone(), font_size),
         })
     }
+
+    /// Cuts `line`, whose text spans `content` and has to give way to an ellipsis, for
+    /// `overflow: elide-start` and `overflow: elide-middle`.
+    /// Returns the glyphs to keep, and the x position of the ellipsis with the index of the glyph
+    /// run that draws it.
+    ///
+    /// Like the cut at the end, this works on the line in visual order.
+    /// The kept glyphs aren't shaped again, so letters keep the joined form they have in the whole
+    /// text.
+    fn cut_start_or_middle(
+        &self,
+        line: &parley::layout::Line<Brush>,
+        is_rtl: bool,
+        content: Range<f32>,
+        ellipsis_advance: f32,
+        max_width: f32,
+    ) -> Option<(KeptSides, f32, usize)> {
+        // Where the line can be cut, from left to right: the x position, and the index within the
+        // line of the glyph that follows.
+        let metrics = line.metrics();
+        let mut edge = (metrics.inline_min_coord + metrics.offset, 0);
+        let mut edges = alloc::vec![edge];
+        for cluster in line.runs().flat_map(|run| run.visual_clusters()) {
+            edge.0 += cluster.advance();
+            edge.1 += cluster.glyphs().count();
+            // The graphemes of a ligature share its glyphs. Those after the first one are to the
+            // right of it in left-to-right runs, and to the left of it in right-to-left runs.
+            if !cluster.is_ligature_continuation() {
+                edges.push(edge);
+            } else if !cluster.is_rtl() {
+                edges.pop();
+                edges.push(edge);
+            }
+        }
+        // Leave out the trailing whitespace. The tolerance is for the rounding of long sums.
+        let first = edges.partition_point(|(x, _)| *x < content.start - 0.5);
+        let end = edges.partition_point(|(x, _)| *x <= content.end + 0.5);
+        let edges = edges.get(first..end)?;
+        let (content_start, content_end) = (*edges.first()?, *edges.last()?);
+
+        let (left, right) = crate::textlayout::kept_clusters(
+            edges.windows(2).map(|edges| edges[1].0 - edges[0].0),
+            max_width - ellipsis_advance,
+            self.line_breaking_inputs.text_overflow,
+            is_rtl,
+        );
+        let left_end = edges[left];
+        let right_start = edges[edges.len() - 1 - right];
+
+        // Align what is left like parley aligns a line that fits.
+        let left_width = left_end.0 - content_start.0;
+        let width = left_width + ellipsis_advance + (content_end.0 - right_start.0);
+        let free_width = (max_width - width).max(0.);
+        let left_x = match self.line_breaking_inputs.alignment {
+            Some(parley::Alignment::Center) => free_width / 2.,
+            Some(parley::Alignment::Right) => free_width,
+            _ => 0.,
+        };
+        let ellipsis_x = left_x + left_width;
+
+        let glyph_position = |mut index: usize| {
+            let mut run_index = 0;
+            for run in glyph_runs(line) {
+                let glyph_count = run.glyphs().count();
+                if index < glyph_count {
+                    break;
+                }
+                index -= glyph_count;
+                run_index += 1;
+            }
+            (run_index, index)
+        };
+        let kept = KeptSides {
+            left: glyph_position(content_start.1)..glyph_position(left_end.1),
+            left_shift: left_x - content_start.0,
+            right: glyph_position(right_start.1)..glyph_position(content_end.1),
+            right_shift: ellipsis_x + ellipsis_advance - right_start.0,
+        };
+        // The ellipsis belongs to the run of the text on its left, or else of that on its right.
+        let neighbor = match (left, right) {
+            (0, 0) => content_start.1,
+            (0, _) => right_start.1,
+            _ => left_end.1.saturating_sub(1),
+        };
+        Some((kept, ellipsis_x, glyph_position(neighbor).0))
+    }
+}
+
+/// The width of the spaces at the end of `line`, which is its left edge for right-to-left text.
+/// Unlike parley's `hanging_advance`, it includes them when wrapping is off.
+fn trailing_spaces_advance(line: &parley::layout::Line<Brush>, is_rtl: bool) -> f32 {
+    let mut width = 0.;
+    for cluster in line.runs().flat_map(|run| run.visual_clusters()) {
+        if cluster.is_space_or_nbsp() {
+            width += cluster.advance();
+        } else if is_rtl {
+            break;
+        } else {
+            width = 0.;
+        }
+    }
+    width
+}
+
+fn glyph_runs<'a>(
+    line: &parley::layout::Line<'a, Brush>,
+) -> impl Iterator<Item = parley::layout::GlyphRun<'a, Brush>> + use<'a> {
+    line.items().filter_map(|item| match item {
+        parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+        parley::PositionedLayoutItem::InlineBox(_) => None,
+    })
 }
 
 /// How the last line of an elided layout is cut. See [`Layout::line_elision`].
 pub(super) struct LineElision {
-    cut: GlyphCut,
+    cut: LineCut,
     /// Index of the glyph run, among the line's glyph runs, that draws the ellipsis.
     ellipsis_run: usize,
     ellipsis: (parley::layout::Glyph, parley::FontData, PhysicalLength),
+}
+
+enum LineCut {
+    End(GlyphCut),
+    StartOrMiddle(KeptSides),
+}
+
+/// The glyphs to keep on each side of an ellipsis at the start or in the middle of a line, and how
+/// far they move.
+/// A glyph's position is the index of its glyph run and its index within that run.
+struct KeptSides {
+    left: Range<(usize, usize)>,
+    left_shift: f32,
+    right: Range<(usize, usize)>,
+    right_shift: f32,
+}
+
+impl KeptSides {
+    /// Returns the glyph where it is to be drawn, or `None` if it is cut off.
+    fn place(
+        &self,
+        position: (usize, usize),
+        mut glyph: parley::layout::Glyph,
+    ) -> Option<parley::layout::Glyph> {
+        glyph.x += if self.left.contains(&position) {
+            self.left_shift
+        } else if self.right.contains(&position) {
+            self.right_shift
+        } else {
+            return None;
+        };
+        Some(glyph)
+    }
 }
 
 struct GlyphCut {
@@ -697,16 +993,27 @@ impl GlyphCut {
 }
 
 impl LineElision {
-    /// Returns the glyphs of `glyph_run` that aren't cut off.
+    /// Returns the printable glyphs of `glyph_run`, the one at `run_index`, that aren't cut off.
     pub(super) fn glyphs<'a>(
         &'a self,
+        run_index: usize,
         glyph_run: &'a parley::layout::GlyphRun<Brush>,
-    ) -> impl Iterator<Item = parley::layout::Glyph> + Clone + 'a {
-        let cut = &self.cut;
+        mut is_printable: impl FnMut(&parley::layout::Glyph) -> bool + 'a,
+    ) -> impl Iterator<Item = parley::layout::Glyph> + 'a {
+        let (end_cut, kept_sides) = match &self.cut {
+            LineCut::End(cut) => (Some(cut), None),
+            LineCut::StartOrMiddle(kept_sides) => (None, Some(kept_sides)),
+        };
         glyph_run
             .positioned_glyphs()
-            .skip_while(move |glyph| cut.is_rtl && !cut.keeps(glyph))
-            .take_while(move |glyph| cut.is_rtl || cut.keeps(glyph))
+            .skip_while(move |glyph| end_cut.is_some_and(|cut| cut.is_rtl && !cut.keeps(glyph)))
+            .take_while(move |glyph| end_cut.is_none_or(|cut| cut.is_rtl || cut.keeps(glyph)))
+            .enumerate()
+            .filter(move |(_, glyph)| is_printable(glyph))
+            .filter_map(move |(index, glyph)| match kept_sides {
+                Some(kept_sides) => kept_sides.place((run_index, index), glyph),
+                None => Some(glyph),
+            })
     }
 
     /// Returns the ellipsis glyph with its font and size if the glyph run at `run_index` draws it.

@@ -362,7 +362,7 @@ fn elided_line(
         .enumerate()
         .map(|(index, run)| match &elision {
             Some(elision) => (
-                elision.glyphs(&run).map(x_range).collect(),
+                elision.glyphs(index, &run, |_| true).map(x_range).collect(),
                 elision.ellipsis_for_run(index).map(|(glyph, ..)| x_range(glyph)),
             ),
             None => (run.positioned_glyphs().map(x_range).collect(), None),
@@ -488,6 +488,524 @@ fn test_elide_vertically_truncated_line_of_several_runs() {
         } else {
             let right = glyphs.iter().map(|&(_, end)| end).fold(f32::MIN, f32::max);
             assert!((right - ellipsis_start).abs() < 0.01, "ellipsis not next to the text");
+        }
+    }
+}
+
+/// The glyphs of a drawn line on each side of its ellipsis, as their ids and x ranges.
+/// Without an ellipsis, they are all on the left.
+#[derive(Debug, PartialEq)]
+struct DrawnLine {
+    left: Vec<(u32, XRange)>,
+    ellipsis: Option<XRange>,
+    right: Vec<(u32, XRange)>,
+}
+
+/// Returns the last line that `TextParagraph::draw` draws of a paragraph.
+/// `layout` doesn't drop lines at the start or in the middle of the text.
+fn last_drawn_line(layout: &Layout, paragraph_index: usize) -> DrawnLine {
+    let (last_line, needs_ellipsis) = match layout.visible_extent() {
+        Some(cut) if cut.last_paragraph == paragraph_index => (cut.last_line, cut.needs_ellipsis),
+        _ => (layout.paragraphs[paragraph_index].layout.lines().len() - 1, false),
+    };
+    drawn_line_at(layout, paragraph_index, last_line, needs_ellipsis)
+}
+
+/// Returns the lines drawn when `layout` drops some at the start or in the middle of the text,
+/// with their top edges.
+fn drawn_kept_lines(layout: &Layout) -> Vec<(f32, DrawnLine)> {
+    let kept = layout.kept_lines.as_ref().expect("no line is dropped");
+    let mut drawn = Vec::new();
+    for after_dropped in [false, true] {
+        let mut first_line = 0;
+        for (index, paragraph) in layout.paragraphs.iter().enumerate() {
+            let line_count = paragraph.layout.lines().len();
+            if let Some(lines) =
+                layout.drawn_kept_lines(kept, after_dropped, first_line, line_count)
+            {
+                for line_index in lines.first..=lines.last {
+                    let line = paragraph.layout.lines().nth(line_index).unwrap();
+                    let top = layout.y_offset + paragraph.y - lines.shift;
+                    drawn.push((
+                        top.get() + line.metrics().block_min_coord,
+                        drawn_line_at(
+                            layout,
+                            index,
+                            line_index,
+                            lines.ellipsis_line == Some(line_index),
+                        ),
+                    ));
+                }
+            }
+            first_line += line_count;
+        }
+    }
+    drawn
+}
+
+fn drawn_line_at(
+    layout: &Layout,
+    paragraph_index: usize,
+    line_index: usize,
+    needs_ellipsis: bool,
+) -> DrawnLine {
+    let paragraph = &layout.paragraphs[paragraph_index];
+    let line = paragraph.layout.lines().nth(line_index).unwrap();
+    let elision = layout.line_elision(
+        &line,
+        paragraph.layout.is_rtl(),
+        needs_ellipsis,
+        paragraph.x(layout.quote_step),
+    );
+    let mut control_glyphs = paragraph.control_glyphs(&line).into_iter();
+    let mut glyphs = Vec::new();
+    let mut ellipsis = None;
+    let runs = line.items().filter_map(|item| match item {
+        parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+        _ => None,
+    });
+    for (index, run) in runs.enumerate() {
+        let run_control_glyphs: Vec<_> =
+            control_glyphs.by_ref().take(run.glyphs().count()).collect();
+        let mut run_control_glyphs = run_control_glyphs.into_iter();
+        let is_printable = |_: &parley::layout::Glyph| run_control_glyphs.next() != Some(true);
+        match &elision {
+            Some(elision) => {
+                glyphs.extend(elision.glyphs(index, &run, is_printable));
+                if let Some((glyph, ..)) = elision.ellipsis_for_run(index) {
+                    assert!(ellipsis.is_none(), "more than one ellipsis");
+                    ellipsis = Some((glyph.x, glyph.x + glyph.advance));
+                }
+            }
+            None => glyphs.extend(run.positioned_glyphs().filter(is_printable)),
+        }
+    }
+    let ellipsis_center = ellipsis.map_or(f32::INFINITY, |(start, end)| (start + end) / 2.);
+    let (left, right) = glyphs
+        .into_iter()
+        .map(|glyph| (glyph.id, (glyph.x, glyph.x + glyph.advance)))
+        .partition(|&(_, (start, _))| start < ellipsis_center);
+    DrawnLine { left, ellipsis, right }
+}
+
+/// Lays out `text` without wrapping and returns the last line drawn of its first paragraph.
+fn drawn_line(font_ctx: &mut FontContext, text: &str, options: LayoutOptions) -> DrawnLine {
+    let builder = super::shaping::plain_builder_for_tests();
+    last_drawn_line(&layout_text_in_context(font_ctx, text, &builder, options), 0)
+}
+
+fn overflow_options(width: f32, text_overflow: TextOverflow) -> LayoutOptions {
+    LayoutOptions {
+        max_width: Some(LogicalLength::new(width)),
+        text_overflow,
+        ..Default::default()
+    }
+}
+
+fn text_width(font_ctx: &mut FontContext, text: &str) -> f32 {
+    let builder = super::shaping::plain_builder_for_tests();
+    layout_text_in_context(font_ctx, text, &builder, LayoutOptions::default()).max_width.get()
+}
+
+const ELIDE_START_AND_MIDDLE: [TextOverflow; 2] =
+    [TextOverflow::ElideStart, TextOverflow::ElideMiddle];
+
+/// Asserts what every cut of `elide-start` and `elide-middle` has in common: it keeps the two ends
+/// of the line as they were shaped, puts one ellipsis right between them, starts at the left edge
+/// of the box, and leaves no room for more text.
+/// Returns how many glyphs are left and right of the ellipsis.
+fn assert_cut(
+    font_ctx: &mut FontContext,
+    text: &str,
+    width: f32,
+    text_overflow: TextOverflow,
+) -> (usize, usize) {
+    let context = alloc::format!("{text:?} at {width}px with {text_overflow:?}");
+    let full = drawn_line(font_ctx, text, overflow_options(width, TextOverflow::Clip)).left;
+    let DrawnLine { left, ellipsis, right } =
+        drawn_line(font_ctx, text, overflow_options(width, text_overflow));
+    let (ellipsis_start, ellipsis_end) =
+        ellipsis.unwrap_or_else(|| panic!("no ellipsis, {context}"));
+
+    let (full_left, rest) = full.split_at(left.len());
+    let (dropped, full_right) = rest.split_at(rest.len() - right.len());
+    let ids = |glyphs: &[(u32, XRange)]| glyphs.iter().map(|&(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(ids(&left), ids(full_left), "left of the ellipsis, {context}");
+    assert_eq!(ids(&right), ids(full_right), "right of the ellipsis, {context}");
+
+    let start = |glyphs: &[(u32, XRange)], default| {
+        glyphs.iter().map(|&(_, (start, _))| start).reduce(f32::min).unwrap_or(default)
+    };
+    let end = |glyphs: &[(u32, XRange)], default| {
+        glyphs.iter().map(|&(_, (_, end))| end).reduce(f32::max).unwrap_or(default)
+    };
+    let close = |a: f32, b: f32| (a - b).abs() < 0.05;
+    assert!(close(start(&left, ellipsis_start), 0.), "not at the left edge, {context}: {left:?}");
+    assert!(
+        close(end(&left, ellipsis_start), ellipsis_start)
+            && close(start(&right, ellipsis_end), ellipsis_end),
+        "ellipsis at {ellipsis_start}..{ellipsis_end}, {context}: {left:?} {right:?}"
+    );
+
+    // The clusters of the tests have up to two glyphs.
+    let advance = |&(_, (start, end)): &(u32, XRange)| end - start;
+    let next = f32::max(
+        dropped.iter().take(2).map(advance).sum(),
+        dropped.iter().rev().take(2).map(advance).sum(),
+    );
+    let room = width - end(&right, ellipsis_end);
+    assert!(room > -0.05 && room < next, "room of {room}px left, {context}");
+    (left.len(), right.len())
+}
+
+#[test]
+fn test_elide_start_and_middle_keep_what_fits() {
+    // `elide-start` keeps the end of the line. `elide-middle` keeps as much of both ends, and one
+    // letter more of the start for an odd number. Right-to-left text starts on the right.
+    let font_ctx = &mut test_font_context();
+    let ellipsis_width = text_width(font_ctx, "…");
+    for (letter, is_rtl) in [("n", false), ("\u{5d0}", true)] {
+        let letter_width = text_width(font_ctx, letter);
+        for count in [0usize, 4, 5] {
+            let width = ellipsis_width + letter_width * count as f32 + 0.5;
+            let text = letter.repeat(12);
+            let longer_half = count.div_ceil(2);
+            let (at_start, at_end) = (longer_half, count - longer_half);
+            let (start, middle) = if is_rtl {
+                ((count, 0), (at_end, at_start))
+            } else {
+                ((0, count), (at_start, at_end))
+            };
+            assert_eq!(assert_cut(font_ctx, &text, width, TextOverflow::ElideStart), start);
+            assert_eq!(assert_cut(font_ctx, &text, width, TextOverflow::ElideMiddle), middle);
+        }
+    }
+}
+
+#[test]
+fn test_elide_middle_balances_the_widths() {
+    // The next cluster goes to the narrower side, so one wide cluster outweighs several narrow
+    // ones. It stops at the first cluster that doesn't fit.
+    let kept = |available_width, is_rtl| {
+        crate::textlayout::kept_clusters(
+            [30., 10., 10., 10., 10., 10.].into_iter(),
+            available_width,
+            TextOverflow::ElideMiddle,
+            is_rtl,
+        )
+    };
+    assert_eq!(kept(60., false), (1, 3));
+    assert_eq!(kept(75., false), (2, 3));
+    assert_eq!(kept(35., true), (0, 1));
+    assert_eq!(kept(75., true), (1, 4));
+}
+
+#[test]
+fn test_elide_start_and_middle_leave_fitting_text_alone() {
+    // Trailing spaces hang past the end of the line, which isn't an overflow.
+    let font_ctx = &mut test_font_context();
+    for text in ["hello world  ", "\u{5d0}\u{5d1}\u{5d2} "] {
+        let width = text_width(font_ctx, text.trim_end()).ceil();
+        for alignment in [TextHorizontalAlignment::Left, TextHorizontalAlignment::Right] {
+            let mut drawn = |text_overflow| {
+                let options = LayoutOptions {
+                    horizontal_align: Some(alignment),
+                    ..overflow_options(width, text_overflow)
+                };
+                drawn_line(font_ctx, text, options)
+            };
+            let clipped = drawn(TextOverflow::Clip);
+            for text_overflow in ELIDE_START_AND_MIDDLE {
+                assert_eq!(drawn(text_overflow), clipped, "{text:?} with {text_overflow:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_without_room_for_text() {
+    // A box that is narrower than the ellipsis shows the start of the ellipsis, not nothing.
+    let font_ctx = &mut test_font_context();
+    let ellipsis_width = text_width(font_ctx, "…");
+    for text in ["hello world", "\u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4}"] {
+        for alignment in [TextHorizontalAlignment::Left, TextHorizontalAlignment::Right] {
+            for text_overflow in ELIDE_START_AND_MIDDLE {
+                let options = LayoutOptions {
+                    horizontal_align: Some(alignment),
+                    ..overflow_options(ellipsis_width / 2., text_overflow)
+                };
+                assert_eq!(
+                    drawn_line(font_ctx, text, options),
+                    DrawnLine {
+                        left: Vec::new(),
+                        ellipsis: Some((0., ellipsis_width)),
+                        right: Vec::new()
+                    },
+                    "{text:?} with {text_overflow:?} and {alignment:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_align_the_cut_line() {
+    // The kept text and its ellipsis are narrower than the box, and aligned like a line that fits.
+    let font_ctx = &mut test_font_context();
+    let ellipsis_width = text_width(font_ctx, "…");
+    for letter in ["n", "\u{5d0}"] {
+        let width = ellipsis_width + 4. * text_width(font_ctx, letter) + 4.;
+        for (alignment, expected) in [
+            (TextHorizontalAlignment::Left, 0.),
+            (TextHorizontalAlignment::Center, 2.),
+            (TextHorizontalAlignment::Right, 4.),
+        ] {
+            for text_overflow in ELIDE_START_AND_MIDDLE {
+                let options = LayoutOptions {
+                    horizontal_align: Some(alignment),
+                    ..overflow_options(width, text_overflow)
+                };
+                let line = drawn_line(font_ctx, &letter.repeat(12), options);
+                let (ellipsis_start, _) = line.ellipsis.expect("the line overflows");
+                let start = line.left.first().map_or(ellipsis_start, |&(_, (start, _))| start);
+                assert!(
+                    (start - expected).abs() < 0.05,
+                    "{letter:?} starts at {start} with {text_overflow:?} and {alignment:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_ignore_trailing_spaces() {
+    // The kept end of the line is its last visible letter, not the spaces after it.
+    let font_ctx = &mut test_font_context();
+    for letter in ["n", "\u{5d0}"] {
+        let text = letter.repeat(12);
+        for text_overflow in ELIDE_START_AND_MIDDLE {
+            let mut drawn =
+                |text: &str| drawn_line(font_ctx, text, overflow_options(60., text_overflow));
+            assert_eq!(drawn(&alloc::format!("{text}  ")), drawn(&text), "{text_overflow:?}");
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_line_of_several_runs() {
+    // A line of mixed directions is cut in visual order. The direction of the paragraph tells
+    // which side is its start. See `test_elide_line_of_several_runs` for the texts.
+    let font_ctx = &mut test_font_context();
+    for (text, is_rtl) in [
+        ("\u{200f}ALPHA\u{200f} BETA\u{200f} gamma delta\u{200f} EPSILON\u{200f} ZETA", true),
+        ("alpha beta \u{2067}GAMMA\u{200f} DELTA\u{2069} epsilon zeta", false),
+    ] {
+        for width in [40., 105.] {
+            let (left, right) = assert_cut(font_ctx, text, width, TextOverflow::ElideStart);
+            let (at_start, at_end) = if is_rtl { (right, left) } else { (left, right) };
+            assert!(at_start == 0 && at_end > 0, "{text:?} at {width}px: {left}, {right}");
+            let (left, right) = assert_cut(font_ctx, text, width, TextOverflow::ElideMiddle);
+            assert!(left > 0 && right > 0, "{text:?} at {width}px: {left}, {right}");
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_of_right_to_left_text_with_a_left_to_right_name() {
+    // The cut is in visual order: the name is at the left edge, so it loses its end, not its start.
+    let font_ctx = &mut test_font_context();
+    let name = "report-2026.docx";
+    let text = alloc::format!("\u{5e7}\u{5d5}\u{5d1}\u{5e5} {name}");
+    let options = overflow_options(text_width(font_ctx, name), TextOverflow::ElideStart);
+    let DrawnLine { left, ellipsis, right } = drawn_line(font_ctx, &text, options);
+    let name = drawn_line(font_ctx, name, LayoutOptions::default()).left;
+    let ids = |glyphs: &[(u32, XRange)]| glyphs.iter().map(|&(id, _)| id).collect::<Vec<_>>();
+    assert!(ellipsis.is_some() && right.is_empty());
+    assert!(!left.is_empty() && left.len() < name.len());
+    assert_eq!(ids(&left), ids(&name[..left.len()]));
+}
+
+#[test]
+fn test_elide_start_and_middle_keep_graphemes_whole() {
+    // A letter with a combining mark and a flag are one grapheme cluster of two glyphs each.
+    let font_ctx = &mut test_font_context();
+    for grapheme in ["q\u{301}", "\u{1f1e9}\u{1f1ea}", "\u{5d0}\u{5b8}"] {
+        let text = grapheme.repeat(8);
+        for width in [35., 50.] {
+            let full = drawn_line(font_ctx, &text, overflow_options(width, TextOverflow::Clip));
+            assert_eq!(full.left.len(), 16, "{grapheme:?} doesn't have two glyphs");
+            for text_overflow in ELIDE_START_AND_MIDDLE {
+                let (left, right) = assert_cut(font_ctx, &text, width, text_overflow);
+                assert!(
+                    left % 2 == 0 && right % 2 == 0,
+                    "{grapheme:?} is cut at {width}px with {text_overflow:?}: {left}, {right}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_keep_ligatures_whole() {
+    // Each character of a ligature is a cluster with a share of its width, but they have one glyph.
+    let font_ctx = &mut test_font_context();
+    let text = "n=>".repeat(6);
+    let full = drawn_line(font_ctx, &text, LayoutOptions::default());
+    assert_eq!(full.left.len(), 12, "the test font has no ligature for =>");
+    for width in [35., 42., 49.] {
+        for text_overflow in ELIDE_START_AND_MIDDLE {
+            assert_cut(font_ctx, &text, width, text_overflow);
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_skip_control_glyphs() {
+    // The glyphs dropped before the kept ones count when telling which glyphs are tabs.
+    let font_ctx = &mut test_font_context();
+    let letter = drawn_line(font_ctx, "n", LayoutOptions::default()).left[0].0;
+    for text_overflow in ELIDE_START_AND_MIDDLE {
+        let line = drawn_line(font_ctx, &"\tn".repeat(8), overflow_options(60., text_overflow));
+        assert!(line.ellipsis.is_some());
+        assert!(!line.right.is_empty());
+        assert!(
+            line.left.iter().chain(&line.right).all(|&(id, _)| id == letter),
+            "{text_overflow:?} draws a tab: {line:?}"
+        );
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_cut_each_paragraph() {
+    // Every line of a text with line breaks that is too wide has its own ellipsis.
+    let builder = super::shaping::plain_builder_for_tests();
+    let font_ctx = &mut test_font_context();
+    let paragraphs = ["one two three four", "five", "six seven eight nine"];
+    for text_overflow in ELIDE_START_AND_MIDDLE {
+        let options = || overflow_options(70., text_overflow);
+        let text = paragraphs.join("\n");
+        let layout = layout_text_in_context(font_ctx, &text, &builder, options());
+        for (index, paragraph) in paragraphs.iter().enumerate() {
+            let alone = drawn_line(font_ctx, paragraph, options());
+            assert_eq!(alone.right.is_empty(), index == 1, "{paragraph:?}");
+            assert_eq!(last_drawn_line(&layout, index), alone, "{text_overflow:?}");
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_with_dropped_paragraphs() {
+    // Two of the three lines fit. If the line next to the dropped one is too wide, the ellipsis
+    // that cuts it is enough.
+    let font_ctx = &mut test_font_context();
+    let builder = super::shaping::plain_builder_for_tests();
+    let text = "one two three\nfour five six\nseven eight nine";
+    for (max_lines, max_height) in [(Some(2), None), (None, Some(LogicalLength::new(35.)))] {
+        for width in [200., 70.] {
+            for text_overflow in ELIDE_START_AND_MIDDLE {
+                let options = LayoutOptions {
+                    max_lines,
+                    max_height,
+                    ..overflow_options(width, text_overflow)
+                };
+                let layout = layout_text_in_context(font_ctx, text, &builder, options);
+                let [(_, first), (_, second)] = &drawn_kept_lines(&layout)[..] else {
+                    panic!("two lines are visible");
+                };
+                assert!(first.ellipsis.is_some(), "{text_overflow:?}: {first:?}");
+                if text_overflow == TextOverflow::ElideStart {
+                    assert!(first.left.is_empty(), "{first:?}");
+                } else {
+                    assert_eq!(first.right.is_empty(), width == 200., "{first:?}");
+                }
+                let options = overflow_options(width, text_overflow);
+                assert_eq!(*second, drawn_line(font_ctx, "seven eight nine", options));
+            }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_of_wrapped_text() {
+    // The ellipsis takes the place of the lines missing at the start or in the middle of the text.
+    // The lines after it move up, and the others stay as they are in the whole text.
+    let font_ctx = &mut test_font_context();
+    let builder = super::shaping::wrap_builder_for_tests();
+    let ids = |glyphs: &[(u32, XRange)]| glyphs.iter().map(|&(id, _)| id).collect::<Vec<_>>();
+    for text in ["abc def ghi ".repeat(4), "\u{5d0}\u{5d1}\u{5d2} \u{5d3}\u{5d4} ".repeat(6)] {
+        let mut layout = |options| layout_text_in_context(font_ctx, &text, &builder, options);
+        let whole = layout(overflow_options(60., TextOverflow::Clip));
+        let line_count = whole.paragraphs[0].layout.lines().len();
+        assert!(line_count > 4, "{text:?} has {line_count} lines");
+        let line_height = whole.height.get() / line_count as f32;
+        for visible in [1usize, 2, 3] {
+            for by_height in [false, true] {
+                for (text_overflow, head) in [
+                    (TextOverflow::ElideStart, 0),
+                    (TextOverflow::ElideMiddle, visible.div_ceil(2)),
+                ] {
+                    let context =
+                        alloc::format!("{text:?} {visible} {by_height} {text_overflow:?}");
+                    let height = line_height * (visible as f32 + 0.5);
+                    let cut = layout(LayoutOptions {
+                        max_lines: (!by_height).then_some(visible),
+                        max_height: by_height.then_some(LogicalLength::new(height)),
+                        ..overflow_options(60., text_overflow)
+                    });
+                    let drawn = drawn_kept_lines(&cut);
+                    assert_eq!(drawn.len(), visible, "{context}");
+                    for (index, (top, line)) in drawn.iter().enumerate() {
+                        assert!(
+                            (top - line_height * index as f32).abs() < 0.05,
+                            "{context}: {top}"
+                        );
+                        let whole_index =
+                            if index < head { index } else { line_count - visible + index };
+                        let whole_line = ids(&drawn_line_at(&whole, 0, whole_index, false).left);
+                        let kept = [ids(&line.left), ids(&line.right)].concat();
+                        let next_to_dropped = index == head.saturating_sub(1);
+                        assert_eq!(line.ellipsis.is_some(), next_to_dropped, "{context}");
+                        if next_to_dropped {
+                            assert!(
+                                !kept.is_empty() && kept.len() <= whole_line.len(),
+                                "{context}"
+                            );
+                            let at_left = whole_line.starts_with(&kept);
+                            assert!(at_left || whole_line.ends_with(&kept), "{context}");
+                        } else {
+                            assert_eq!(kept, whole_line, "{context}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_elide_start_and_middle_align_the_visible_lines() {
+    let font_ctx = &mut test_font_context();
+    let builder = super::shaping::wrap_builder_for_tests();
+    let text = "abc ".repeat(12);
+    for text_overflow in ELIDE_START_AND_MIDDLE {
+        let mut layout = |vertical_align| {
+            let options = LayoutOptions {
+                vertical_align,
+                max_lines: Some(2),
+                max_height: Some(LogicalLength::new(100.)),
+                ..overflow_options(60., text_overflow)
+            };
+            layout_text_in_context(font_ctx, &text, &builder, options)
+        };
+        let lines = drawn_kept_lines(&layout(TextVerticalAlignment::Top));
+        let height = 2. * (lines[1].0 - lines[0].0);
+        for (vertical_align, expected) in [
+            (TextVerticalAlignment::Top, 0.),
+            (TextVerticalAlignment::Center, (100. - height) / 2.),
+            (TextVerticalAlignment::Bottom, 100. - height),
+        ] {
+            let (top, _) = drawn_kept_lines(&layout(vertical_align))[0];
+            assert!((top - expected).abs() < 0.05, "{top} with {vertical_align:?}");
         }
     }
 }
@@ -733,7 +1251,10 @@ fn elision_in_quote_respects_indent() {
     for (run_index, run) in runs.enumerate() {
         let Some((ellipsis, ..)) = elision.ellipsis_for_run(run_index) else { continue };
         elided = true;
-        let kept_end = elision.glyphs(&run).last().map_or(0., |glyph| glyph.x + glyph.advance);
+        let kept_end = elision
+            .glyphs(run_index, &run, |_| true)
+            .last()
+            .map_or(0., |glyph| glyph.x + glyph.advance);
         assert!(kept_end + ellipsis.advance <= (max_width.get() - x.get()) + 0.5);
     }
     assert!(elided);

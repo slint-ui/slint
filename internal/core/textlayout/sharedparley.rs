@@ -330,7 +330,7 @@ pub fn draw_text(
             // line that is both too tall and too wide is clipped vertically and gets an ellipsis
             // horizontally.
             let clip_overflowing_first_line =
-                text_overflow == TextOverflow::Elide && layout.first_line_exceeds_height();
+                text_overflow != TextOverflow::Clip && layout.first_line_exceeds_height();
 
             let render = if text_overflow == TextOverflow::Clip || clip_overflowing_first_line {
                 item_renderer.save_state();

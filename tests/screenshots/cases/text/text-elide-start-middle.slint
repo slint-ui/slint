@@ -1,0 +1,93 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// `overflow: elide-start` (left column) and `overflow: elide-middle` (right column).
+// Each Text has a red border that shows its geometry.
+//
+// Skia font rendering is not consistent across platforms.
+//ignore: skia
+//SIZE=184x136
+
+component ElidedText inherits Text {
+    color: black;
+    Rectangle {
+        border-width: 1px;
+        border-color: red;
+    }
+}
+
+component Column inherits Rectangle {
+    in property <TextOverflow> overflow;
+    y: 2px;
+    width: 88px;
+    height: 132px;
+
+    // Too wide.
+    ElidedText {
+        x: 0px;
+        y: 0px;
+        width: 88px;
+        height: 18px;
+        text: "projects/report-2026.txt";
+        overflow: root.overflow;
+    }
+
+    // Fits, so there is no ellipsis.
+    ElidedText {
+        x: 0px;
+        y: 20px;
+        width: 60px;
+        height: 18px;
+        text: "notes.txt";
+        overflow: root.overflow;
+    }
+
+    // Narrower than the ellipsis, which is drawn anyway.
+    ElidedText {
+        x: 70px;
+        y: 20px;
+        width: 6px;
+        height: 18px;
+        text: "notes.txt";
+        overflow: root.overflow;
+    }
+
+    // Each line is cut on its own. One line doesn't fit, and the line next to it has a single
+    // ellipsis.
+    ElidedText {
+        x: 0px;
+        y: 40px;
+        width: 88px;
+        height: 52px;
+        text: "The first long line of text\nShort\nThe third long line of text\nHidden";
+        overflow: root.overflow;
+    }
+
+    // Wrapped text shows its last lines, or its first and its last ones.
+    ElidedText {
+        x: 0px;
+        y: 94px;
+        width: 88px;
+        height: 38px;
+        text: "Wrapped text goes on below its last visible line";
+        wrap: word-wrap;
+        overflow: root.overflow;
+    }
+}
+
+export component TestCase inherits Window {
+    default-font-family: "Noto Sans";
+    background: white;
+    width: 184px;
+    height: 136px;
+
+    Column {
+        x: 2px;
+        overflow: elide-start;
+    }
+
+    Column {
+        x: 94px;
+        overflow: elide-middle;
+    }
+}

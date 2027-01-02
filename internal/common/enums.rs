@@ -74,8 +74,16 @@ macro_rules! for_each_enums {
             enum TextOverflow {
                 /// The text will simply be clipped.
                 Clip,
-                /// The text will be elided with `…`.
+                /// The text will be elided with `…` at its end.
                 Elide,
+                /// Elides the text with `…` at its start.
+                /// If only some lines are visible, they're the last ones, with the `…` on the first of them.
+                #[since("1.20")]
+                ElideStart,
+                /// Elides the text with `…` in its middle.
+                /// If only some lines are visible, they're the first and the last ones, with the `…` between them.
+                #[since("1.20")]
+                ElideMiddle,
             }
 
             /// This enum describes the positioning of a text stroke relative to the border of the glyphs in a `Text` or `StyledText` element.

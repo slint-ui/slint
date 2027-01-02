@@ -1105,6 +1105,8 @@ fn build(l: &mut Loader) {
         in property <TextHorizontalAlignment> horizontal-alignment;
         /// The maximum number of lines to display. Wrapped lines count towards the limit, and
         /// with `overflow` set to `elide`, the ellipsis is placed on the last visible line.
+        /// With `elide-start`, the last lines are visible, and the ellipsis is on the first of them.
+        /// With `elide-middle`, the first and the last lines are visible, and the ellipsis is between them.
         /// Values less than or equal to zero don't limit the number of lines.
         @since("1.18") in property <int> max-lines;
         /// The text rendered.
@@ -1237,9 +1239,10 @@ fn build(l: &mut Loader) {
         /// By default, the `min-width`, `min-height`, `preferred-width`, and `preferred-height`
         /// of a `Text` element are set to fit the full text as if it were displayed on a single line
         /// (unless the text contains explicit line breaks).
-        /// However, if the `wrap` property is set to `word-wrap`, and/or if the `overflow` property is set to `elide`,
-        /// the `min-width` is reduced to zero, allowing the text to wrap or be elided,
-        /// while the `preferred-width` and `preferred-height` remain unchanged.
+        /// However, if the `wrap` property is set to `word-wrap`, the `min-width` is the width of the longest word.
+        /// If the `overflow` property is set to `elide`, `elide-start`, or `elide-middle`,
+        /// it's the width of the `…`, whether the text wraps or not.
+        /// The `preferred-width` remains unchanged.
         ///
         /// \footer
         /// ## Accessibility
