@@ -14,8 +14,8 @@ export component Test inherits Window {
     // Note: PopupWindow should not receive a warning
     PopupWindow { }
 
-    // Dialog should not get a warning either:
     Dialog {
+//  >     <warning{'Dialog' is never shown, so it never opens: call 'show()' or 'show-modal()' to open it in its own window}
         Text {
             text: "Hello World";
         }

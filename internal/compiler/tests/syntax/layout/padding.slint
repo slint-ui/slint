@@ -60,8 +60,10 @@ export component Test {
         }
     }
 
-    if false: MyDialog{ padding-left: 10px; }
     if false: MyDialogLayout { padding-left: 10px; }
+
+    dialog := MyDialog { padding-left: 10px; }
+    init => { dialog.show(); }
 
     MyLayout2 { padding-right: 10px; }
     MyLayout2 { padding-top: 10px; }
