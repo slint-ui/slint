@@ -134,9 +134,9 @@ int main()
     api.on_transfer_to_string([](const slint::DataTransfer &data) {
         // Files dropped from another application
         if (auto paths = data.file_paths()) {
-            std::string text;
+            std::u8string text;
             for (const auto &path : *paths)
-                text += path.string() + "\n";
+                text += path.u8string() + u8"\n";
             return slint::SharedString(text);
         }
         return data.plain_text().value_or("");
